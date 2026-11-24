@@ -1,0 +1,496 @@
+"""SQLite index, CJK+English FTS5 search, vector cache, and telemetry store."""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from array import array
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Sequence
+
+from exphub.core.parser import ParsedDocument
+
+_TOKEN_PART_RE = re.compile(r"[A-Za-z0-9_.\-]+|[\u4e00-\u9fff]+")
+_CJK_RE = re.compile(r"^[\u4e00-\u9fff]+$")
+
+
+def utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def tokenize_for_fts(text: str) -> str:
+    """Tokenize mixed Chinese + English text for zero-dependency SQLite FTS5.
+
+    - Preserves ASCII identifiers/numbers/versions (lowercased).
+    - Splits CJK runs into overlapping bigrams (plus unigram if length == 1) so
+      2+ character Chinese phrases match reliably under SQLite unicode61.
+    """
+    tokens: list[str] = []
+    for match in _TOKEN_PART_RE.finditer(text):
+        part = match.group(0)
+        if _CJK_RE.match(part):
+            if len(part) == 1:
+                tokens.append(part)
+            else:
+                for i in range(len(part) - 1):
+                    tokens.append(part[i : i + 2])
+        else:
+            lowered = part.lower().strip(".-")
+            if not lowered:
+                continue
+            tokens.append(lowered)
+            # Also split dotted/hyphenated tokens (e.g. gradle-9.1 -> gradle, 9, 1)
+            subparts = [p for p in re.split(r"[.\-_]+", lowered) if p]
+            if len(subparts) > 1:
+                tokens.extend(subparts)
+    return " ".join(tokens)
+
+
+def build_fts_query(raw_query: str) -> str:
+    """Convert a natural-language query into a safe FTS5 OR query expression."""
+    tokenized = tokenize_for_fts(raw_query)
+    unique_terms = list(dict.fromkeys(tokenized.split()))
+    if not unique_terms:
+        return ""
+    escaped = ['"' + term.replace('"', '""') + '"' for term in unique_terms]
+    return " OR ".join(escaped)
+
+
+def pack_vector(vector: Sequence[float]) -> bytes:
+    return array("f", vector).tobytes()
+
+
+def unpack_vector(blob: bytes) -> list[float]:
+    arr = array("f")
+    arr.frombytes(blob)
+    return list(arr)
+
+
+@dataclass(frozen=True)
+class StoredDocument:
+    doc_id: str
+    rel_path: str
+    title: str
+    doc_kind: str
+    category: str
+    summary: str
+    conditions: str
+    source_line: str
+    verification_status: str
+    tags: list[str]
+    content: str
+    content_hash: str
+    mtime: float
+    updated_at: str
+
+
+@dataclass(frozen=True)
+class FtsMatch:
+    doc_id: str
+    bm25_score: float
+
+
+@dataclass(frozen=True)
+class EmbeddingRecord:
+    doc_id: str
+    provider: str
+    model_name: str
+    dim: int
+    vector: list[float]
+    content_hash: str
+
+
+class ExpHubStore:
+    """Rebuildable local SQLite database for documents, FTS5, embeddings, links, and telemetry."""
+
+    def __init__(self, db_path: Path) -> None:
+        self.db_path = db_path
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        self._init_schema()
+
+    def close(self) -> None:
+        self._conn.close()
+
+    def __enter__(self) -> ExpHubStore:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        self.close()
+
+    def _init_schema(self) -> None:
+        with self._conn:
+            self._conn.executescript(
+                """
+                PRAGMA journal_mode = WAL;
+                PRAGMA foreign_keys = ON;
+
+                CREATE TABLE IF NOT EXISTS documents (
+                    id TEXT PRIMARY KEY,
+                    rel_path TEXT UNIQUE NOT NULL,
+                    title TEXT NOT NULL,
+                    doc_kind TEXT NOT NULL,
+                    category TEXT NOT NULL,
+                    summary TEXT NOT NULL,
+                    conditions TEXT NOT NULL,
+                    source_line TEXT NOT NULL,
+                    verification_status TEXT NOT NULL,
+                    tags_json TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    content_hash TEXT NOT NULL,
+                    mtime REAL NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE VIRTUAL TABLE IF NOT EXISTS documents_fts USING fts5(
+                    doc_id UNINDEXED,
+                    title_tokens,
+                    summary_tokens,
+                    conditions_tokens,
+                    body_tokens
+                );
+
+                CREATE TABLE IF NOT EXISTS embeddings (
+                    doc_id TEXT NOT NULL,
+                    provider TEXT NOT NULL,
+                    model_name TEXT NOT NULL,
+                    dim INTEGER NOT NULL,
+                    vector_blob BLOB NOT NULL,
+                    content_hash TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY (doc_id, provider, model_name),
+                    FOREIGN KEY (doc_id) REFERENCES documents(id) ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS links (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    source_doc_id TEXT NOT NULL,
+                    raw_target TEXT NOT NULL,
+                    target_kind TEXT NOT NULL,
+                    resolved_rel_path TEXT,
+                    is_valid INTEGER NOT NULL,
+                    FOREIGN KEY (source_doc_id) REFERENCES documents(id) ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS telemetry_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    timestamp TEXT NOT NULL,
+                    harness TEXT NOT NULL,
+                    event_type TEXT NOT NULL,
+                    query TEXT,
+                    doc_id TEXT,
+                    outcome TEXT,
+                    note TEXT,
+                    latency_ms REAL
+                );
+                """
+            )
+
+    def get_document_hashes(self) -> dict[str, str]:
+        rows = self._conn.execute("SELECT id, content_hash FROM documents").fetchall()
+        return {row["id"]: row["content_hash"] for row in rows}
+
+    def upsert_document(self, doc: ParsedDocument) -> None:
+        now = utc_now_iso()
+        with self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO documents (
+                    id, rel_path, title, doc_kind, category, summary, conditions,
+                    source_line, verification_status, tags_json, content, content_hash,
+                    mtime, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    rel_path = excluded.rel_path,
+                    title = excluded.title,
+                    doc_kind = excluded.doc_kind,
+                    category = excluded.category,
+                    summary = excluded.summary,
+                    conditions = excluded.conditions,
+                    source_line = excluded.source_line,
+                    verification_status = excluded.verification_status,
+                    tags_json = excluded.tags_json,
+                    content = excluded.content,
+                    content_hash = excluded.content_hash,
+                    mtime = excluded.mtime,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    doc.doc_id,
+                    doc.rel_path,
+                    doc.title,
+                    doc.doc_kind,
+                    doc.category,
+                    doc.summary,
+                    doc.conditions,
+                    doc.source_line,
+                    doc.verification_status,
+                    json.dumps(doc.tags, ensure_ascii=False),
+                    doc.content,
+                    doc.content_hash,
+                    doc.mtime,
+                    now,
+                ),
+            )
+
+            self._conn.execute("DELETE FROM documents_fts WHERE doc_id = ?", (doc.doc_id,))
+            self._conn.execute(
+                """
+                INSERT INTO documents_fts (
+                    doc_id, title_tokens, summary_tokens, conditions_tokens, body_tokens
+                ) VALUES (?, ?, ?, ?, ?)
+                """,
+                (
+                    doc.doc_id,
+                    tokenize_for_fts(doc.title),
+                    tokenize_for_fts(doc.summary),
+                    tokenize_for_fts(doc.conditions),
+                    tokenize_for_fts(doc.content),
+                ),
+            )
+
+            self._conn.execute("DELETE FROM links WHERE source_doc_id = ?", (doc.doc_id,))
+            self._conn.executemany(
+                """
+                INSERT INTO links (
+                    source_doc_id, raw_target, target_kind, resolved_rel_path, is_valid
+                ) VALUES (?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        doc.doc_id,
+                        link.raw_target,
+                        link.target_kind,
+                        link.resolved_rel_path,
+                        1 if link.is_valid else 0,
+                    )
+                    for link in doc.links
+                ],
+            )
+
+    def delete_documents(self, doc_ids: Sequence[str]) -> int:
+        if not doc_ids:
+            return 0
+        with self._conn:
+            for doc_id in doc_ids:
+                self._conn.execute("DELETE FROM documents_fts WHERE doc_id = ?", (doc_id,))
+                self._conn.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
+        return len(doc_ids)
+
+    def _row_to_document(self, row: sqlite3.Row) -> StoredDocument:
+        return StoredDocument(
+            doc_id=row["id"],
+            rel_path=row["rel_path"],
+            title=row["title"],
+            doc_kind=row["doc_kind"],
+            category=row["category"],
+            summary=row["summary"],
+            conditions=row["conditions"],
+            source_line=row["source_line"],
+            verification_status=row["verification_status"],
+            tags=json.loads(row["tags_json"]),
+            content=row["content"],
+            content_hash=row["content_hash"],
+            mtime=row["mtime"],
+            updated_at=row["updated_at"],
+        )
+
+    def get_document(self, doc_id: str) -> StoredDocument | None:
+        row = self._conn.execute(
+            "SELECT * FROM documents WHERE id = ? OR rel_path = ?",
+            (doc_id, doc_id),
+        ).fetchone()
+        return self._row_to_document(row) if row else None
+
+    def list_documents(
+        self,
+        doc_kinds: Sequence[str] | None = None,
+        category: str | None = None,
+    ) -> list[StoredDocument]:
+        clauses: list[str] = []
+        params: list[object] = []
+        if doc_kinds:
+            placeholders = ", ".join("?" for _ in doc_kinds)
+            clauses.append(f"doc_kind IN ({placeholders})")
+            params.extend(doc_kinds)
+        if category:
+            clauses.append("category = ?")
+            params.append(category)
+
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        rows = self._conn.execute(
+            f"SELECT * FROM documents {where} ORDER BY rel_path",
+            params,
+        ).fetchall()
+        return [self._row_to_document(row) for row in rows]
+
+    def search_fts(
+        self,
+        query: str,
+        limit: int = 20,
+        doc_kinds: Sequence[str] | None = None,
+        category: str | None = None,
+    ) -> list[FtsMatch]:
+        fts_expr = build_fts_query(query)
+        if not fts_expr:
+            return []
+
+        clauses = ["documents_fts MATCH ?"]
+        params: list[object] = [fts_expr]
+        if doc_kinds:
+            placeholders = ", ".join("?" for _ in doc_kinds)
+            clauses.append(f"d.doc_kind IN ({placeholders})")
+            params.extend(doc_kinds)
+        if category:
+            clauses.append("d.category = ?")
+            params.append(category)
+
+        params.append(limit)
+        sql = f"""
+            SELECT documents_fts.doc_id AS doc_id,
+                   bm25(documents_fts, 0.0, 4.0, 2.5, 1.5, 1.0) AS score
+            FROM documents_fts
+            JOIN documents d ON d.id = documents_fts.doc_id
+            WHERE {' AND '.join(clauses)}
+            ORDER BY score ASC
+            LIMIT ?
+        """
+        rows = self._conn.execute(sql, params).fetchall()
+        return [FtsMatch(doc_id=row["doc_id"], bm25_score=float(row["score"])) for row in rows]
+
+    def get_embedding_hashes(self, provider: str, model_name: str) -> dict[str, str]:
+        rows = self._conn.execute(
+            "SELECT doc_id, content_hash FROM embeddings WHERE provider = ? AND model_name = ?",
+            (provider, model_name),
+        ).fetchall()
+        return {row["doc_id"]: row["content_hash"] for row in rows}
+
+    def upsert_embedding(
+        self,
+        doc_id: str,
+        provider: str,
+        model_name: str,
+        vector: Sequence[float],
+        content_hash: str,
+    ) -> None:
+        now = utc_now_iso()
+        with self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO embeddings (
+                    doc_id, provider, model_name, dim, vector_blob, content_hash, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(doc_id, provider, model_name) DO UPDATE SET
+                    dim = excluded.dim,
+                    vector_blob = excluded.vector_blob,
+                    content_hash = excluded.content_hash,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    doc_id,
+                    provider,
+                    model_name,
+                    len(vector),
+                    pack_vector(vector),
+                    content_hash,
+                    now,
+                ),
+            )
+
+    def list_embeddings(
+        self,
+        provider: str,
+        model_name: str,
+        doc_kinds: Sequence[str] | None = None,
+        category: str | None = None,
+    ) -> list[EmbeddingRecord]:
+        clauses = ["e.provider = ?", "e.model_name = ?"]
+        params: list[object] = [provider, model_name]
+        if doc_kinds:
+            placeholders = ", ".join("?" for _ in doc_kinds)
+            clauses.append(f"d.doc_kind IN ({placeholders})")
+            params.extend(doc_kinds)
+        if category:
+            clauses.append("d.category = ?")
+            params.append(category)
+
+        sql = f"""
+            SELECT e.doc_id, e.provider, e.model_name, e.dim, e.vector_blob, e.content_hash
+            FROM embeddings e
+            JOIN documents d ON d.id = e.doc_id
+            WHERE {' AND '.join(clauses)}
+        """
+        rows = self._conn.execute(sql, params).fetchall()
+        return [
+            EmbeddingRecord(
+                doc_id=row["doc_id"],
+                provider=row["provider"],
+                model_name=row["model_name"],
+                dim=int(row["dim"]),
+                vector=unpack_vector(row["vector_blob"]),
+                content_hash=row["content_hash"],
+            )
+            for row in rows
+        ]
+
+    def record_telemetry(
+        self,
+        harness: str,
+        event_type: str,
+        *,
+        query: str | None = None,
+        doc_id: str | None = None,
+        outcome: str | None = None,
+        note: str | None = None,
+        latency_ms: float | None = None,
+    ) -> None:
+        with self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO telemetry_events (
+                    timestamp, harness, event_type, query, doc_id, outcome, note, latency_ms
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    utc_now_iso(),
+                    harness,
+                    event_type,
+                    query,
+                    doc_id,
+                    outcome,
+                    note,
+                    latency_ms,
+                ),
+            )
+
+    def get_stats(self) -> dict[str, object]:
+        total_docs = self._conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+        kind_rows = self._conn.execute(
+            "SELECT doc_kind, COUNT(*) AS cnt FROM documents GROUP BY doc_kind ORDER BY doc_kind"
+        ).fetchall()
+        cat_rows = self._conn.execute(
+            "SELECT category, COUNT(*) AS cnt FROM documents WHERE doc_kind = 'experience' GROUP BY category ORDER BY cnt DESC"
+        ).fetchall()
+        emb_rows = self._conn.execute(
+            "SELECT provider, model_name, COUNT(*) AS cnt FROM embeddings GROUP BY provider, model_name"
+        ).fetchall()
+        broken_links = self._conn.execute(
+            "SELECT COUNT(*) FROM links WHERE target_kind = 'internal' AND is_valid = 0"
+        ).fetchone()[0]
+        telemetry_count = self._conn.execute("SELECT COUNT(*) FROM telemetry_events").fetchone()[0]
+
+        return {
+            "total_documents": total_docs,
+            "by_kind": {row["doc_kind"]: row["cnt"] for row in kind_rows},
+            "experience_by_category": {row["category"]: row["cnt"] for row in cat_rows},
+            "embeddings": [
+                {"provider": row["provider"], "model_name": row["model_name"], "count": row["cnt"]}
+                for row in emb_rows
+            ],
+            "broken_internal_links": broken_links,
+            "telemetry_events": telemetry_count,
+        }

@@ -1,0 +1,242 @@
+"""Configuration management for ExpHub with repository layout auto-detection."""
+
+from __future__ import annotations
+
+import os
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+EmbedderMode = Literal["none", "local", "api"]
+SchemaProfile = Literal["generic", "zh-natural"]
+
+_KNOWN_EXPERIENCE_DIRS = ("经验", "experiences", "entries", "notes", "knowledge")
+_KNOWN_TEMPLATE_DIRS = ("复用材料", "templates", "_templates")
+
+
+@dataclass(frozen=True)
+class DetectedRepoLayout:
+    """Repository directory layout and recommended schema profile inferred on init."""
+
+    experience_dirs: list[str]
+    template_dirs: list[str]
+    schema_profile: SchemaProfile
+    reason: str
+
+
+def default_data_dir() -> Path:
+    """Return the user-level ExpHub data directory (outside the Markdown repo)."""
+    env_dir = os.environ.get("EXPHUB_HOME")
+    if env_dir:
+        return Path(env_dir).expanduser().resolve()
+    return (Path.home() / ".exphub").resolve()
+
+
+def normalize_path(path: str | Path) -> Path:
+    """Resolve and normalize filesystem paths consistently across OSes."""
+    return Path(path).expanduser().resolve()
+
+
+def to_posix_relpath(file_path: Path, root: Path) -> str:
+    """Return a normalized POSIX-style relative path for stable cross-OS IDs."""
+    return file_path.resolve().relative_to(root.resolve()).as_posix()
+
+
+def detect_repository_layout(repo_root: Path) -> DetectedRepoLayout:
+    """Auto-detect experience/template directories and schema profile for any Markdown repo.
+
+    Priority:
+    1. Chinese structured experience repo (`经验/` present) -> `zh-natural` profile.
+    2. Standard named subfolder (`experiences/`, `entries/`, `notes/`, `knowledge/`) -> `generic`.
+    3. Any arbitrary or flat Markdown repository -> `experience_dirs = ["."]`, `generic`.
+    """
+    root = normalize_path(repo_root)
+    existing_dirs = {p.name for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")}
+
+    detected_templates = [name for name in _KNOWN_TEMPLATE_DIRS if name in existing_dirs]
+
+    if "经验" in existing_dirs:
+        return DetectedRepoLayout(
+            experience_dirs=["经验"],
+            template_dirs=detected_templates,
+            schema_profile="zh-natural",
+            reason="Detected Chinese structured experience directory (`经验/`).",
+        )
+
+    matched_exp = [name for name in _KNOWN_EXPERIENCE_DIRS if name in existing_dirs]
+    if matched_exp:
+        return DetectedRepoLayout(
+            experience_dirs=matched_exp,
+            template_dirs=detected_templates,
+            schema_profile="generic",
+            reason=f"Detected standard experience directory ({', '.join(matched_exp)}).",
+        )
+
+    return DetectedRepoLayout(
+        experience_dirs=["."],
+        template_dirs=detected_templates,
+        schema_profile="generic",
+        reason="No conventional subfolder found; indexing all non-index/non-meta Markdown files under root (`.`).",
+    )
+
+
+class LocalEmbedderConfig(BaseModel):
+    """Settings for the local ONNX embedding backend with idle memory release."""
+
+    model_name: str = Field(
+        default="BAAI/bge-small-zh-v1.5",
+        description="ONNX embedding model identifier for fastembed.",
+    )
+    idle_ttl_seconds: int = Field(
+        default=300,
+        ge=1,
+        description="Seconds of inactivity before unloading the local model to reclaim RAM.",
+    )
+    cache_dir: str | None = Field(
+        default=None,
+        description="Optional custom cache directory for downloaded ONNX model weights.",
+    )
+
+
+class ApiEmbedderConfig(BaseModel):
+    """Settings for OpenAI-compatible remote embedding APIs."""
+
+    base_url: str = Field(
+        default="https://api.openai.com/v1",
+        description="Base URL of an OpenAI-compatible embeddings endpoint.",
+    )
+    model: str = Field(
+        default="text-embedding-3-small",
+        description="Embedding model name.",
+    )
+    api_key_env: str = Field(
+        default="EXPHUB_EMBEDDING_API_KEY",
+        description="Environment variable storing the API key.",
+    )
+    timeout_seconds: float = Field(default=15.0, gt=0)
+
+    def resolve_api_key(self) -> str | None:
+        return os.environ.get(self.api_key_env) or os.environ.get("OPENAI_API_KEY")
+
+
+class EmbedderConfig(BaseModel):
+    """Pluggable embedding configuration supporting graceful fallback."""
+
+    mode: EmbedderMode = Field(
+        default="none",
+        description="Embedding mode: 'none' (FTS5 only), 'local' (ONNX), or 'api'.",
+    )
+    fallback_to_fts: bool = Field(
+        default=True,
+        description="Automatically fall back to FTS5 if the configured embedder is unavailable.",
+    )
+    local: LocalEmbedderConfig = Field(default_factory=LocalEmbedderConfig)
+    api: ApiEmbedderConfig = Field(default_factory=ApiEmbedderConfig)
+
+
+class ExpHubConfig(BaseModel):
+    """Top-level configuration for ExpHub."""
+
+    repo_path: str = Field(
+        default="",
+        description="Path to the Git + Markdown experience repository (Single Source of Truth).",
+    )
+    db_path: str = Field(
+        default_factory=lambda: str(default_data_dir() / "index.db"),
+        description="Path to the rebuildable SQLite index and telemetry database.",
+    )
+    schema_profile: SchemaProfile = Field(
+        default="generic",
+        description="Document style profile: 'generic' (Frontmatter-friendly) or 'zh-natural'.",
+    )
+    experience_dirs: list[str] = Field(
+        default_factory=lambda: ["."],
+        description="Subdirectories treated as primary experience entries (use ['.'] for whole repo).",
+    )
+    template_dirs: list[str] = Field(
+        default_factory=lambda: ["复用材料", "templates"],
+        description="Subdirectories treated as reusable templates.",
+    )
+    ignored_dirs: list[str] = Field(
+        default_factory=lambda: [".git", ".exphub", ".obsidian", "node_modules", ".venv"],
+        description="Directory names skipped during repository scanning.",
+    )
+    embedder: EmbedderConfig = Field(default_factory=EmbedderConfig)
+
+    def resolved_repo_path(self) -> Path:
+        if not self.repo_path:
+            raise ValueError("repo_path is not configured. Run `exphub init --repo <path>` first.")
+        return normalize_path(self.repo_path)
+
+    def resolved_db_path(self) -> Path:
+        return normalize_path(self.db_path)
+
+
+def default_config_path() -> Path:
+    env_cfg = os.environ.get("EXPHUB_CONFIG")
+    if env_cfg:
+        return Path(env_cfg).expanduser().resolve()
+    return default_data_dir() / "config.toml"
+
+
+def _toml_escape(value: str) -> str:
+    return value.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def _toml_list(values: list[str]) -> str:
+    return "[" + ", ".join(f'"{_toml_escape(v)}"' for v in values) + "]"
+
+
+def serialize_config_toml(config: ExpHubConfig) -> str:
+    """Serialize ExpHubConfig into clean, human-editable TOML."""
+    lines = [
+        "# ExpHub configuration (Local-First Experience & Guidance Engine)",
+        f'repo_path = "{_toml_escape(config.repo_path)}"',
+        f'db_path = "{_toml_escape(config.db_path)}"',
+        f'schema_profile = "{config.schema_profile}"',
+        f"experience_dirs = {_toml_list(config.experience_dirs)}",
+        f"template_dirs = {_toml_list(config.template_dirs)}",
+        f"ignored_dirs = {_toml_list(config.ignored_dirs)}",
+        "",
+        "[embedder]",
+        f'mode = "{config.embedder.mode}"',
+        f"fallback_to_fts = {'true' if config.embedder.fallback_to_fts else 'false'}",
+        "",
+        "[embedder.local]",
+        f'model_name = "{_toml_escape(config.embedder.local.model_name)}"',
+        f"idle_ttl_seconds = {config.embedder.local.idle_ttl_seconds}",
+    ]
+    if config.embedder.local.cache_dir:
+        lines.append(f'cache_dir = "{_toml_escape(config.embedder.local.cache_dir)}"')
+    lines.extend(
+        [
+            "",
+            "[embedder.api]",
+            f'base_url = "{_toml_escape(config.embedder.api.base_url)}"',
+            f'model = "{_toml_escape(config.embedder.api.model)}"',
+            f'api_key_env = "{_toml_escape(config.embedder.api.api_key_env)}"',
+            f"timeout_seconds = {config.embedder.api.timeout_seconds}",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def save_config(config: ExpHubConfig, config_path: Path | None = None) -> Path:
+    """Persist configuration to disk using UTF-8 encoding."""
+    target = normalize_path(config_path) if config_path else default_config_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(serialize_config_toml(config), encoding="utf-8")
+    return target
+
+
+def load_config(config_path: Path | None = None) -> ExpHubConfig:
+    """Load ExpHubConfig from TOML, or return defaults if no file exists yet."""
+    target = normalize_path(config_path) if config_path else default_config_path()
+    if not target.exists():
+        return ExpHubConfig()
+    raw = tomllib.loads(target.read_text(encoding="utf-8"))
+    return ExpHubConfig.model_validate(raw)
