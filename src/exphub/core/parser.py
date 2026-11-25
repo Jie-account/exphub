@@ -31,6 +31,7 @@ _HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$", re.MULTILINE)
 # Matches [text](<target>) or [text](target), excluding images ![alt](...)
 _LINK_RE = re.compile(r"(?<!!)\[([^\]]+)\]\((?:<([^>]+)>|([^)\s]+))(?:\s+\"[^\"]*\")?\)")
 _WINDOWS_ABS_RE = re.compile(r"^[A-Za-z]:[\\/]")
+_URI_SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*://")
 _SOURCE_LINE_RE = re.compile(
     r"^(?:更新|来源|updated|last\s+updated|source|reference|references)[：:].+$",
     re.MULTILINE | re.IGNORECASE,
@@ -328,7 +329,7 @@ def _extract_links(body: str, file_path: Path, repo_root: Path) -> list[ParsedLi
             links.append(ParsedLink(raw_target, "anchor", None, True))
             continue
 
-        if raw_target.startswith(("http://", "https://", "mailto:")):
+        if raw_target.startswith(("http://", "https://", "mailto:")) or _URI_SCHEME_RE.match(raw_target):
             links.append(ParsedLink(raw_target, "external_url", None, True))
             continue
 

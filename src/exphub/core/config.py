@@ -1,4 +1,4 @@
-"""Configuration management for ExpHub with repository layout auto-detection."""
+"""Configuration management for ExpHub with layout auto-detection and dynamic lint rules."""
 
 from __future__ import annotations
 
@@ -12,6 +12,9 @@ from pydantic import BaseModel, Field
 
 EmbedderMode = Literal["none", "local", "api"]
 SchemaProfile = Literal["generic", "zh-natural"]
+LintSeverity = Literal["error", "warning", "info"]
+LintPreset = Literal["generic", "zh-k-rules", "none"]
+CustomRuleKind = Literal["forbidden_regex", "required_regex", "required_section", "required_field"]
 
 _KNOWN_EXPERIENCE_DIRS = ("经验", "experiences", "entries", "notes", "knowledge")
 _KNOWN_TEMPLATE_DIRS = ("复用材料", "templates", "_templates")
@@ -19,11 +22,12 @@ _KNOWN_TEMPLATE_DIRS = ("复用材料", "templates", "_templates")
 
 @dataclass(frozen=True)
 class DetectedRepoLayout:
-    """Repository directory layout and recommended schema profile inferred on init."""
+    """Repository directory layout and recommended schema/lint profile inferred on init."""
 
     experience_dirs: list[str]
     template_dirs: list[str]
     schema_profile: SchemaProfile
+    lint_preset: LintPreset
     reason: str
 
 
@@ -46,13 +50,7 @@ def to_posix_relpath(file_path: Path, root: Path) -> str:
 
 
 def detect_repository_layout(repo_root: Path) -> DetectedRepoLayout:
-    """Auto-detect experience/template directories and schema profile for any Markdown repo.
-
-    Priority:
-    1. Chinese structured experience repo (`经验/` present) -> `zh-natural` profile.
-    2. Standard named subfolder (`experiences/`, `entries/`, `notes/`, `knowledge/`) -> `generic`.
-    3. Any arbitrary or flat Markdown repository -> `experience_dirs = ["."]`, `generic`.
-    """
+    """Auto-detect experience/template directories and schema profile for any Markdown repo."""
     root = normalize_path(repo_root)
     existing_dirs = {p.name for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")}
 
@@ -63,6 +61,7 @@ def detect_repository_layout(repo_root: Path) -> DetectedRepoLayout:
             experience_dirs=["经验"],
             template_dirs=detected_templates,
             schema_profile="zh-natural",
+            lint_preset="zh-k-rules",
             reason="Detected Chinese structured experience directory (`经验/`).",
         )
 
@@ -72,6 +71,7 @@ def detect_repository_layout(repo_root: Path) -> DetectedRepoLayout:
             experience_dirs=matched_exp,
             template_dirs=detected_templates,
             schema_profile="generic",
+            lint_preset="generic",
             reason=f"Detected standard experience directory ({', '.join(matched_exp)}).",
         )
 
@@ -79,6 +79,7 @@ def detect_repository_layout(repo_root: Path) -> DetectedRepoLayout:
         experience_dirs=["."],
         template_dirs=detected_templates,
         schema_profile="generic",
+        lint_preset="generic",
         reason="No conventional subfolder found; indexing all non-index/non-meta Markdown files under root (`.`).",
     )
 
@@ -137,6 +138,45 @@ class EmbedderConfig(BaseModel):
     api: ApiEmbedderConfig = Field(default_factory=ApiEmbedderConfig)
 
 
+class LintRuleOverride(BaseModel):
+    """Dynamic per-rule override allowing users to enable/disable or tune any built-in rule."""
+
+    enabled: bool | None = None
+    severity: LintSeverity | None = None
+    code: str | None = None
+    threshold: float | None = Field(default=None, gt=0.0, le=1.0)
+
+
+class CustomLintRuleConfig(BaseModel):
+    """Declarative user-defined lint rule added or removed freely via config.toml."""
+
+    id: str
+    code: str = ""
+    severity: LintSeverity = "warning"
+    enabled: bool = True
+    applies_to: list[str] = Field(default_factory=lambda: ["experience"])
+    kind: CustomRuleKind
+    pattern: str
+    message: str
+
+
+class LintConfig(BaseModel):
+    """Configurable dynamic lint engine settings."""
+
+    preset: LintPreset = Field(
+        default="generic",
+        description="Base preset: 'generic', 'zh-k-rules', or 'none' (fully manual).",
+    )
+    overrides: dict[str, LintRuleOverride] = Field(
+        default_factory=dict,
+        description="Per-rule overrides keyed by built-in rule id.",
+    )
+    custom_rules: list[CustomLintRuleConfig] = Field(
+        default_factory=list,
+        description="Dynamically added declarative custom rules.",
+    )
+
+
 class ExpHubConfig(BaseModel):
     """Top-level configuration for ExpHub."""
 
@@ -165,6 +205,7 @@ class ExpHubConfig(BaseModel):
         description="Directory names skipped during repository scanning.",
     )
     embedder: EmbedderConfig = Field(default_factory=EmbedderConfig)
+    lint: LintConfig = Field(default_factory=LintConfig)
 
     def resolved_repo_path(self) -> Path:
         if not self.repo_path:
@@ -188,6 +229,12 @@ def _toml_escape(value: str) -> str:
 
 def _toml_list(values: list[str]) -> str:
     return "[" + ", ".join(f'"{_toml_escape(v)}"' for v in values) + "]"
+
+
+def _toml_key(key: str) -> str:
+    if all(ch.isalnum() or ch in ("_", "-") for ch in key):
+        return key
+    return f'"{_toml_escape(key)}"'
 
 
 def serialize_config_toml(config: ExpHubConfig) -> str:
@@ -220,8 +267,40 @@ def serialize_config_toml(config: ExpHubConfig) -> str:
             f'api_key_env = "{_toml_escape(config.embedder.api.api_key_env)}"',
             f"timeout_seconds = {config.embedder.api.timeout_seconds}",
             "",
+            "[lint]",
+            f'preset = "{config.lint.preset}"',
         ]
     )
+
+    for rule_id, override in sorted(config.lint.overrides.items()):
+        lines.append("")
+        lines.append(f"[lint.overrides.{_toml_key(rule_id)}]")
+        if override.enabled is not None:
+            lines.append(f"enabled = {'true' if override.enabled else 'false'}")
+        if override.severity is not None:
+            lines.append(f'severity = "{override.severity}"')
+        if override.code is not None:
+            lines.append(f'code = "{_toml_escape(override.code)}"')
+        if override.threshold is not None:
+            lines.append(f"threshold = {override.threshold}")
+
+    for rule in config.lint.custom_rules:
+        lines.extend(
+            [
+                "",
+                "[[lint.custom_rules]]",
+                f'id = "{_toml_escape(rule.id)}"',
+                f'code = "{_toml_escape(rule.code)}"',
+                f'severity = "{rule.severity}"',
+                f"enabled = {'true' if rule.enabled else 'false'}",
+                f"applies_to = {_toml_list(rule.applies_to)}",
+                f'kind = "{rule.kind}"',
+                f'pattern = "{_toml_escape(rule.pattern)}"',
+                f'message = "{_toml_escape(rule.message)}"',
+            ]
+        )
+
+    lines.append("")
     return "\n".join(lines)
 
 

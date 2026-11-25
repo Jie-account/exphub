@@ -10,9 +10,12 @@ from typing import Literal, Optional
 
 import typer
 
+from exphub.adapters import create_default_registry, default_exphub_guidance
 from exphub.core.config import (
     EmbedderMode,
     ExpHubConfig,
+    LintConfig,
+    LintPreset,
     SchemaProfile,
     default_config_path,
     default_data_dir,
@@ -22,8 +25,10 @@ from exphub.core.config import (
     save_config,
 )
 from exphub.core.indexer import reindex_repository
+from exphub.core.linter import resolve_rule_plan, run_lint
 from exphub.core.search import HybridSearchEngine
 from exphub.core.store import ExpHubStore
+from exphub.core.templates import entry_template_as_dict, render_entry_template
 from exphub.mcp.server import run_mcp_server
 
 app = typer.Typer(
@@ -54,6 +59,16 @@ def _load_effective_config(
     return cfg
 
 
+def _resolve_exphub_command() -> str:
+    candidate = Path(sys.argv[0])
+    if candidate.exists() and "exphub" in candidate.name.lower():
+        return str(candidate.resolve())
+    venv_exe = Path(sys.executable).parent / ("exphub.exe" if sys.platform == "win32" else "exphub")
+    if venv_exe.exists():
+        return str(venv_exe.resolve())
+    return "exphub"
+
+
 @app.command()
 def init(
     repo: Path = typer.Option(..., "--repo", "-r", help="Path to your Git + Markdown experience repo."),
@@ -64,6 +79,11 @@ def init(
         "--profile",
         "-p",
         help="Optional schema profile override: generic or zh-natural (auto-detected if omitted).",
+    ),
+    lint_preset: Optional[LintPreset] = typer.Option(
+        None,
+        "--lint-preset",
+        help="Optional lint preset override: generic, zh-k-rules, or none (auto-detected if omitted).",
     ),
     config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.toml."),
 ) -> None:
@@ -82,6 +102,7 @@ def init(
         schema_profile=profile or detected.schema_profile,
         experience_dirs=detected.experience_dirs,
         template_dirs=detected.template_dirs,
+        lint=LintConfig(preset=lint_preset or detected.lint_preset),
     )
     cfg.embedder.mode = mode
     saved_path = save_config(cfg, config)
@@ -90,6 +111,7 @@ def init(
     typer.echo(f"  repo_path       : {cfg.repo_path}")
     typer.echo(f"  db_path         : {cfg.db_path}")
     typer.echo(f"  schema_profile  : {cfg.schema_profile} ({detected.reason})")
+    typer.echo(f"  lint.preset     : {cfg.lint.preset}")
     typer.echo(f"  experience_dirs : {cfg.experience_dirs}")
     typer.echo(f"  template_dirs   : {cfg.template_dirs}")
     typer.echo(f"  embedder.mode   : {cfg.embedder.mode}")
@@ -208,6 +230,181 @@ def show(
 
 
 @app.command()
+def lint(
+    target: Optional[str] = typer.Option(None, "--target", "-t", help="Optional relative file or subfolder to scope checks."),
+    no_reindex: bool = typer.Option(False, "--no-reindex", help="Skip incremental reindex before linting."),
+    as_json: bool = typer.Option(False, "--json", help="Output structured JSON report."),
+    config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.toml."),
+) -> None:
+    """Validate the experience repository against configured dynamic lint rules."""
+    _configure_utf8_io()
+    cfg = _load_effective_config(config)
+    with ExpHubStore(cfg.resolved_db_path()) as store:
+        if not no_reindex and cfg.repo_path:
+            reindex_repository(cfg, store)
+        report = run_lint(cfg, store, target_path=target)
+
+    if as_json:
+        typer.echo(
+            json.dumps(
+                {
+                    "passed": report.passed,
+                    "preset": report.preset,
+                    "total_documents_checked": report.total_documents_checked,
+                    "error_count": report.error_count,
+                    "warning_count": report.warning_count,
+                    "info_count": report.info_count,
+                    "latency_ms": report.latency_ms,
+                    "skipped_rules": report.skipped_rules,
+                    "findings": [asdict(f) for f in report.findings],
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+    else:
+        status_color = typer.colors.GREEN if report.passed else typer.colors.RED
+        typer.secho(
+            f"Lint {'PASSED' if report.passed else 'FAILED'} in {report.latency_ms} ms "
+            f"(preset={report.preset}, checked={report.total_documents_checked}, "
+            f"errors={report.error_count}, warnings={report.warning_count}, info={report.info_count})",
+            fg=status_color,
+            bold=True,
+        )
+        for rule_id, reason in report.skipped_rules.items():
+            typer.secho(f"  [SKIP] {rule_id}: {reason}", fg=typer.colors.BRIGHT_BLACK)
+        for finding in report.findings:
+            color = (
+                typer.colors.RED
+                if finding.severity == "error"
+                else (typer.colors.YELLOW if finding.severity == "warning" else typer.colors.CYAN)
+            )
+            typer.secho(
+                f"  [{finding.severity.upper()}][{finding.code}] {finding.doc_id}: {finding.message}",
+                fg=color,
+            )
+            if finding.detail:
+                typer.echo(f"      -> {finding.detail}")
+
+    if not report.passed:
+        raise typer.Exit(code=1)
+
+
+@app.command()
+def rules(
+    as_json: bool = typer.Option(False, "--json", help="Output structured JSON rule plan."),
+    config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.toml."),
+) -> None:
+    """List all built-in and custom lint rules along with their effective status."""
+    _configure_utf8_io()
+    cfg = _load_effective_config(config)
+    specs, _ = resolve_rule_plan(cfg)
+
+    if as_json:
+        typer.echo(
+            json.dumps(
+                {
+                    "preset": cfg.lint.preset,
+                    "rules": [asdict(s) for s in specs],
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return
+
+    typer.echo(f"Lint preset: {cfg.lint.preset} (total rules={len(specs)})")
+    for spec in specs:
+        state = "ON " if spec.enabled else "OFF"
+        color = typer.colors.GREEN if spec.enabled else typer.colors.BRIGHT_BLACK
+        thresh = f" threshold={spec.threshold}" if spec.threshold is not None else ""
+        typer.secho(
+            f"  [{state}] {spec.rule_id:<28} code={spec.code:<8} sev={spec.severity:<7} "
+            f"src={spec.source:<16}{thresh}",
+            fg=color,
+        )
+        typer.echo(f"        {spec.description}")
+
+
+@app.command()
+def template(
+    profile: Optional[SchemaProfile] = typer.Option(None, "--profile", "-p", help="Override profile: generic or zh-natural."),
+    as_json: bool = typer.Option(False, "--json", help="Output JSON guidance payload."),
+    config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.toml."),
+) -> None:
+    """Print the compliant Markdown entry template and active lint rules for this repository."""
+    _configure_utf8_io()
+    cfg = _load_effective_config(config)
+    if as_json:
+        typer.echo(json.dumps(entry_template_as_dict(cfg, profile=profile), ensure_ascii=False, indent=2))
+        return
+
+    guidance = render_entry_template(cfg, profile=profile)
+    typer.secho(f"Profile: {guidance.profile} | lint.preset={guidance.lint_preset}", fg=typer.colors.CYAN, bold=True)
+    typer.echo(f"Experience dirs: {guidance.experience_dirs}")
+    typer.echo("")
+    typer.echo(guidance.template_markdown.rstrip())
+    typer.echo("\nActive lint rules:")
+    for item in guidance.active_rules:
+        typer.echo(f"  - [{item['severity']}] {item['code']} ({item['rule_id']}): {item['description']}")
+
+
+@app.command()
+def sync(
+    harness: str = typer.Option("all", "--harness", "-H", help="Target harness adapter: codex, antigravity, or all."),
+    project: Path = typer.Option(Path("."), "--project", "-p", help="Target project directory for compiled rules/skills."),
+    apply: bool = typer.Option(False, "--apply", help="Write compiled files to disk (defaults to dry-run preview)."),
+    mcp_only: bool = typer.Option(False, "--mcp-only", help="Only print MCP client config snippets."),
+    config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.toml."),
+) -> None:
+    """Compile and sync ExpHub rules/skills and MCP config snippets for coding harnesses."""
+    _configure_utf8_io()
+    registry = create_default_registry()
+    available = registry.list_names()
+
+    if harness == "all":
+        target_names = available
+    elif harness in available:
+        target_names = [harness]
+    else:
+        typer.secho(
+            f"Error: unknown harness '{harness}'. Available adapters: {', '.join(available)}",
+            fg=typer.colors.RED,
+            err=True,
+        )
+        raise typer.Exit(code=1)
+
+    resolved_project = normalize_path(project)
+    cfg_path = normalize_path(config) if config else default_config_path()
+    command = _resolve_exphub_command()
+    base_args = ["serve-mcp", "--config", str(cfg_path)]
+    guidance_items = default_exphub_guidance()
+
+    for name in target_names:
+        adapter = registry.get(name)
+        typer.secho(f"=== Harness Adapter: {adapter.name} ===", fg=typer.colors.CYAN, bold=True)
+
+        if not mcp_only:
+            generated_files = adapter.compile_rules(guidance_items, resolved_project)
+            for gen in generated_files:
+                if apply:
+                    gen.target_path.parent.mkdir(parents=True, exist_ok=True)
+                    gen.target_path.write_text(gen.content, encoding="utf-8")
+                    typer.secho(f"  [WRITTEN] {gen.target_path} ({gen.description})", fg=typer.colors.GREEN)
+                else:
+                    typer.secho(f"  [DRY-RUN] Would write {gen.target_path} ({gen.description})", fg=typer.colors.YELLOW)
+                    typer.echo(gen.content.rstrip())
+                    typer.echo("")
+
+        typer.secho(f"  [MCP Config Snippet for {adapter.name}]", fg=typer.colors.MAGENTA)
+        typer.echo(adapter.format_mcp_config(command, base_args))
+        typer.echo("")
+
+    if not apply and not mcp_only:
+        typer.echo("Tip: re-run with `--apply` to write compiled rule/skill files idempotently.")
+
+
+@app.command()
 def status(
     config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.toml."),
 ) -> None:
@@ -220,6 +417,7 @@ def status(
     typer.echo(f"Repo path       : {cfg.repo_path or '(not configured)'}")
     typer.echo(f"DB path         : {cfg.db_path}")
     typer.echo(f"Schema profile  : {cfg.schema_profile} (experience_dirs={cfg.experience_dirs})")
+    typer.echo(f"Lint preset     : {cfg.lint.preset} (custom_rules={len(cfg.lint.custom_rules)})")
     typer.echo(f"Embedder mode   : {cfg.embedder.mode}")
 
     db_file = cfg.resolved_db_path()

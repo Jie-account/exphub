@@ -1,0 +1,77 @@
+"""Declarative custom lint rule compiler for zero-code dynamic rule additions."""
+
+from __future__ import annotations
+
+import re
+
+from exphub.core.config import CustomLintRuleConfig, LintSeverity
+from exphub.core.linter.base import LintContext, LintFinding, LintRule, ResolvedRuleSpec
+
+_HEADING_RE = re.compile(r"^#{1,6}\s+(.+?)\s*$", re.MULTILINE)
+
+
+class DeclarativeLintRule(LintRule):
+    """Wraps a CustomLintRuleConfig from config.toml into an executable LintRule."""
+
+    def __init__(self, cfg: CustomLintRuleConfig) -> None:
+        self._cfg = cfg
+
+    @property
+    def rule_id(self) -> str:
+        return self._cfg.id
+
+    @property
+    def default_code(self) -> str:
+        return self._cfg.code or self._cfg.id.upper()
+
+    @property
+    def default_severity(self) -> LintSeverity:
+        return self._cfg.severity
+
+    @property
+    def description(self) -> str:
+        return f"[custom:{self._cfg.kind}] {self._cfg.message}"
+
+    def check(self, ctx: LintContext, spec: ResolvedRuleSpec) -> list[LintFinding]:
+        doc_kinds = tuple(self._cfg.applies_to) if self._cfg.applies_to else None
+        findings: list[LintFinding] = []
+        kind = self._cfg.kind
+        pattern = self._cfg.pattern
+
+        for doc in ctx.scoped_documents(doc_kinds):
+            violated = False
+            detail = ""
+
+            if kind == "forbidden_regex":
+                match = re.search(pattern, doc.content, flags=re.MULTILINE)
+                if match:
+                    violated = True
+                    detail = f"Matched forbidden pattern `{pattern}` -> `{match.group(0)}`"
+            elif kind == "required_regex":
+                if not re.search(pattern, doc.content, flags=re.MULTILINE):
+                    violated = True
+                    detail = f"Document did not match required pattern `{pattern}`."
+            elif kind == "required_section":
+                headings = [m.group(1).strip().lower() for m in _HEADING_RE.finditer(doc.content)]
+                if not any(pattern.lower() in h for h in headings):
+                    violated = True
+                    detail = f"Missing Markdown heading containing `{pattern}`."
+            elif kind == "required_field":
+                val = getattr(doc, pattern, None)
+                if val is None or (isinstance(val, str) and not val.strip()) or (isinstance(val, list) and not val):
+                    violated = True
+                    detail = f"Required parsed field `{pattern}` is empty."
+
+            if violated:
+                findings.append(
+                    LintFinding(
+                        rule_id=self.rule_id,
+                        code=spec.code,
+                        severity=spec.severity,
+                        doc_id=doc.doc_id,
+                        message=self._cfg.message,
+                        detail=detail,
+                    )
+                )
+
+        return findings

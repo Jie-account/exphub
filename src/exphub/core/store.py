@@ -103,6 +103,15 @@ class EmbeddingRecord:
     content_hash: str
 
 
+@dataclass(frozen=True)
+class StoredLink:
+    source_doc_id: str
+    raw_target: str
+    target_kind: str
+    resolved_rel_path: str | None
+    is_valid: bool
+
+
 class ExpHubStore:
     """Rebuildable local SQLite database for documents, FTS5, embeddings, links, and telemetry."""
 
@@ -433,6 +442,29 @@ class ExpHubStore:
                 dim=int(row["dim"]),
                 vector=unpack_vector(row["vector_blob"]),
                 content_hash=row["content_hash"],
+            )
+            for row in rows
+        ]
+
+    def list_links(self, *, source_doc_id: str | None = None) -> list[StoredLink]:
+        if source_doc_id:
+            rows = self._conn.execute(
+                "SELECT source_doc_id, raw_target, target_kind, resolved_rel_path, is_valid "
+                "FROM links WHERE source_doc_id = ? ORDER BY id",
+                (source_doc_id,),
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                "SELECT source_doc_id, raw_target, target_kind, resolved_rel_path, is_valid "
+                "FROM links ORDER BY source_doc_id, id"
+            ).fetchall()
+        return [
+            StoredLink(
+                source_doc_id=row["source_doc_id"],
+                raw_target=row["raw_target"],
+                target_kind=row["target_kind"],
+                resolved_rel_path=row["resolved_rel_path"],
+                is_valid=bool(row["is_valid"]),
             )
             for row in rows
         ]

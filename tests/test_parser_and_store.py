@@ -158,6 +158,20 @@ def test_parser_handles_permission_error_on_external_path(tmp_path: Path, monkey
     assert ext_links[0].is_valid is False
 
 
+def test_parser_treats_custom_uri_schemes_as_external_urls(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    md = repo / "uri-test.md"
+    md.write_text(
+        "# URI Test\n\nSee [Chat](chatgpt-conversation://abc-123) and [Obsidian](obsidian://open?vault=x).\n",
+        encoding="utf-8",
+    )
+    cfg = ExpHubConfig(repo_path=str(repo), db_path=str(tmp_path / "index.db"))
+    doc = parse_markdown_file(md, repo, cfg)
+    assert len(doc.links) == 2
+    assert all(lnk.target_kind == "external_url" and lnk.is_valid for lnk in doc.links)
+
+
 def test_detect_repository_layout_generic_and_flat(tmp_path: Path) -> None:
     # 1. Standard English subfolder repo
     en_repo = tmp_path / "en_repo"

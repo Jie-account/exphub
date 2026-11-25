@@ -1,4 +1,4 @@
-"""MCPServer (MCP SDK v2) exposing progressive-disclosure experience retrieval tools."""
+"""MCPServer (MCP SDK v2) exposing progressive-disclosure retrieval, templates, and dynamic lint."""
 
 from __future__ import annotations
 
@@ -6,14 +6,17 @@ import atexit
 import os
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from mcp.server.mcpserver import MCPServer
 
 from exphub.core.config import ExpHubConfig, load_config
 from exphub.core.embedder import Embedder, create_embedder
+from exphub.core.indexer import reindex_repository
+from exphub.core.linter import run_lint
 from exphub.core.search import HybridSearchEngine
 from exphub.core.store import ExpHubStore
+from exphub.core.templates import entry_template_as_dict
 
 
 def resolve_default_harness(explicit: str | None = None) -> str:
@@ -29,13 +32,7 @@ def build_dynamic_instructions(
     *,
     max_titles_per_category: int = 6,
 ) -> str:
-    """Build compact, metadata-aware MCP handshake instructions from SQLite.
-
-    Injecting the live category catalog and representative titles lets agents
-    recognize relevant troubleshooting, environment, workflow, and design topics
-    proactively—before falling back to generic advice or web search—while keeping
-    token footprint bounded even as the experience base grows.
-    """
+    """Build compact, metadata-aware MCP handshake instructions from SQLite."""
     overview = store.get_metadata_overview(max_titles_per_category=max_titles_per_category)
     total_experiences = sum(int(info["count"]) for info in overview.values())
 
@@ -47,6 +44,9 @@ def build_dynamic_instructions(
         "PROGRESSIVE DISCLOSURE: Start with `search_experiences` (summary cards only), call "
         "`get_experience_detail` ONLY for genuinely relevant entries, and call `record_feedback` "
         "when an entry is adopted or found outdated.",
+        "CURATION WORKFLOW: Before creating or updating an experience entry, call "
+        "`get_entry_template` to see the repository schema and active lint rules; after editing, "
+        "call `lint_experience_base` to verify links, index sync, metadata, and duplicates.",
     ]
 
     if total_experiences == 0:
@@ -167,6 +167,52 @@ def build_mcp_server(
         }
 
     @mcp.tool()
+    def get_entry_template(
+        profile: Literal["generic", "zh-natural"] | None = None,
+    ) -> dict[str, Any]:
+        """Return the repository's compliant Markdown entry template and currently active lint rules.
+
+        Call this before authoring or normalizing experience entries so your output conforms
+        to the user's configured style profile and dynamic lint rules.
+        """
+        return entry_template_as_dict(runtime.config, profile=profile)
+
+    @mcp.tool()
+    def lint_experience_base(
+        target_path: str | None = None,
+        reindex_first: bool = True,
+        harness: str | None = None,
+    ) -> dict[str, Any]:
+        """Validate the experience repository against all active dynamic lint rules.
+
+        Runs an incremental reindex by default so newly created/edited Markdown files are
+        checked immediately. Returns structured errors, warnings, info notes, and skipped rules.
+        """
+        effective_harness = (harness or "").strip() or runtime.default_harness
+        if reindex_first and runtime.config.repo_path:
+            reindex_repository(runtime.config, runtime.store, embedder=runtime.embedder)
+
+        report = run_lint(runtime.config, runtime.store, target_path=target_path)
+        runtime.store.record_telemetry(
+            harness=effective_harness,
+            event_type="lint",
+            doc_id=target_path,
+            outcome="passed" if report.passed else f"errors={report.error_count}",
+            latency_ms=report.latency_ms,
+        )
+        return {
+            "passed": report.passed,
+            "preset": report.preset,
+            "total_documents_checked": report.total_documents_checked,
+            "error_count": report.error_count,
+            "warning_count": report.warning_count,
+            "info_count": report.info_count,
+            "latency_ms": report.latency_ms,
+            "skipped_rules": report.skipped_rules,
+            "findings": [asdict(f) for f in report.findings],
+        }
+
+    @mcp.tool()
     def record_feedback(
         entry_id: str,
         outcome: str,
@@ -199,6 +245,8 @@ def build_mcp_server(
         return {
             "repo_path": runtime.config.repo_path,
             "db_path": str(runtime.store.db_path),
+            "schema_profile": runtime.config.schema_profile,
+            "lint_preset": runtime.config.lint.preset,
             "default_harness": runtime.default_harness,
             "embedder_mode": runtime.embedder.provider,
             "embedder_model": runtime.embedder.model_name,

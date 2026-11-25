@@ -2,10 +2,19 @@
 
 from __future__ import annotations
 
+import json
+import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+MANAGED_START = "<!-- EXPHUB:START -->"
+MANAGED_END = "<!-- EXPHUB:END -->"
+_MANAGED_BLOCK_RE = re.compile(
+    rf"{re.escape(MANAGED_START)}.*?{re.escape(MANAGED_END)}",
+    re.DOTALL,
+)
 
 
 @dataclass(frozen=True)
@@ -27,6 +36,66 @@ class GeneratedFile:
     target_path: Path
     content: str
     description: str
+
+
+def filter_guidance_for_harness(
+    items: list[GuidanceItem],
+    harness_name: str,
+) -> list[GuidanceItem]:
+    """Select global items plus items explicitly targeting `harness_name`."""
+    normalized = harness_name.strip().lower()
+    return [
+        item
+        for item in items
+        if not item.target_harnesses
+        or any(target.strip().lower() == normalized for target in item.target_harnesses)
+    ]
+
+
+def merge_managed_block(
+    existing_text: str | None,
+    managed_body: str,
+    *,
+    header_if_new: str = "",
+) -> str:
+    """Idempotently insert or update an ExpHub-managed block without overwriting user rules."""
+    block = f"{MANAGED_START}\n{managed_body.strip()}\n{MANAGED_END}"
+    if existing_text is None or not existing_text.strip():
+        prefix = header_if_new.rstrip() + "\n\n" if header_if_new.strip() else ""
+        return f"{prefix}{block}\n"
+
+    if _MANAGED_BLOCK_RE.search(existing_text):
+        updated = _MANAGED_BLOCK_RE.sub(lambda _: block, existing_text, count=1)
+        return updated if updated.endswith("\n") else updated + "\n"
+
+    return existing_text.rstrip() + "\n\n" + block + "\n"
+
+
+def default_exphub_guidance() -> list[GuidanceItem]:
+    """Baseline progressive-disclosure & post-curation guidance shared across harnesses."""
+    return [
+        GuidanceItem(
+            item_id="exphub-proactive-recall",
+            title="Prioritize Local Experience Recall via ExpHub MCP",
+            body=(
+                "Before generic troubleshooting, web search, or workflow/architecture design, "
+                "call `exphub.search_experiences` to check the user's verified local experience "
+                "summaries first. Expand full documents via `exphub.get_experience_detail` only "
+                "when the summary matches, and log outcomes with `exphub.record_feedback`."
+            ),
+            scope="global",
+        ),
+        GuidanceItem(
+            item_id="exphub-curation-loop",
+            title="Validate New or Updated Experience Entries",
+            body=(
+                "When recording or updating an experience entry, call `exphub.get_entry_template` "
+                "to inspect the repository style and active rules, then run "
+                "`exphub.lint_experience_base` after editing to verify links, index sync, and duplicates."
+            ),
+            scope="global",
+        ),
+    ]
 
 
 class HarnessAdapter(ABC):
@@ -51,7 +120,11 @@ class HarnessAdapter(ABC):
 
     @abstractmethod
     def generate_mcp_config(self, command: str, args: list[str]) -> dict[str, Any]:
-        """Return the MCP client configuration snippet for this harness."""
+        """Return the structured MCP client configuration for this harness."""
+
+    def format_mcp_config(self, command: str, args: list[str]) -> str:
+        """Render the MCP client configuration in the harness's native text format."""
+        return json.dumps(self.generate_mcp_config(command, args), ensure_ascii=False, indent=2)
 
 
 class AdapterRegistry:
@@ -63,6 +136,9 @@ class AdapterRegistry:
     def register(self, adapter: HarnessAdapter) -> None:
         self._adapters[adapter.name] = adapter
 
+    def unregister(self, name: str) -> bool:
+        return self._adapters.pop(name, None) is not None
+
     def get(self, name: str) -> HarnessAdapter:
         if name not in self._adapters:
             raise KeyError(f"Unknown harness adapter: '{name}'")
@@ -70,3 +146,10 @@ class AdapterRegistry:
 
     def list_names(self) -> list[str]:
         return sorted(self._adapters.keys())
+
+    def detect_all(self, project_dir: Path) -> list[HarnessAdapter]:
+        return [
+            self._adapters[name]
+            for name in self.list_names()
+            if self._adapters[name].detect(project_dir)
+        ]
