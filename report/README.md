@@ -13,6 +13,7 @@
 ## 关联项目工程文档与工程评测数据（引用）
 
 - 架构与设计：[ExpHub 系统架构设计与迭代路线图](../docs/architecture.md)
+- 待做与扩展规划：[ExpHub 待做事项与扩展方向清单](../docs/roadmap-backlog.md)
 - 工程评测数据（查询集 / 脚本 / 原始与摘要数据）：[`eval/` 工程评测目录](../eval/README.md)
 
 ## 后续规划文档（随迭代补充）

@@ -44,4 +44,6 @@ uv run exphub serve-mcp --default-harness codex
 ## 文档导航
 
 - 工程架构与路线图：[docs/architecture.md](docs/architecture.md)
+- 待做事项与扩展方向清单：[docs/roadmap-backlog.md](docs/roadmap-backlog.md)
+- 工程评测数据与脚本：[eval/README.md](eval/README.md)
 - SRTP 汇报、对比基线与实测日志：[report/README.md](report/README.md)

@@ -159,3 +159,5 @@ srtp-project/
 | **v0.1 最小可用闭环** | 项目脚手架（`uv`）+ Markdown 解析与 SQLite 增量索引 + `Embedder` 三档接口 + 混合检索 + 基础 MCP Server + CLI (`reindex` / `search`) | 能在 `E:\workspace\项目经验库` 上秒级建索引，Codex 与 Antigravity 可通过本地 MCP 渐进召回经验，并跑出第一版 `none` vs `local` vs `api` 对比数据 |
 | **v0.2 质量保障与多 Harness 适配** | 可配置动态规则 Linter（`LintRule` SPI + 声明式规则增删 + `generic`/`zh-k-rules` Preset + 语义查重）+ 模板引导 MCP + `HarnessAdapter` (`CodexAdapter` & `AntigravityAdapter`) | Agent 整理经验后可按当前启用的动态规则集自动自检并拦截重复条目；支持自由增删规则；一键同步 Codex / Antigravity 规则与 MCP 配置 |
 | **v0.3 可观测闭环与辅助看板** | 遥测日志收集 + 命中率/僵尸条目/反馈统计 + 轻量本地 Web 看板 + GitHub Release 打包发布脚本 | 能直观查看各 Harness 的经验命中与失效反馈；完成 `report/` 全部对比实测数据沉淀与答辩素材整理 |
+
+> 后续待办与可选扩展方向统一维护在 [待做事项与扩展方向清单](roadmap-backlog.md)。

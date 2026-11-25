@@ -1,0 +1,41 @@
+# ExpHub 待做事项与扩展方向清单（Roadmap & Backlog）
+
+> **文档职责**：集中维护 ExpHub 的**已规划待做项**与**可选扩展方向**（单一真相源），便于随个人长期使用与 SRTP 推进按优先级勾选迭代；架构现状见 [architecture.md](architecture.md)，工程评测数据见 [`eval/`](../eval/README.md)，汇报材料仅引用本清单。  
+> **最近更新**：2026-11-25（基于 v0.3.1 + 实验 3 完成状态）
+
+---
+
+## 一、已规划待完成项（已登记在设计/汇报中的项目）
+
+### 1.1 工程功能与发布
+- [ ] **`HarnessAdapter.collect_signals()` 日志信号采集**：可选解析 Codex / Antigravity 本地会话日志，补充统计“未通过 MCP 但涉及规则遵循/忽略”的行为信号（关联：[architecture.md#3.1](architecture.md)）。
+- [ ] **存量一般 Markdown 平滑迁移辅助（`lint --fix` 预览 Diff）**：对普通 Markdown 仓库提供机械性 Frontmatter 骨架补全与相对路径修复的干跑预览；语义提炼仍交由编码 Agent 完成（关联：[architecture.md#3.4](architecture.md)）。
+- [ ] **GitHub Release 打包与发布流程**：补齐 `.whl` / 可执行发行包构建脚本与发布说明（关联：[architecture.md#5](architecture.md)）。
+
+### 1.2 工程评测与数据补齐（沉淀至 `eval/`）
+- [ ] **实验 4：100+ 规模模拟扩容与基线对比评测**：构造 100+ 条目模拟仓库，在 `eval/` 中量化对比基线（纯文档嵌套库）vs ExpHub 的 Token 消耗、文件读取轮次、扩容后召回延迟/准确率及动态规则 Linter 检出率。
+- [ ] **`api` 模式对比实测（可选）**：接入兼容 OpenAI 协议的 Embedding API，补齐 `none` vs `local` vs `api` 三档在同查询集下的召回与延迟对比。
+- [ ] **多 Harness 适配与长期自用统计回填**：记录新增项目或切换 Codex / Antigravity 的配置同步耗时与出错率，并汇总真实使用周期内的总召回次数、有效采纳率与修订闭环次数。
+
+### 1.3 答辩与汇报收尾（沉淀至 `report/`）
+- [ ] **`report/slides-outline.md`**：编写最终 SRTP 结项答辩 PPT 大纲与现场演示脚本（关联：[report/README.md](../report/README.md)）。
+
+---
+
+## 二、可选扩展方向（长期自用增强与工程打磨）
+
+### 2.1 日常长期自用体验增强
+- [ ] **Antigravity 真实挂载与双端实测**：将 `exphub` 正式挂载进 Antigravity 并跑一轮与 Codex 同题对照实测，让遥测看板产出真实的双 Harness（`codex` + `antigravity`）对比数据。
+- [ ] **个人引导规则（Guidance）集中管理源**：新增独立的个人引导配置源（如 `guidance.toml` 或引导目录），将“针对 Codex 避免过度防御性编程”等跨项目纠偏规则集中维护，由 `exphub sync` 按目标 Harness 精准编译分发。
+- [ ] **桌面客户端可视化配置编辑**：在「Harness 与配置」面板支持直接开关动态 Lint 规则、切换 `none / local / api`、调整 `idle_ttl_seconds` 并写回 `config.toml`。
+- [ ] **经验库文件变动自动监听（Auto-Reindex）**：在 MCP 会话或桌面客户端运行期间监听经验库 `.md` 变动，保存后自动触发增量 `reindex` 与向量更新。
+- [ ] **多语言本地 ONNX 模型对照实验**：测试轻量多语言模型（如 `intfloat/multilingual-e5-small` 等）与 `BAAI/bge-small-zh-v1.5` 的对比，评估中英混排报错与长语义题（如 Q10）的召回提升空间。
+
+### 2.2 工程健壮性与长期维护
+- [ ] **同步刷新 [docs/architecture.md](architecture.md)**：将 v0.3.1 实际落地的 `src/exphub/desktop/` 桌面客户端、4 层知识关联图谱、6 个 MCP 工具面与动态元数据握手注入补齐至架构文档，保持文档与代码严格同步。
+- [ ] **GitHub Actions CI 工作流（`.github/workflows/ci.yml`）**：每次 push 自动运行 `pytest` 回归测试；打版本 tag 时自动构建并发布 GitHub Release。
+- [ ] **遥测备份与清理命令（`exphub telemetry export / clear`）**：支持导出历史遥测便于换机迁移，以及清理开发调试阶段产生的测试事件。
+- [ ] **补齐原生 `exphub-app.exe` 同步**：重启 Codex 释放 `.venv/Scripts/exphub.exe` 文件锁后，运行 `uv sync --extra dev --extra desktop` 正式生成 `exphub-app.exe` 并更新 `uv.lock`。
+
+### 2.3 答辩视觉与演示加分项
+- [ ] **评测图表自动生成脚本（`eval/scripts/plot_charts.py`）**：直接读取 `eval/results/*.json` 自动导出高清召回分组柱状图与 `local` 内存生命周期阶梯曲线图，便于答辩 PPT 直接插图。
