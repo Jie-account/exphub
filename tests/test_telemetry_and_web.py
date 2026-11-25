@@ -1,0 +1,151 @@
+"""Tests for ExpHub v0.3 telemetry analytics, CLI stats, and local Web dashboard service."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from typer.testing import CliRunner
+
+from exphub.cli.main import app
+from exphub.core.config import ExpHubConfig, LintConfig
+from exphub.core.indexer import reindex_repository
+from exphub.core.store import ExpHubStore
+from exphub.core.telemetry import summarize_telemetry
+from exphub.web import DashboardService, create_web_app
+
+
+def _seed_analytics_repo(tmp_path: Path) -> tuple[ExpHubConfig, Path]:
+    repo = tmp_path / "repo"
+    (repo / "经验" / "工程与环境").mkdir(parents=True)
+    (repo / "经验" / "协作与文档").mkdir(parents=True)
+
+    (repo / "README.md").write_text(
+        "# Root\n\n"
+        "- [Gradle](经验/工程与环境/gradle.md)\n"
+        "- [Cold](经验/协作与文档/cold.md)\n",
+        encoding="utf-8",
+    )
+    (repo / "经验" / "工程与环境" / "gradle.md").write_text(
+        "# Gradle 缓存问题\n\n升级到 Gradle 9.1 修复。\n\n## 适用条件\n\n已验证。\n\n更新：2026-11-25；来源：test。\n",
+        encoding="utf-8",
+    )
+    (repo / "经验" / "协作与文档" / "cold.md").write_text(
+        "# 冷门经验条目\n\n从未被检索过的条目。\n\n## 适用条件\n\n已验证。\n\n更新：2026-11-25；来源：test。\n",
+        encoding="utf-8",
+    )
+
+    cfg = ExpHubConfig(
+        repo_path=str(repo),
+        db_path=str(tmp_path / "index.db"),
+        schema_profile="zh-natural",
+        experience_dirs=["经验"],
+        lint=LintConfig(preset="zh-k-rules"),
+    )
+    with ExpHubStore(cfg.resolved_db_path()) as store:
+        reindex_repository(cfg, store)
+        store.record_telemetry("codex", "search", query="Gradle", doc_id="经验/工程与环境/gradle.md", outcome="fts_only", latency_ms=4.2)
+        store.record_telemetry("codex", "detail_read", doc_id="经验/工程与环境/gradle.md", outcome="found")
+        store.record_telemetry("codex", "feedback", doc_id="经验/工程与环境/gradle.md", outcome="adopted")
+        store.record_telemetry("antigravity", "feedback", doc_id="经验/工程与环境/gradle.md", outcome="needs_revision", note="Update version")
+        store.record_telemetry("codex", "lint", outcome="passed", latency_ms=6.0)
+
+    return cfg, repo
+
+
+def test_telemetry_summary_metrics_and_zombie_detection(tmp_path: Path) -> None:
+    cfg, _ = _seed_analytics_repo(tmp_path)
+    with ExpHubStore(cfg.resolved_db_path()) as store:
+        report = summarize_telemetry(store)
+
+    assert report.total_events == 5
+    assert report.by_harness == {"codex": 4, "antigravity": 1}
+    assert report.adoption_rate == 0.5
+    assert report.avg_search_latency_ms == 4.2
+    assert report.avg_lint_latency_ms == 6.0
+    assert report.active_experience_count == 1
+    assert report.total_experience_count == 2
+    assert report.coverage_rate == 0.5
+
+    assert len(report.top_entries) == 1
+    assert report.top_entries[0].doc_id == "经验/工程与环境/gradle.md"
+    assert len(report.flagged_entries) == 1
+    assert len(report.zombie_entries) == 1
+    assert report.zombie_entries[0].doc_id == "经验/协作与文档/cold.md"
+
+    # Harness filter narrows correctly
+    with ExpHubStore(cfg.resolved_db_path()) as store:
+        codex_only = summarize_telemetry(store, harness="codex")
+    assert codex_only.total_events == 4
+    assert codex_only.adoption_rate == 1.0
+
+
+def test_dashboard_service_and_starlette_routes(tmp_path: Path) -> None:
+    cfg, _ = _seed_analytics_repo(tmp_path)
+    web_app, service, store = create_web_app(config=cfg)
+    try:
+        # Verify Starlette route wiring & HTML static asset existence
+        route_paths = {route.path for route in web_app.routes}
+        assert {
+            "/",
+            "/api/overview",
+            "/api/search",
+            "/api/document",
+            "/api/lint",
+            "/api/rules",
+            "/api/graph",
+            "/api/feedback",
+        }.issubset(route_paths)
+
+        # Verify all DashboardService endpoints without loading any embedding model
+        overview = service.get_overview()
+        assert overview["embedder_loaded"] is False
+        assert overview["lint_summary"]["passed"] is True
+        assert overview["telemetry"]["total_events"] == 5
+
+        search_res = service.search("Gradle 缓存")
+        assert search_res["hits"]
+        assert search_res["hits"][0]["doc_id"] == "经验/工程与环境/gradle.md"
+
+        doc = service.get_document("经验/工程与环境/gradle.md")
+        assert doc is not None and "Gradle 9.1" in doc["content"]
+
+        rules = service.get_rules()
+        assert rules["preset"] == "zh-k-rules"
+        assert len(rules["rules"]) >= 9
+
+        graph = service.get_graph()
+        assert len(graph["nodes"]) == 3
+        assert len(graph["edges"]) == 2
+        node_by_id = {n["id"]: n for n in graph["nodes"]}
+        assert node_by_id["README.md"]["tier"] == 0
+        assert node_by_id["README.md"]["out_degree"] == 2
+        assert node_by_id["经验/工程与环境/gradle.md"]["tier"] == 2
+        assert node_by_id["经验/工程与环境/gradle.md"]["in_degree"] == 1
+        assert all(e["kind"] == "hierarchy" for e in graph["edges"])
+
+        fb = service.submit_feedback(entry_id="经验/协作与文档/cold.md", outcome="helpful")
+        assert fb["recorded"] is True
+    finally:
+        service.close()
+        store.close()
+
+
+def test_cli_stats_command(tmp_path: Path) -> None:
+    cfg, _ = _seed_analytics_repo(tmp_path)
+    cfg_path = tmp_path / "config.toml"
+    from exphub.core.config import save_config
+
+    save_config(cfg, cfg_path)
+    runner = CliRunner()
+
+    res_text = runner.invoke(app, ["stats", "--config", str(cfg_path)])
+    assert res_text.exit_code == 0, res_text.output
+    assert "Top Hit Experiences" in res_text.output
+    assert "Cold / Zombie Experiences" in res_text.output
+
+    res_json = runner.invoke(app, ["stats", "--harness", "codex", "--json", "--config", str(cfg_path)])
+    assert res_json.exit_code == 0, res_json.output
+    data = json.loads(res_json.output)
+    assert data["harness_filter"] == "codex"
+    assert data["total_events"] == 4

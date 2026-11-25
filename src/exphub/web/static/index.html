@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ExpHub · 本地经验与引导看板</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-alt: #162032;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #34d399;
+      --yellow: #fbbf24;
+      --red: #f87171;
+      --purple: #a78bfa;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 24px;
+      background: var(--panel-alt);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; }
+    .pill {
+      font-size: 12px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.15);
+      color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+    }
+    .pill.ok { background: rgba(52, 211, 153, 0.15); color: var(--green); border-color: rgba(52, 211, 153, 0.35); }
+    .pill.warn { background: rgba(251, 191, 36, 0.15); color: var(--yellow); border-color: rgba(251, 191, 36, 0.35); }
+    .pill.err { background: rgba(248, 113, 113, 0.15); color: var(--red); border-color: rgba(248, 113, 113, 0.35); }
+    nav { display: flex; gap: 8px; }
+    nav button {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid transparent;
+      padding: 7px 14px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: 500;
+    }
+    nav button.active {
+      background: var(--panel);
+      color: var(--text);
+      border-color: var(--border);
+    }
+    main { max-width: 1220px; margin: 22px auto; padding: 0 20px 48px; }
+    .tab { display: none; }
+    .tab.active { display: block; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .kpi-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi-value { font-size: 26px; font-weight: 700; margin-top: 6px; }
+    .kpi-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 18px; }
+    @media (max-width: 860px) { .two-col { grid-template-columns: 1fr; } }
+    h2 { font-size: 15px; margin: 0 0 12px; color: var(--text); display: flex; align-items: center; justify-content: space-between; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; font-size: 12px; }
+    tr:hover td { background: rgba(148, 163, 184, 0.06); }
+    .bar-row { margin-bottom: 10px; }
+    .bar-meta { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; }
+    .bar-track { height: 8px; background: var(--panel-alt); border-radius: 6px; overflow: hidden; }
+    .bar-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--purple)); border-radius: 6px; }
+    .search-bar { display: flex; gap: 10px; margin-bottom: 16px; }
+    input[type="text"], select {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 14px;
+    }
+    input[type="text"] { flex: 1; }
+    .btn {
+      background: var(--accent);
+      color: #0b1120;
+      border: none;
+      border-radius: 8px;
+      padding: 9px 16px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 13px;
+    }
+    .btn.secondary {
+      background: var(--panel-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .hit-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin-bottom: 12px;
+      cursor: pointer;
+      transition: border-color 0.15s;
+    }
+    .hit-card:hover { border-color: var(--accent); }
+    .hit-title { font-weight: 600; color: var(--accent); font-size: 15px; margin-bottom: 4px; }
+    .hit-meta { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+    .hit-summary { font-size: 13px; margin-bottom: 6px; }
+    .hit-cond { font-size: 12px; color: var(--muted); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; }
+    .graph-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+      padding: 10px 12px;
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    .legend-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .legend-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--text);
+      cursor: pointer;
+      user-select: none;
+      transition: opacity 0.15s, border-color 0.15s;
+    }
+    .legend-chip.off { opacity: 0.35; text-decoration: line-through; }
+    .legend-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+    .edge-legend { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); margin-left: 6px; }
+    .graph-inspector {
+      min-height: 28px;
+      padding: 6px 12px;
+      margin-bottom: 10px;
+      border-radius: 8px;
+      background: rgba(56, 189, 248, 0.08);
+      border: 1px solid rgba(56, 189, 248, 0.2);
+      font-size: 12px;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .graph-canvas-wrap {
+      width: 100%;
+      max-height: 680px;
+      overflow: auto;
+      background: var(--panel-alt);
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+    #graph-svg { width: 100%; min-width: 1120px; display: block; }
+    .g-node { cursor: pointer; transition: opacity 0.15s; }
+    .g-edge { transition: opacity 0.15s, stroke-width 0.15s; pointer-events: none; }
+    .g-dim { opacity: 0.13 !important; }
+    .g-highlight { opacity: 1 !important; }
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.72);
+      z-index: 50;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      max-width: 820px;
+      width: 100%;
+      max-height: 85vh;
+      display: flex;
+      flex-direction: column;
+    }
+    .modal-head {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .modal-body {
+      padding: 16px 18px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 13px;
+      line-height: 1.6;
+    }
+    .modal-foot {
+      padding: 12px 18px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      gap: 8px;
+      justify-content: flex-end;
+    }
+    .clickable { color: var(--accent); cursor: pointer; text-decoration: none; }
+    .clickable:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>ExpHub</span>
+      <span class="pill" id="hdr-mode">loading...</span>
+      <span class="pill ok" id="hdr-lint">lint</span>
+    </div>
+    <nav>
+      <button class="active" data-tab="overview">概览与遥测</button>
+      <button data-tab="search">渐进检索调试</button>
+      <button data-tab="lint">动态规则与体检</button>
+      <button data-tab="graph">知识关联图谱</button>
+      <button data-tab="sync">Harness 与配置</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- Tab 1: Overview -->
+    <section id="tab-overview" class="tab active">
+      <div class="kpi-grid" id="kpi-grid"></div>
+      <div class="two-col">
+        <div class="card">
+          <h2><span>按客户端 / Harness 活跃分布</span><span class="mono" id="repo-path-label"></span></h2>
+          <div id="harness-bars"></div>
+        </div>
+        <div class="card">
+          <h2><span>高频命中经验 Top 10</span><span class="pill" id="coverage-pill"></span></h2>
+          <div id="top-entries"></div>
+        </div>
+      </div>
+      <div class="two-col">
+        <div class="card">
+          <h2><span>冷门 / 僵尸条目（0 命中记录）</span><span class="pill warn" id="zombie-count"></span></h2>
+          <div id="zombie-entries"></div>
+        </div>
+        <div class="card">
+          <h2><span>近期遥测时间轴</span></h2>
+          <div id="recent-events"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 2: Search -->
+    <section id="tab-search" class="tab">
+      <div class="search-bar">
+        <input type="text" id="search-input" placeholder="输入中文/英文/错误码测试渐进召回，例如：Gradle 缓存 移动失败" />
+        <button class="btn" id="search-btn">检索摘要卡片</button>
+      </div>
+      <div id="search-meta" class="mono" style="color:var(--muted);margin-bottom:12px;"></div>
+      <div id="search-results"></div>
+    </section>
+
+    <!-- Tab 3: Lint & Rules -->
+    <section id="tab-lint" class="tab">
+      <div class="card" style="margin-bottom:16px;">
+        <h2>
+          <span>体检结果</span>
+          <button class="btn" id="relint-btn">增量重索引并重新体检</button>
+        </h2>
+        <div id="lint-summary" style="margin-bottom:10px;"></div>
+        <div id="lint-findings"></div>
+      </div>
+      <div class="card">
+        <h2><span>当前动态规则集（config.toml 可自由增删覆盖）</span><span class="pill" id="rules-preset"></span></h2>
+        <div id="rules-table"></div>
+      </div>
+    </section>
+
+    <!-- Tab 4: Graph -->
+    <section id="tab-graph" class="tab">
+      <div class="card">
+        <h2>
+          <span>知识关联图谱 · 四层架构流（悬停聚焦链路，点击节点展开全文）</span>
+          <span class="mono" id="graph-meta"></span>
+        </h2>
+        <div class="graph-toolbar">
+          <div class="legend-group" id="graph-legend"></div>
+          <div class="legend-group">
+            <span class="edge-legend"><span style="display:inline-block;width:18px;border-top:2px solid #64748b;"></span>层级导航</span>
+            <span class="edge-legend"><span style="display:inline-block;width:18px;border-top:2px dashed #22d3ee;"></span>交叉引用</span>
+            <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--text);cursor:pointer;margin-left:6px;">
+              <input type="checkbox" id="graph-cross-only" /> 仅看交叉引用边
+            </label>
+            <select id="graph-cat-filter" style="padding:4px 8px;font-size:12px;">
+              <option value="">全部分类</option>
+            </select>
+          </div>
+        </div>
+        <div class="graph-inspector mono" id="graph-inspector">
+          <span>提示：将鼠标悬停在任意节点上可高亮其上下游引用关系，点击图例色块可按类型显隐节点。</span>
+          <span></span>
+        </div>
+        <div class="graph-canvas-wrap">
+          <svg id="graph-svg" viewBox="0 0 1160 640"></svg>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 5: Harness & Config -->
+    <section id="tab-sync" class="tab">
+      <div class="card" style="margin-bottom:16px;">
+        <h2>
+          <span>当前本地配置与索引操作</span>
+          <div style="display:flex;gap:8px;">
+            <button class="btn secondary" id="btn-reindex-inc">增量重索引</button>
+            <button class="btn" id="btn-reindex-force">全量重建索引</button>
+          </div>
+        </h2>
+        <div id="sync-config-info" class="mono" style="color:var(--muted);line-height:1.8;"></div>
+        <div id="reindex-feedback" class="mono" style="margin-top:8px;color:var(--green);"></div>
+      </div>
+      <div class="two-col" id="sync-adapters-grid"></div>
+    </section>
+  </main>
+
+  <div class="modal-backdrop" id="doc-modal">
+    <div class="modal">
+      <div class="modal-head">
+        <div>
+          <strong id="modal-title"></strong>
+          <div class="mono" id="modal-id" style="color:var(--muted);"></div>
+        </div>
+        <button class="btn secondary" id="modal-close">关闭</button>
+      </div>
+      <div class="modal-body" id="modal-content"></div>
+      <div class="modal-foot">
+        <button class="btn secondary" onclick="sendFeedback('needs_revision')">标记：需修订</button>
+        <button class="btn" onclick="sendFeedback('adopted')">标记：已采纳</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let activeDocId = null;
+
+    function esc(str) {
+      return String(str ?? "").replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
+    }
+
+    document.querySelectorAll("nav button").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("nav button").forEach(b => b.classList.remove("active"));
+        document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+        btn.classList.add("active");
+        const tab = btn.dataset.tab;
+        document.getElementById("tab-" + tab).classList.add("active");
+        if (tab === "lint") loadLintAndRules(false);
+        if (tab === "graph") loadGraph();
+        if (tab === "sync") loadSyncPreview();
+      });
+    });
+
+    async function loadOverview() {
+      const res = await fetch("/api/overview");
+      const data = await res.json();
+      const tel = data.telemetry;
+      const lint = data.lint_summary;
+
+      document.getElementById("hdr-mode").textContent =
+        `mode=${data.embedder_mode} | model_loaded=${data.embedder_loaded}`;
+      const lintPill = document.getElementById("hdr-lint");
+      lintPill.textContent = lint.passed ? `Lint OK (${lint.warning_count}W)` : `Lint ${lint.error_count}E`;
+      lintPill.className = "pill " + (lint.passed ? (lint.warning_count > 0 ? "warn" : "ok") : "err");
+      document.getElementById("repo-path-label").textContent = data.repo_path || "";
+
+      const adoptionText = tel.adoption_rate === null ? "暂无反馈" : `${Math.round(tel.adoption_rate * 100)}%`;
+      const avgLat = tel.avg_search_latency_ms === null ? "-" : `${tel.avg_search_latency_ms} ms`;
+
+      document.getElementById("kpi-grid").innerHTML = [
+        { l: "总文档 / 经验条目", v: `${data.stats.total_documents} / ${tel.total_experience_count}`, s: `profile=${data.schema_profile}` },
+        { l: "经验活跃覆盖率", v: `${Math.round(tel.coverage_rate * 100)}%`, s: `${tel.active_experience_count} / ${tel.total_experience_count} 条被命中过` },
+        { l: "遥测总事件数", v: tel.total_events, s: `search=${tel.by_event_type.search || 0} | detail=${tel.by_event_type.detail_read || 0}` },
+        { l: "平均检索耗时", v: avgLat, s: `P95: ${tel.p95_search_latency_ms ?? "-"} ms` },
+        { l: "反馈采纳率", v: adoptionText, s: `feedback=${tel.by_event_type.feedback || 0} 条` },
+        { l: "体检状态", v: lint.passed ? "PASSED" : "FAILED", s: `${lint.error_count}E / ${lint.warning_count}W / ${lint.info_count}I` },
+      ].map(k => `<div class="card"><div class="kpi-label">${esc(k.l)}</div><div class="kpi-value">${esc(k.v)}</div><div class="kpi-sub">${esc(k.s)}</div></div>`).join("");
+
+      const harnessEntries = Object.entries(tel.by_harness);
+      const maxH = Math.max(1, ...harnessEntries.map(([, v]) => v));
+      document.getElementById("harness-bars").innerHTML = harnessEntries.length
+        ? harnessEntries.map(([name, cnt]) => `
+            <div class="bar-row">
+              <div class="bar-meta"><span>${esc(name)}</span><span class="mono">${cnt} 次事件</span></div>
+              <div class="bar-track"><div class="bar-fill" style="width:${Math.round((cnt / maxH) * 100)}%"></div></div>
+            </div>`).join("")
+        : `<div class="mono" style="color:var(--muted)">暂无遥测事件</div>`;
+
+      document.getElementById("coverage-pill").textContent = `已命中 ${tel.active_experience_count} 条`;
+      document.getElementById("top-entries").innerHTML = tel.top_entries.length
+        ? `<table><thead><tr><th>经验标题</th><th>检索</th><th>展开</th><th>采纳</th></tr></thead><tbody>` +
+          tel.top_entries.map(e => `
+            <tr>
+              <td><a class="clickable" onclick="openDoc('${esc(e.doc_id)}')">${esc(e.title)}</a></td>
+              <td class="mono">${e.search_hits}</td>
+              <td class="mono">${e.detail_reads}</td>
+              <td class="mono">${e.feedback_positive}</td>
+            </tr>`).join("") + `</tbody></table>`
+        : `<div class="mono" style="color:var(--muted)">暂无命中记录</div>`;
+
+      document.getElementById("zombie-count").textContent = `${tel.zombie_entries.length} 条`;
+      document.getElementById("zombie-entries").innerHTML = tel.zombie_entries.length
+        ? `<table><thead><tr><th>条目</th><th>分类</th><th>状态</th></tr></thead><tbody>` +
+          tel.zombie_entries.slice(0, 12).map(z => `
+            <tr>
+              <td><a class="clickable" onclick="openDoc('${esc(z.doc_id)}')">${esc(z.title)}</a></td>
+              <td>${esc(z.category)}</td>
+              <td class="mono">${esc(z.verification_status)}</td>
+            </tr>`).join("") + `</tbody></table>`
+        : `<div class="mono" style="color:var(--green)">全部经验条目均已被使用！</div>`;
+
+      document.getElementById("recent-events").innerHTML = tel.recent_events.length
+        ? `<table><thead><tr><th>时间 (UTC)</th><th>Harness</th><th>事件</th><th>目标 / 查询</th><th>耗时</th></tr></thead><tbody>` +
+          tel.recent_events.slice(0, 12).map(ev => `
+            <tr>
+              <td class="mono">${esc(ev.timestamp.replace("T", " ").slice(5, 19))}</td>
+              <td><span class="pill">${esc(ev.harness)}</span></td>
+              <td class="mono">${esc(ev.event_type)}</td>
+              <td class="mono">${esc((ev.query || ev.doc_id || ev.outcome || "").slice(0, 36))}</td>
+              <td class="mono">${ev.latency_ms !== null ? ev.latency_ms + "ms" : "-"}</td>
+            </tr>`).join("") + `</tbody></table>`
+        : `<div class="mono" style="color:var(--muted)">暂无事件</div>`;
+    }
+
+    async function doSearch() {
+      const q = document.getElementById("search-input").value.trim();
+      if (!q) return;
+      const res = await fetch("/api/search?q=" + encodeURIComponent(q));
+      const data = await res.json();
+      document.getElementById("search-meta").textContent =
+        `mode=${data.mode_used} | hits=${data.hits.length} | latency=${data.latency_ms} ms` +
+        (data.fallback_reason ? ` | note=${data.fallback_reason}` : "");
+      document.getElementById("search-results").innerHTML = data.hits.length
+        ? data.hits.map(h => `
+            <div class="hit-card" onclick="openDoc('${esc(h.doc_id)}')">
+              <div class="hit-title">${esc(h.title)}</div>
+              <div class="hit-meta mono">${esc(h.doc_id)} | ${esc(h.category)} | ${esc(h.verification_status)} | score=${h.score} (${esc(h.match_sources.join(","))})</div>
+              <div class="hit-summary">${esc(h.summary)}</div>
+              ${h.conditions ? `<div class="hit-cond">适用条件：${esc(h.conditions)}</div>` : ""}
+            </div>`).join("")
+        : `<div class="card mono" style="color:var(--muted)">未找到匹配经验条目。</div>`;
+    }
+
+    document.getElementById("search-btn").addEventListener("click", doSearch);
+    document.getElementById("search-input").addEventListener("keydown", e => { if (e.key === "Enter") doSearch(); });
+
+    async function loadLintAndRules(reindexFirst) {
+      const [lintRes, rulesRes] = await Promise.all([
+        fetch("/api/lint?reindex=" + (reindexFirst ? "true" : "false")),
+        fetch("/api/rules"),
+      ]);
+      const lint = await lintRes.json();
+      const rules = await rulesRes.json();
+
+      document.getElementById("lint-summary").innerHTML =
+        `<span class="pill ${lint.passed ? "ok" : "err"}">${lint.passed ? "PASSED" : "FAILED"}</span> ` +
+        `<span class="mono">checked=${lint.total_documents_checked} | errors=${lint.error_count} | warnings=${lint.warning_count} | info=${lint.info_count} | ${lint.latency_ms} ms</span>`;
+
+      document.getElementById("lint-findings").innerHTML = lint.findings.length
+        ? `<table><thead><tr><th>级别</th><th>规则码</th><th>文档</th><th>说明</th></tr></thead><tbody>` +
+          lint.findings.map(f => `
+            <tr>
+              <td><span class="pill ${f.severity === 'error' ? 'err' : (f.severity === 'warning' ? 'warn' : '')}">${esc(f.severity.toUpperCase())}</span></td>
+              <td class="mono">${esc(f.code)}</td>
+              <td><a class="clickable mono" onclick="openDoc('${esc(f.doc_id)}')">${esc(f.doc_id)}</a></td>
+              <td>${esc(f.message)}<div class="mono" style="color:var(--muted)">${esc(f.detail)}</div></td>
+            </tr>`).join("") + `</tbody></table>`
+        : `<div class="mono" style="color:var(--green)">全部生效规则检查通过，零告警！</div>`;
+
+      document.getElementById("rules-preset").textContent = `preset=${rules.preset}`;
+      document.getElementById("rules-table").innerHTML =
+        `<table><thead><tr><th>状态</th><th>规则 ID</th><th>编码</th><th>级别</th><th>来源</th><th>描述</th></tr></thead><tbody>` +
+        rules.rules.map(r => `
+          <tr>
+            <td><span class="pill ${r.enabled ? 'ok' : ''}">${r.enabled ? 'ON' : 'OFF'}</span></td>
+            <td class="mono">${esc(r.rule_id)}</td>
+            <td class="mono">${esc(r.code)}</td>
+            <td class="mono">${esc(r.severity)}</td>
+            <td class="mono">${esc(r.source)}</td>
+            <td>${esc(r.description)}</td>
+          </tr>`).join("") + `</tbody></table>`;
+    }
+
+    document.getElementById("relint-btn").addEventListener("click", () => loadLintAndRules(true));
+
+    const GRAPH_KIND_META = {
+      index:      { label: "索引 / 路由页", color: "#38bdf8", bg: "rgba(56,189,248,0.12)" },
+      experience: { label: "经验正文",     color: "#34d399", bg: "rgba(52,211,153,0.12)" },
+      template:   { label: "复用模板",     color: "#a78bfa", bg: "rgba(167,139,250,0.12)" },
+      meta:       { label: "仓库治理/元文档", color: "#fbbf24", bg: "rgba(251,191,36,0.12)" },
+    };
+    let graphCache = null;
+    const graphEnabledKinds = { index: true, experience: true, template: true, meta: true };
+
+    async function loadGraph() {
+      const res = await fetch("/api/graph");
+      graphCache = await res.json();
+
+      // Populate category filter options
+      const catSelect = document.getElementById("graph-cat-filter");
+      const currentCat = catSelect.value;
+      const cats = [...new Set(graphCache.nodes.filter(n => n.kind === "experience").map(n => n.category))].sort();
+      catSelect.innerHTML = `<option value="">全部分类 (${cats.length})</option>` +
+        cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+      if (cats.includes(currentCat)) catSelect.value = currentCat;
+
+      renderGraphLegend();
+      renderGraphSvg();
+    }
+
+    function renderGraphLegend() {
+      if (!graphCache) return;
+      const counts = { index: 0, experience: 0, template: 0, meta: 0 };
+      graphCache.nodes.forEach(n => { if (counts[n.kind] !== undefined) counts[n.kind]++; });
+      document.getElementById("graph-legend").innerHTML = Object.entries(GRAPH_KIND_META).map(([kind, meta]) => `
+        <span class="legend-chip ${graphEnabledKinds[kind] ? "" : "off"}" onclick="toggleGraphKind('${kind}')">
+          <span class="legend-dot" style="background:${meta.color}"></span>
+          <span>${esc(meta.label)}</span>
+          <span class="mono" style="color:var(--muted)">(${counts[kind] || 0})</span>
+        </span>
+      `).join("");
+    }
+
+    function toggleGraphKind(kind) {
+      graphEnabledKinds[kind] = !graphEnabledKinds[kind];
+      renderGraphLegend();
+      renderGraphSvg();
+    }
+
+    function renderGraphSvg() {
+      if (!graphCache) return;
+      const crossOnly = document.getElementById("graph-cross-only").checked;
+      const catFilter = document.getElementById("graph-cat-filter").value;
+
+      const visibleNodes = graphCache.nodes.filter(n => {
+        if (!graphEnabledKinds[n.kind]) return false;
+        if (catFilter && n.kind === "experience" && n.category !== catFilter) return false;
+        return true;
+      });
+      const visibleIds = new Set(visibleNodes.map(n => n.id));
+      const visibleEdges = graphCache.edges.filter(e => {
+        if (!visibleIds.has(e.source) || !visibleIds.has(e.target)) return false;
+        if (crossOnly && e.kind === "hierarchy") return false;
+        return true;
+      });
+
+      const hierCount = visibleEdges.filter(e => e.kind === "hierarchy").length;
+      const crossCount = visibleEdges.filter(e => e.kind === "cross_ref").length;
+      document.getElementById("graph-meta").textContent =
+        `${visibleNodes.length} 节点 · ${hierCount} 层级边 · ${crossCount} 交叉引用边`;
+
+      // 4-tier left-to-right hierarchical column geometry
+      const COL_X = { 0: 28, 1: 268, 2: 520, 3: 906 };
+      const COL_W = { 0: 200, 1: 210, 2: 330, 3: 220 };
+      const NODE_H = 30;
+      const NODE_GAP = 10;
+      const TOP_Y = 58;
+
+      const tier0 = visibleNodes.filter(n => n.tier === 0).sort((a, b) => (a.kind === "index" ? -1 : 1));
+      const tier1 = visibleNodes.filter(n => n.tier === 1).sort((a, b) => a.category.localeCompare(b.category));
+      const tier2 = visibleNodes.filter(n => n.tier === 2);
+      const tier3 = visibleNodes.filter(n => n.tier === 3).sort((a, b) => a.label.localeCompare(b.label));
+
+      const pos = {};
+      const groupBoxes = [];
+
+      function placeSimpleColumn(list, tier) {
+        let y = TOP_Y + 12;
+        list.forEach(n => {
+          pos[n.id] = { x: COL_X[tier], y, w: COL_W[tier], h: NODE_H, tier };
+          y += NODE_H + NODE_GAP + 4;
+        });
+        return y;
+      }
+
+      const endY0 = placeSimpleColumn(tier0, 0);
+      const endY1 = placeSimpleColumn(tier1, 1);
+      const endY3 = placeSimpleColumn(tier3, 3);
+
+      // Group Tier 2 (experience entries) by category with clean labeled container boxes
+      const byCat = {};
+      tier2.forEach(n => { (byCat[n.category] = byCat[n.category] || []).push(n); });
+      const sortedCats = Object.keys(byCat).sort((a, b) => byCat[b].length - byCat[a].length || a.localeCompare(b));
+      let y2 = TOP_Y + 6;
+      sortedCats.forEach(cat => {
+        const items = byCat[cat].sort((a, b) => (b.heat || 0) - (a.heat || 0) || a.label.localeCompare(b.label));
+        const boxTop = y2;
+        y2 += 28; // header inside category box
+        items.forEach(n => {
+          pos[n.id] = { x: COL_X[2] + 10, y: y2, w: COL_W[2] - 20, h: NODE_H, tier: 2 };
+          y2 += NODE_H + 8;
+        });
+        const boxHeight = (y2 - boxTop) + 6;
+        groupBoxes.push({ x: COL_X[2], y: boxTop, w: COL_W[2], h: boxHeight, label: `${cat} (${items.length})` });
+        y2 += 16;
+      });
+
+      const totalH = Math.max(520, endY0 + 30, endY1 + 30, y2 + 24, endY3 + 30);
+      const svg = document.getElementById("graph-svg");
+      svg.setAttribute("viewBox", `0 0 1160 ${totalH}`);
+      svg.style.height = `${totalH}px`;
+
+      // Column headers
+      const headers = [
+        { x: COL_X[0], w: COL_W[0], title: "L1 · 根入口与治理" },
+        { x: COL_X[1], w: COL_W[1], title: "L2 · 分类导航索引" },
+        { x: COL_X[2], w: COL_W[2], title: "L3 · 经验正文（按分类分组）" },
+        { x: COL_X[3], w: COL_W[3], title: "L4 · 复用模板" },
+      ];
+      const headerSvg = headers.map(h => `
+        <g>
+          <rect x="${h.x}" y="12" width="${h.w}" height="28" rx="6" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+          <text x="${h.x + h.w / 2}" y="30" text-anchor="middle" fill="#94a3b8" font-size="12" font-weight="600">${esc(h.title)}</text>
+        </g>`).join("");
+
+      const groupSvg = groupBoxes.map(b => `
+        <g>
+          <rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="10"
+                fill="rgba(30,41,59,0.55)" stroke="#334155" stroke-dasharray="4 3" stroke-width="1"/>
+          <text x="${b.x + 12}" y="${b.y + 18}" fill="#94a3b8" font-size="11" font-weight="600">${esc(b.label)}</text>
+        </g>`).join("");
+
+      const defsSvg = `
+        <defs>
+          <marker id="arrow-hier" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#64748b"/>
+          </marker>
+          <marker id="arrow-cross" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#22d3ee"/>
+          </marker>
+        </defs>`;
+
+      // Smooth Bezier edges (with outward arc for same-column cross-references)
+      const edgeSvg = visibleEdges.map((e, idx) => {
+        const a = pos[e.source], b = pos[e.target];
+        if (!a || !b) return "";
+        const isCross = e.kind === "cross_ref";
+        let d = "";
+        if (a.tier === b.tier) {
+          // Same-column link: bow cleanly along the right edge so it never cuts across cards
+          const x1 = a.x + a.w, y1 = a.y + a.h / 2;
+          const x2 = b.x + b.w, y2 = b.y + b.h / 2;
+          const arcOffset = Math.min(64, 24 + Math.abs(y2 - y1) * 0.14);
+          d = `M ${x1} ${y1} C ${x1 + arcOffset} ${y1}, ${x2 + arcOffset} ${y2}, ${x2} ${y2}`;
+        } else if (a.x < b.x) {
+          const x1 = a.x + a.w, y1 = a.y + a.h / 2;
+          const x2 = b.x, y2 = b.y + b.h / 2;
+          const mx = (x1 + x2) / 2;
+          d = `M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`;
+        } else {
+          // Right-to-left back-reference (e.g. entry -> root README/meta)
+          const x1 = a.x, y1 = a.y + a.h / 2;
+          const x2 = b.x + b.w, y2 = b.y + b.h / 2;
+          const mx = (x1 + x2) / 2;
+          d = `M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`;
+        }
+        return `<path class="g-edge" data-edge-idx="${idx}" data-source="${esc(e.source)}" data-target="${esc(e.target)}"
+                  d="${d}" fill="none"
+                  stroke="${isCross ? '#22d3ee' : '#64748b'}"
+                  stroke-width="${isCross ? '1.6' : '1.15'}"
+                  stroke-dasharray="${isCross ? '5 3' : ''}"
+                  opacity="${isCross ? '0.85' : '0.45'}"
+                  marker-end="url(#${isCross ? 'arrow-cross' : 'arrow-hier'})" />`;
+      }).join("");
+
+      const nodeSvg = visibleNodes.map(n => {
+        const p = pos[n.id];
+        if (!p) return "";
+        const meta = GRAPH_KIND_META[n.kind] || { color: "#94a3b8", bg: "rgba(148,163,184,0.12)" };
+        const maxChars = p.w > 260 ? 22 : 14;
+        const label = n.label.length > maxChars ? n.label.slice(0, maxChars - 1) + "…" : n.label;
+        const heatBadge = n.heat > 0
+          ? `<rect x="${p.x + p.w - 30}" y="${p.y + 6}" width="24" height="18" rx="9" fill="rgba(52,211,153,0.22)"/>
+             <text x="${p.x + p.w - 18}" y="${p.y + 19}" text-anchor="middle" fill="#34d399" font-size="10" font-weight="700">${n.heat}</text>`
+          : "";
+        return `
+          <g class="g-node" data-node-id="${esc(n.id)}"
+             onmouseenter="highlightGraphNode('${esc(n.id)}')"
+             onmouseleave="clearGraphHighlight()"
+             onclick="openDoc('${esc(n.id)}')">
+            <rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="7"
+                  fill="#0f172a" stroke="${meta.color}" stroke-width="${n.heat > 0 ? '1.8' : '1.1'}"/>
+            <circle cx="${p.x + 12}" cy="${p.y + p.h / 2}" r="4.2" fill="${meta.color}"/>
+            <text x="${p.x + 22}" y="${p.y + 19}" fill="#e2e8f0" font-size="12">${esc(label)}</text>
+            ${heatBadge}
+            <title>${esc(n.id)}&#10;类型: ${esc(n.kind)} | 分类: ${esc(n.category)} | 入度: ${n.in_degree} | 出度: ${n.out_degree} | 命中热度: ${n.heat}</title>
+          </g>`;
+      }).join("");
+
+      svg.innerHTML = defsSvg + headerSvg + groupSvg + edgeSvg + nodeSvg;
+    }
+
+    function highlightGraphNode(nodeId) {
+      if (!graphCache) return;
+      const node = graphCache.nodes.find(n => n.id === nodeId);
+      const neighborIds = new Set([nodeId]);
+      const edges = document.querySelectorAll("#graph-svg .g-edge");
+      edges.forEach(el => {
+        const s = el.getAttribute("data-source");
+        const t = el.getAttribute("data-target");
+        if (s === nodeId || t === nodeId) {
+          neighborIds.add(s);
+          neighborIds.add(t);
+          el.classList.remove("g-dim");
+          el.classList.add("g-highlight");
+          el.setAttribute("stroke-width", "2.4");
+        } else {
+          el.classList.add("g-dim");
+          el.classList.remove("g-highlight");
+        }
+      });
+      document.querySelectorAll("#graph-svg .g-node").forEach(el => {
+        const id = el.getAttribute("data-node-id");
+        if (neighborIds.has(id)) {
+          el.classList.remove("g-dim");
+          el.classList.add("g-highlight");
+        } else {
+          el.classList.add("g-dim");
+          el.classList.remove("g-highlight");
+        }
+      });
+      if (node) {
+        const meta = GRAPH_KIND_META[node.kind] || { label: node.kind };
+        document.getElementById("graph-inspector").innerHTML =
+          `<span><strong>${esc(node.label)}</strong> · ${esc(node.id)}</span>` +
+          `<span>[${esc(meta.label)} | ${esc(node.category)}] 被引用(入度)=${node.in_degree} · 引用(出度)=${node.out_degree} · 热度=${node.heat}</span>`;
+      }
+    }
+
+    function clearGraphHighlight() {
+      document.querySelectorAll("#graph-svg .g-edge").forEach(el => {
+        el.classList.remove("g-dim", "g-highlight");
+        const isDash = Boolean(el.getAttribute("stroke-dasharray"));
+        el.setAttribute("stroke-width", isDash ? "1.6" : "1.15");
+      });
+      document.querySelectorAll("#graph-svg .g-node").forEach(el => {
+        el.classList.remove("g-dim", "g-highlight");
+      });
+      document.getElementById("graph-inspector").innerHTML =
+        `<span>提示：将鼠标悬停在任意节点上可高亮其上下游引用关系，点击图例色块可按类型显隐节点。</span><span></span>`;
+    }
+
+    document.getElementById("graph-cross-only").addEventListener("change", renderGraphSvg);
+    document.getElementById("graph-cat-filter").addEventListener("change", renderGraphSvg);
+
+    async function openDoc(docId) {
+      const res = await fetch("/api/document?id=" + encodeURIComponent(docId));
+      if (!res.ok) return;
+      const doc = await res.json();
+      activeDocId = doc.doc_id;
+      document.getElementById("modal-title").textContent = doc.title;
+      document.getElementById("modal-id").textContent = `${doc.doc_id} | ${doc.category} | ${doc.verification_status}`;
+      document.getElementById("modal-content").textContent = doc.content;
+      document.getElementById("doc-modal").classList.add("open");
+    }
+
+    async function sendFeedback(outcome) {
+      if (!activeDocId) return;
+      await fetch("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ entry_id: activeDocId, outcome }),
+      });
+      document.getElementById("doc-modal").classList.remove("open");
+      loadOverview();
+    }
+
+    document.getElementById("modal-close").addEventListener("click", () => {
+      document.getElementById("doc-modal").classList.remove("open");
+    });
+
+    async function loadSyncPreview() {
+      const res = await fetch("/api/sync-preview");
+      const data = await res.json();
+      document.getElementById("sync-config-info").innerHTML = [
+        `config_path    : ${esc(data.config_path)}`,
+        `repo_path      : ${esc(data.repo_path)}`,
+        `db_path        : ${esc(data.db_path)}`,
+        `schema_profile : ${esc(data.schema_profile)} | lint_preset=${esc(data.lint_preset)}`,
+        `embedder       : mode=${esc(data.embedder_mode)} | loaded=${data.embedder_loaded}`,
+      ].join("<br/>");
+
+      document.getElementById("sync-adapters-grid").innerHTML = data.adapters.map((ad, idx) => `
+        <div class="card">
+          <h2>
+            <span>${esc(ad.name)} · MCP 接入配置</span>
+            <button class="btn secondary" onclick="copySnippet(${idx})">复制配置</button>
+          </h2>
+          <pre id="mcp-snippet-${idx}" class="mono" style="background:var(--panel-alt);padding:12px;border-radius:8px;overflow-x:auto;border:1px solid var(--border);margin:0;">${esc(ad.mcp_config_text)}</pre>
+          <div class="mono" style="color:var(--muted);margin-top:10px;">
+            规则输出目标：${esc(ad.compiled_files.map(f => f.target_path).join(", "))}
+          </div>
+        </div>
+      `).join("");
+    }
+
+    async function copySnippet(idx) {
+      const el = document.getElementById("mcp-snippet-" + idx);
+      if (!el) return;
+      try {
+        await navigator.clipboard.writeText(el.textContent || "");
+        document.getElementById("reindex-feedback").textContent = "已复制 MCP 配置到剪贴板！";
+      } catch (_) {
+        document.getElementById("reindex-feedback").textContent = "请手动选中代码块复制。";
+      }
+    }
+
+    async function triggerReindex(force) {
+      document.getElementById("reindex-feedback").textContent = "正在索引...";
+      const res = await fetch("/api/reindex?force=" + (force ? "true" : "false"), { method: "POST" });
+      const data = await res.json();
+      document.getElementById("reindex-feedback").textContent =
+        `索引完成 (${data.latency_ms} ms): total=${data.total_files}, added=${data.added}, updated=${data.updated}, unchanged=${data.unchanged}, removed=${data.removed}`;
+      loadOverview();
+    }
+
+    document.getElementById("btn-reindex-inc").addEventListener("click", () => triggerReindex(false));
+    document.getElementById("btn-reindex-force").addEventListener("click", () => triggerReindex(true));
+
+    // Keepalive heartbeat for Edge --app fallback mode so closing the window stops the backend cleanly
+    setInterval(() => {
+      fetch("/api/heartbeat", { method: "POST" }).catch(() => {});
+    }, 5000);
+
+    loadOverview();
+  </script>
+</body>
+</html>

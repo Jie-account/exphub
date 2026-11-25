@@ -28,8 +28,13 @@ from exphub.core.indexer import reindex_repository
 from exphub.core.linter import resolve_rule_plan, run_lint
 from exphub.core.search import HybridSearchEngine
 from exphub.core.store import ExpHubStore
+from exphub.core.telemetry import summarize_telemetry
 from exphub.core.templates import entry_template_as_dict, render_entry_template
+from exphub.desktop import install_desktop_shortcuts, launch_desktop_client, resolve_desktop_config_path
+from exphub.desktop.launcher import DesktopBackend
+from exphub.desktop.shortcut import ShortcutLocation
 from exphub.mcp.server import run_mcp_server
+from exphub.web import create_web_app
 
 app = typer.Typer(
     name="exphub",
@@ -429,6 +434,140 @@ def status(
         stats = store.get_stats()
 
     typer.echo(json.dumps(stats, ensure_ascii=False, indent=2))
+
+
+@app.command("stats")
+def stats_cmd(
+    days: Optional[int] = typer.Option(None, "--days", "-d", min=1, help="Filter telemetry to the last N days."),
+    harness: Optional[str] = typer.Option(None, "--harness", "-H", help="Filter telemetry by harness (e.g. codex)."),
+    top_n: int = typer.Option(10, "--top-n", min=1, max=50, help="Number of top hit entries to display."),
+    as_json: bool = typer.Option(False, "--json", help="Output structured JSON report."),
+    config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.toml."),
+) -> None:
+    """Analyze telemetry: harness activity, top hits, adoption rate, and zombie entries."""
+    _configure_utf8_io()
+    cfg = _load_effective_config(config)
+    with ExpHubStore(cfg.resolved_db_path()) as store:
+        report = summarize_telemetry(store, days=days, harness=harness, top_n=top_n)
+
+    if as_json:
+        typer.echo(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
+        return
+
+    window_label = f"last {days} days" if days else "all time"
+    harness_label = harness or "all harnesses"
+    typer.secho(f"ExpHub Telemetry Summary ({window_label}, {harness_label})", fg=typer.colors.CYAN, bold=True)
+    typer.echo(
+        f"  Events       : {report.total_events} | by_type={report.by_event_type} | by_harness={report.by_harness}"
+    )
+    adoption = f"{report.adoption_rate * 100:.1f}%" if report.adoption_rate is not None else "n/a"
+    typer.echo(
+        f"  Coverage     : {report.active_experience_count}/{report.total_experience_count} "
+        f"({report.coverage_rate * 100:.1f}%) | adoption_rate={adoption}"
+    )
+    typer.echo(
+        f"  Latency      : search avg={report.avg_search_latency_ms} ms (p95={report.p95_search_latency_ms} ms) | "
+        f"lint avg={report.avg_lint_latency_ms} ms"
+    )
+
+    if report.top_entries:
+        typer.echo("\nTop Hit Experiences:")
+        for idx, item in enumerate(report.top_entries, start=1):
+            typer.echo(
+                f"  [{idx}] {item.title} ({item.category}) — "
+                f"search={item.search_hits}, detail={item.detail_reads}, adopted={item.feedback_positive}"
+            )
+
+    if report.flagged_entries:
+        typer.secho("\nFlagged Entries (needs attention):", fg=typer.colors.YELLOW, bold=True)
+        for item in report.flagged_entries:
+            typer.echo(f"  - {item.doc_id} (attention_feedback={item.feedback_attention})")
+
+    typer.echo(f"\nCold / Zombie Experiences (0 recorded hits): {len(report.zombie_entries)}")
+    for z in report.zombie_entries[:10]:
+        typer.echo(f"  - [{z.category}] {z.title} ({z.verification_status})")
+    if len(report.zombie_entries) > 10:
+        typer.echo(f"  ... and {len(report.zombie_entries) - 10} more (use --json for full list)")
+
+
+@app.command("ui")
+def ui_cmd(
+    host: str = typer.Option("127.0.0.1", "--host", help="Local bind address."),
+    port: int = typer.Option(8766, "--port", help="Local port for the Web dashboard."),
+    no_browser: bool = typer.Option(False, "--no-browser", help="Do not open the browser automatically."),
+    config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.toml."),
+) -> None:
+    """Launch the lightweight local Web dashboard on demand (cold-path zero model load)."""
+    _configure_utf8_io()
+    import uvicorn
+    import webbrowser
+
+    web_app, service, store = create_web_app(config_path=config)
+    url = f"http://{host}:{port}"
+    typer.secho(f"Starting ExpHub local dashboard at {url} (Ctrl+C to stop)", fg=typer.colors.GREEN)
+    if not no_browser:
+        try:
+            webbrowser.open(url)
+        except Exception:
+            pass
+    try:
+        uvicorn.run(web_app, host=host, port=port, log_level="warning")
+    finally:
+        service.close()
+        store.close()
+
+
+@app.command("desktop")
+def desktop_cmd(
+    backend: DesktopBackend = typer.Option(
+        "auto",
+        "--backend",
+        "-b",
+        help="Desktop window backend: auto (pywebview -> Edge --app), webview, or edge.",
+    ),
+    port: int = typer.Option(8766, "--port", help="Preferred local loopback port."),
+    config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.toml."),
+) -> None:
+    """Launch the standalone ExpHub Desktop Client (single-instance, auto-stop on close)."""
+    _configure_utf8_io()
+    code = launch_desktop_client(config_path=config, preferred_port=port, backend=backend)
+    if code != 0:
+        raise typer.Exit(code=code)
+
+
+@app.command("shortcut")
+def shortcut_cmd(
+    location: ShortcutLocation = typer.Option(
+        "both",
+        "--location",
+        "-l",
+        help="Where to install Windows shortcut(s): desktop, start-menu, or both.",
+    ),
+    output_dir: Optional[Path] = typer.Option(
+        None,
+        "--dir",
+        help="Optional custom directory for the .lnk shortcut (overrides --location).",
+    ),
+    name: str = typer.Option("ExpHub", "--name", help="Shortcut display name."),
+    config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.toml."),
+) -> None:
+    """Create a Windows .lnk desktop/Start Menu shortcut (with icon) for pinning to the taskbar."""
+    _configure_utf8_io()
+    resolved_cfg = resolve_desktop_config_path(config)
+    try:
+        created = install_desktop_shortcuts(
+            config_path=resolved_cfg,
+            location=location,
+            custom_dir=output_dir,
+            name=name,
+        )
+    except Exception as exc:
+        typer.secho(f"Error creating shortcut: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1)
+
+    for lnk in created:
+        typer.secho(f"Created shortcut: {lnk}", fg=typer.colors.GREEN)
+    typer.echo("Tip: right-click the shortcut -> 'Pin to taskbar' (固定到任务栏) for 1-click access.")
 
 
 @app.command("serve-mcp")

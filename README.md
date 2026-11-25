@@ -30,7 +30,14 @@ uv run exphub lint
 # 5. 生成/同步 Codex 与 Antigravity 规则及 MCP 配置（默认 dry-run 预览，加 --apply 落盘）
 uv run exphub sync --harness all --project .
 
-# 6. 启动本地 MCP Server（支持 --default-harness 固化遥测归属）
+# 6. 遥测统计洞察、桌面客户端与快捷方式安装（零黑框原生窗口，支持固定到任务栏）
+uv run exphub stats
+uv run exphub ui
+uv sync --extra desktop         # 安装可选原生桌面窗口依赖 pywebview
+uv run exphub desktop           # 启动单实例桌面客户端（关闭窗口自动停服）
+uv run exphub shortcut          # 生成桌面与开始菜单快捷方式（可右键固定到任务栏）
+
+# 7. 启动本地 MCP Server（支持 --default-harness 固化遥测归属）
 uv run exphub serve-mcp --default-harness codex
 ```
 
