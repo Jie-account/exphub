@@ -41,6 +41,7 @@ _PRESETS: dict[LintPreset, dict[str, _PresetEntry]] = {
         "lexical-duplicate": _PresetEntry(severity="warning", code="K3-DUP"),
         "semantic-duplicate": _PresetEntry(severity="warning", code="K3-SEM"),
         "broken-internal-link": _PresetEntry(severity="error", code="K4-LINK"),
+        "broken-external-path": _PresetEntry(severity="info", code="K2-EXT"),
         "orphan-experience": _PresetEntry(severity="warning", code="K4-IDX"),
     },
     "none": {},

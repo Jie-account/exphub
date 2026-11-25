@@ -172,6 +172,31 @@ def test_parser_treats_custom_uri_schemes_as_external_urls(tmp_path: Path) -> No
     assert all(lnk.target_kind == "external_url" and lnk.is_valid for lnk in doc.links)
 
 
+def test_parser_conditions_prefers_applicability_body_over_reference_section(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    (repo / "经验" / "工程与环境").mkdir(parents=True)
+    md = repo / "经验" / "工程与环境" / "gradle.md"
+    md.write_text(
+        """# Gradle 变换缓存问题
+
+首段摘要。
+
+## 本例的判断与处理
+
+该条经验针对具有上述异常形态的 Windows Gradle 构建，版本修复的结果以当前环境为验证范围。
+
+## 原文与验证依据
+
+- [官方问题 #31438](https://github.com/gradle/gradle/issues/31438)
+""",
+        encoding="utf-8",
+    )
+    cfg = ExpHubConfig(repo_path=str(repo), db_path=str(tmp_path / "index.db"), experience_dirs=["经验"])
+    doc = parse_markdown_file(md, repo, cfg)
+    assert "Windows Gradle 构建" in doc.conditions
+    assert "31438" not in doc.conditions
+
+
 def test_detect_repository_layout_generic_and_flat(tmp_path: Path) -> None:
     # 1. Standard English subfolder repo
     en_repo = tmp_path / "en_repo"

@@ -42,6 +42,41 @@ class BrokenInternalLinkRule(LintRule):
         return findings
 
 
+class BrokenExternalPathRule(LintRule):
+    @property
+    def rule_id(self) -> str:
+        return "broken-external-path"
+
+    @property
+    def default_code(self) -> str:
+        return "LINK-2"
+
+    @property
+    def default_severity(self) -> str:  # type: ignore[override]
+        return "info"
+
+    @property
+    def description(self) -> str:
+        return "Local absolute file links pointing outside the repo should exist on the current machine (optional)."
+
+    def check(self, ctx: LintContext, spec: ResolvedRuleSpec) -> list[LintFinding]:
+        findings: list[LintFinding] = []
+        for doc in ctx.scoped_documents():
+            for link in ctx.links_by_doc.get(doc.doc_id, []):
+                if link.target_kind == "external_path" and not link.is_valid:
+                    findings.append(
+                        LintFinding(
+                            rule_id=self.rule_id,
+                            code=spec.code,
+                            severity=spec.severity,
+                            doc_id=doc.doc_id,
+                            message=f"Missing external local path: `{link.raw_target}`",
+                            detail="Target file outside the repository was not found (or inaccessible) on this machine.",
+                        )
+                    )
+        return findings
+
+
 class OrphanExperienceRule(LintRule):
     @property
     def rule_id(self) -> str:
@@ -361,6 +396,7 @@ def builtin_rules() -> list[LintRule]:
     """Return all built-in atomic lint rules."""
     return [
         BrokenInternalLinkRule(),
+        BrokenExternalPathRule(),
         OrphanExperienceRule(),
         MissingSummaryRule(),
         MissingConditionsRule(),

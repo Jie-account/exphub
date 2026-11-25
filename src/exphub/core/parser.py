@@ -37,11 +37,10 @@ _SOURCE_LINE_RE = re.compile(
     re.MULTILINE | re.IGNORECASE,
 )
 _CONDITION_HEADING_KEYWORDS = (
-    # Chinese conventions
+    # Chinese conventions (applicability/scope only; exclude pure reference link lists)
     "适用条件",
     "来源与适用条件",
     "验证范围",
-    "原文与验证依据",
     "适用范围",
     "前提与边界",
     # English conventions (matched case-insensitively)
@@ -50,16 +49,14 @@ _CONDITION_HEADING_KEYWORDS = (
     "when to use",
     "scope",
     "prerequisites",
-    "verification",
-    "references",
     "caveats",
     "limitations",
 )
 _CONDITION_BODY_CUES = (
+    "该条经验针对",
     "适用于",
-    "针对",
-    "验证范围",
     "适用条件",
+    "验证范围",
     "applies to",
     "applicable when",
     "verified on",

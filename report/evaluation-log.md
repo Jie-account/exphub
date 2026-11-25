@@ -49,7 +49,23 @@
 
 ---
 
+## 实验 2：Codex v0.2 模板引导与动态规则 Linter 整理闭环实测（2026-11-25）
+
+### 2.1 实验目标与配置
+- **被测版本**：ExpHub v0.2（`lint.preset = zh-k-rules`，`mode = none`，新增 `get_entry_template` 与 `lint_experience_base` 两个 MCP 工具，总计 6 个工具）
+- **验证目标**：验证编码 Agent 在日常维护经验库时，能否稳定跑通「**体检发现缺项 → 拉取仓库模板与生效规则 → 依据事实修订正文 → 自动增量重索引并 Lint 验收清零**」的确定性闭环。
+
+### 2.2 实测结果（基于 SQLite `telemetry_events` id 22–23、25）
+
+| 阶段 | 触发动作 | 遥测耗时与归属 | 实测结果 |
+|---|---|---|---|
+| **实测 A（只读体检 + 模板查询）** | Codex 调用 `search_experiences`、`lint_experience_base`、`get_entry_template` | `search` 14.66 ms、`lint` **7.62 ms**（全程 `codex`） | 精准检出 `0 errors, 1 warning (K2-COND), 4 info (K2-STAT)`；准确返回 `zh-natural` 模板与当前生效规则清单 |
+| **反哺修复（实测 A 驱动的 2 处工程优化）** | 1) 修复 `parser.py` 不再把 `原文与验证依据` 链接列表误抓为适用条件；2) 新增可选原子规则 `broken-external-path` (`K2-EXT`) | 全量 `reindex` 507.94 ms、`lint` **6.59 ms**（24 项单测全过） | `Gradle` 条目准确提取正文适用边界；库外失效路径 `E:/workspace/process-remove/...` 自动被 `K2-EXT` 检出 |
+| **实测 B（按规范补全 + 自动验收闭环）** | Codex 补全 `PowerShell修改注册表时怎样保留已有配置.md` 适用条件与验证范围，随后自动调用 `lint_experience_base` | `lint` **5.49 ms**（`codex`，含增量重索引） | 全库 32 篇文档校验通过：**`0 errors, 0 warnings`**，原 `K2-COND` 警告与 `K2-STAT` 提示均消除，未编造未验证事实 |
+
+---
+
 ## 后续计划记录的实验
 
-- **实验 2**：`none (纯 FTS5)` vs `local (ONNX 懒加载 + 闲置 TTL 自动释放)` vs `api` 的 Top-K 召回率、延迟与内存回收曲线实测。
-- **实验 3**：基线（纯文档嵌套库）vs ExpHub（扩容至 100+ 模拟条目）的 Token 消耗、检索轮次与动态规则 Linter 检出率对比。
+- **实验 3**：`none (纯 FTS5)` vs `local (ONNX 懒加载 + 闲置 TTL 自动释放)` vs `api` 的 Top-K 召回率、延迟与内存回收曲线实测。
+- **实验 4**：基线（纯文档嵌套库）vs ExpHub（扩容至 100+ 模拟条目）的 Token 消耗、检索轮次与动态规则 Linter 检出率对比。

@@ -180,3 +180,25 @@ def test_entry_template_reflects_profile_and_dynamic_rules() -> None:
 
     zh_guidance = render_entry_template(cfg, profile="zh-natural")
     assert "## 来源与适用条件" in zh_guidance.template_markdown
+
+
+def test_broken_external_path_rule_optional_in_zh_k_rules(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    (repo / "经验" / "工程与环境").mkdir(parents=True)
+    (repo / "README.md").write_text("# Root\n\n- [A](经验/工程与环境/a.md)\n", encoding="utf-8")
+    (repo / "经验" / "工程与环境" / "a.md").write_text(
+        "# 条目 A\n\n摘要。\n\n## 适用条件\n\n已验证。\n\n- [外部](<E:/definitely/missing/file.md>)\n\n更新：2026-11-25。\n",
+        encoding="utf-8",
+    )
+    cfg = ExpHubConfig(
+        repo_path=str(repo),
+        db_path=str(tmp_path / "index.db"),
+        experience_dirs=["经验"],
+        lint=LintConfig(preset="zh-k-rules"),
+    )
+    with ExpHubStore(cfg.resolved_db_path()) as store:
+        reindex_repository(cfg, store)
+        report = run_lint(cfg, store)
+
+    assert report.passed is True
+    assert any(f.rule_id == "broken-external-path" and f.code == "K2-EXT" for f in report.findings)
