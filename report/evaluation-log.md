@@ -65,7 +65,20 @@
 
 ---
 
+## 实验 3：`none (纯 FTS5)` vs `local (ONNX 混合检索)` 召回与内存生命周期实测（2026-11-25）
+
+> 本实验的查询集、复现脚本、逐题命中明细及内存原始采样点均作为**工程数据**独立拆分存放在 [`eval/`](../eval/README.md)，本处仅保留核心结论引用。
+
+- **检索召回与延迟对比**（详见 [retrieval-none-vs-local.md](../eval/results/retrieval-none-vs-local.md) / [原始 JSON](../eval/results/retrieval-none-vs-local.json)，基于 18 题三类查询集 [zh-experience-queries.json](../eval/queries/zh-experience-queries.json)）：
+  - 总体指标：`local`（`BAAI/bge-small-zh-v1.5` ONNX + FTS5 RRF）相较 `none`（纯 FTS5），**Top-1 由 72.2% 提升至 83.3%（+11.1 pp）**，**Top-3 由 77.8% 提升至 94.4%（+16.6 pp）**，**MRR@5 由 0.789 提升至 0.880**；
+  - 关键分组收益：`exact_lexical` 保持双 100%，`paraphrase_semantic`（同义跨措辞）Top-1 由 55.6% 跃升至 **77.8%**（Top-3 由 66.7% 升至 **88.9%**），`cross_lingual`（英文查中文）Top-3 由 66.7% 升至 **100.0%**。
+- **`local` 模式资源生命周期与闲置内存释放**（详见 [memory-lifecycle-local.md](../eval/results/memory-lifecycle-local.md) / [原始 JSON](../eval/results/memory-lifecycle-local.json)）：
+  - **冷路径零加载**：实例化 Embedder 并运行 `lint`/`status` 后 `is_loaded = False`，WorkingSet RSS 仅 `44.88 MiB`（较基线 `+3.14 MiB`）；
+  - **热加载与温查询**：首次懒加载峰值 RSS `204.46 MiB`（`+159.58 MiB`），温态单次 CPU 向量查询均值 **`7.77 ms`**；
+  - **闲置 TTL 自动卸载**：超过 `idle_ttl_seconds` 自动卸载并 GC，RSS 回落至 **`97.23 MiB`**（主动释放 **`107.23 MiB` / 67.2%** 增量工作集），后续再查可在 **`493.71 ms`** 内透明重载。
+
+---
+
 ## 后续计划记录的实验
 
-- **实验 3**：`none (纯 FTS5)` vs `local (ONNX 懒加载 + 闲置 TTL 自动释放)` vs `api` 的 Top-K 召回率、延迟与内存回收曲线实测。
-- **实验 4**：基线（纯文档嵌套库）vs ExpHub（扩容至 100+ 模拟条目）的 Token 消耗、检索轮次与动态规则 Linter 检出率对比。
+- **实验 4**：基线（纯文档嵌套库）vs ExpHub（扩容至 100+ 模拟条目）的 Token 消耗、检索轮次与动态规则 Linter 检出率对比（工程数据同样独立沉淀至 `eval/`）。

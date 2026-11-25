@@ -20,8 +20,8 @@
   2. **热路径按需懒加载**：仅在增量索引或语义检索时加载轻量 ONNX 模型；
   3. **闲置 TTL 自动释放**：MCP/常驻会话空闲超阈值后主动卸载模型并触发 GC，归还 ~200–400 MB 内存；
   4. **三档可插拔与优雅降级**：`none / local / api` 一键切换，断网或缺模型时自动降级 FTS5 保证流程不断。
-- **配套实验计划**：在 PPT 中展示同一测试集下 `none` vs `local` vs `api` 的**召回率、冷/热延迟、峰值内存与闲置释放后内存曲线**。
-- **引用依据**：[`local` 模式资源生命周期与降级设计](../docs/architecture.md#4-local-模式资源生命周期与降级设计)
+- **配套实测结论**：同义跨措辞召回 Top-1 提升 +22.2 pp（总体 Top-3 达 **94.4%**），冷路径零模型开销（44.88 MiB），热加载峰值 204.46 MiB → 闲置自动回落至 **97.23 MiB**（释放 **67.2%** 增量工作集），温态单次查询均耗时 **7.77 ms**、卸载后重载仅 **493.71 ms**。
+- **引用依据**：[`local` 模式资源生命周期与降级设计](../docs/architecture.md#4-local-模式资源生命周期与降级设计)、[召回对比摘要](../eval/results/retrieval-none-vs-local.md)、[内存生命周期实测摘要](../eval/results/memory-lifecycle-local.md)
 
 ### 4. 面向多 Harness 的高可扩展 Adapter 架构
 - **讲什么**：通过 `HarnessAdapter` 统一抽象层解耦经验源与具体客户端，首期落地 `CodexAdapter` 与 `AntigravityAdapter`，并演示新增一个 Harness/角色所需的极低改动成本。

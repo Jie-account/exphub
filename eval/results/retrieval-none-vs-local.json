@@ -1,0 +1,657 @@
+{
+  "timestamp_utc": "2026-11-25T10:06:30+00:00",
+  "repo_path": "E:\\workspace\\项目经验库",
+  "queries_file": "zh-experience-queries.json",
+  "total_queries": 18,
+  "indexed_documents": 32,
+  "indexed_experiences": 19,
+  "none_index_ms": 488.41,
+  "local_index_ms": 7897.72,
+  "local_embedded_docs": 32,
+  "modes": {
+    "none": {
+      "mode": "none",
+      "model_name": "none",
+      "total_queries": 18,
+      "top1_acc": 0.7222,
+      "top3_acc": 0.7778,
+      "mrr_at_5": 0.7889,
+      "avg_latency_ms": 0.94,
+      "p95_latency_ms": 2.01,
+      "by_query_type": {
+        "cross_lingual": {
+          "count": 3,
+          "top1_acc": 0.6667,
+          "top3_acc": 0.6667,
+          "mrr_at_5": 0.75,
+          "avg_latency_ms": 0.5
+        },
+        "exact_lexical": {
+          "count": 6,
+          "top1_acc": 1.0,
+          "top3_acc": 1.0,
+          "mrr_at_5": 1.0,
+          "avg_latency_ms": 0.9
+        },
+        "paraphrase_semantic": {
+          "count": 9,
+          "top1_acc": 0.5556,
+          "top3_acc": 0.6667,
+          "mrr_at_5": 0.6611,
+          "avg_latency_ms": 1.12
+        }
+      },
+      "per_query": [
+        {
+          "id": "Q01",
+          "query_type": "exact_lexical",
+          "query": "Windows Gradle 8.13 AccessDeniedException transforms 缓存",
+          "expected_doc_id": "经验/工程与环境/Windows下Gradle缓存目录无法移动时怎样处理.md",
+          "rank": 1,
+          "top1": true,
+          "top3": true,
+          "latency_ms": 2.01,
+          "mode_used": "fts_only",
+          "top3_returned": [
+            "经验/工程与环境/Windows下Gradle缓存目录无法移动时怎样处理.md",
+            "经验/工程与环境/WindowsApps文件复制报6000或UNKNOWN时怎样处理.md",
+            "经验/实验与验证/张量搬运为何要关注布局.md"
+          ]
+        },
+        {
+          "id": "Q02",
+          "query_type": "exact_lexical",
+          "query": "WindowsApps 复制 报 6000 UNKNOWN",
+          "expected_doc_id": "经验/工程与环境/WindowsApps文件复制报6000或UNKNOWN时怎样处理.md",
+          "rank": 1,
+          "top1": true,
+          "top3": true,
+          "latency_ms": 0.58,
+          "mode_used": "fts_only",
+          "top3_returned": [
+            "经验/工程与环境/WindowsApps文件复制报6000或UNKNOWN时怎样处理.md",
+            "经验/工程与环境/IPv6开关后恢复时怎样区分地址失效和联网探测失败.md",
+            "经验/协作与文档/多会话怎样共享进展与接续工作.md"
+          ]
+        },
+        {
+          "id": "Q03",
+          "query_type": "exact_lexical",
+          "query": "PowerShell 注册表 保留已有配置",
+          "expected_doc_id": "经验/工程与环境/PowerShell修改注册表时怎样保留已有配置.md",
+          "rank": 1,
+          "top1": true,
+          "top3": true,
+          "latency_ms": 0.93,
+          "mode_used": "fts_only",
+          "top3_returned": [
+            "经验/工程与环境/PowerShell修改注册表时怎样保留已有配置.md",
+            "经验/工程与环境/WindowsApps文件复制报6000或UNKNOWN时怎样处理.md",
+            "经验/协作与文档/文档清理怎样判断用途.md"
+          ]
+        },
+        {
+          "id": "Q04",
+          "query_type": "exact_lexical",
+          "query": "NCSI IPv6 地址冲突 联网探测",
+          "expected_doc_id": "经验/工程与环境/IPv6开关后恢复时怎样区分地址失效和联网探测失败.md",
+          "rank": 1,
+          "top1": true,
+          "top3": true,
+          "latency_ms": 0.49,
+          "mode_used": "fts_only",
+          "top3_returned": [
+            "经验/工程与环境/IPv6开关后恢复时怎样区分地址失效和联网探测失败.md",
+            "经验/协作与文档/方案设计怎样兼顾兼容性与可扩展性.md",
+            "经验/协作与文档/多会话怎样共享进展与接续工作.md"
+          ]
+        },
+        {
+          "id": "Q05",
+          "query_type": "exact_lexical",
+          "query": "梯度累积 micro-batch 损失归一化 等价",
+          "expected_doc_id": "经验/实验与验证/梯度累积如何判断等价.md",
+          "rank": 1,
+          "top1": true,
+          "top3": true,
+          "latency_ms": 0.67,
+          "mode_used": "fts_only",
+          "top3_returned": [
+            "经验/实验与验证/梯度累积如何判断等价.md",
+            "经验/实验与验证/张量搬运为何要关注布局.md",
+            "经验/算力与执行/怎样估算完整实验成本.md"
+          ]
+        },
+        {
+          "id": "Q06",
+          "query_type": "exact_lexical",
+          "query": "多会话 共享 进展 接续 写入分工",
+          "expected_doc_id": "经验/协作与文档/多会话怎样共享进展与接续工作.md",
+          "rank": 1,
+          "top1": true,
+          "top3": true,
+          "latency_ms": 0.69,
+          "mode_used": "fts_only",
+          "top3_returned": [
+            "经验/协作与文档/多会话怎样共享进展与接续工作.md",
+            "经验/协作与文档/当前正文怎样持续维护.md",
+            "经验/工程与环境/PowerShell修改注册表时怎样保留已有配置.md"
+          ]
+        },
+        {
+          "id": "Q07",
+          "query_type": "paraphrase_semantic",
+          "query": "系统应用商店受保护目录的文件能读但拷贝到桌面报加密权限错误",
+          "expected_doc_id": "经验/工程与环境/WindowsApps文件复制报6000或UNKNOWN时怎样处理.md",
+          "rank": 1,
+          "top1": true,
+          "top3": true,
+          "latency_ms": 1.19,
+          "mode_used": "fts_only",
+          "top3_returned": [
+            "经验/工程与环境/WindowsApps文件复制报6000或UNKNOWN时怎样处理.md",
+            "经验/工程与环境/IPv6开关后恢复时怎样区分地址失效和联网探测失败.md",
+            "经验/协作与文档/文档清理怎样判断用途.md"
+          ]
+        },
+        {
+          "id": "Q08",
+          "query_type": "paraphrase_semantic",
+          "query": "改完系统配置项之后不小心把同目录下其他参数清空了怎么防范",
+          "expected_doc_id": "经验/工程与环境/PowerShell修改注册表时怎样保留已有配置.md",
+          "rank": null,
+          "top1": false,
+          "top3": false,
+          "latency_ms": 1.2,
+          "mode_used": "fts_only",
+          "top3_returned": [
+            "经验/协作与文档/反复问答怎样沉淀.md",
+            "经验/工程与环境/IPv6开关后恢复时怎样区分地址失效和联网探测失败.md",
+            "经验/协作与文档/肯定表述与信息取舍.md"
+          ]
+        },
+        {
+          "id": "Q09",
+          "query_type": "paraphrase_semantic",
+          "query": "重新开关网卡后网络图标显示无互联网但实际到底能不能连通怎么判断",
+          "expected_doc_id": "经验/工程与环境/IPv6开关后恢复时怎样区分地址失效和联网探测失败.md",
+          "rank": 1,
+          "top1": true,
+          "top3": true,
+          "latency_ms": 1.29,
+          "mode_used": "fts_only",
+          "top3_returned": [
+            "经验/工程与环境/IPv6开关后恢复时怎样区分地址失效和联网探测失败.md",
+            "经验/工程与环境/PowerShell修改注册表时怎样保留已有配置.md",
+            "经验/工程与环境/WindowsApps文件复制报6000或UNKNOWN时怎样处理.md"
+          ]
+        },
+        {
+          "id": "Q10",
+          "query_type": "paraphrase_semantic",
+          "query": "显存不够分多次前向反向再更新参数时怎样保证和原大批量训练一致",
+          "expected_doc_id": "经验/实验与验证/梯度累积如何判断等价.md",
+          "rank": 5,
+          "top1": false,
+          "top3": false,
+          "latency_ms": 1.23,
+          "mode_used": "fts_only",
+          "top3_returned": [
+            "经验/工程与环境/PowerShell修改注册表时怎样保留已有配置.md",
+            "经验/实验与验证/张量搬运为何要关注布局.md",
+            "经验/实验与验证/实验跑通分别证明什么.md"
+          ]
+        },
+        {
+          "id": "Q11",
+          "query_type": "paraphrase_semantic",
+          "query": "代码没报错但怎么区分只是脚本能运行还是真正复现出了指标效果",
+          "expected_doc_id": "经验/实验与验证/实验跑通分别证明什么.md",
+          "rank": 1,
+          "top1": true,
+          "top3": true,
+          "latency_ms": 1.07,
+          "mode_used": "fts_only",
+          "top3_returned": [
+            "经验/实验与验证/实验跑通分别证明什么.md",
+            "经验/工程与环境/WindowsApps文件复制报6000或UNKNOWN时怎样处理.md",
+            "经验/工程与环境/PowerShell修改注册表时怎样保留已有配置.md"
+          ]
+        },
+        {
+          "id": "Q12",
+          "query_type": "paraphrase_semantic",
+          "query": "GPU 还没排到机器的空窗期可以提前把哪些事情准备好",
+          "expected_doc_id": "经验/算力与执行/算力窗口前准备什么.md",
+          "rank": 1,
+          "top1": true,
+          "top3": true,
+          "latency_ms": 0.93,
+          "mode_used": "fts_only",
+          "top3_returned": [
+            "经验/算力与执行/算力窗口前准备什么.md",
+            "经验/算力与执行/怎样估算完整实验成本.md",
+            "经验/实验与验证/实验跑通分别证明什么.md"
+          ]
+        },
+        {
+          "id": "Q13",
+          "query_type": "paraphrase_semantic",
+          "query": "租云卡跑完整训练大概需要花多少钱怎么提前做预算",
+          "expected_doc_id": "经验/算力与执行/怎样估算完整实验成本.md",
+          "rank": 2,
+          "top1": false,
+          "top3": true,
+          "latency_ms": 0.95,
+          "mode_used": "fts_only",
+          "top3_returned": [
+            "经验/实验与验证/梯度累积如何判断等价.md",
+            "经验/算力与执行/怎样估算完整实验成本.md",
+            "经验/算力与执行/算力窗口前准备什么.md"
+          ]
+        },
+        {
+          "id": "Q14",
+          "query_type": "paraphrase_semantic",
+          "query": "做架构方案时怕把路径和规则写死又怕过度设计拿捏不准怎么办",
+          "expected_doc_id": "经验/协作与文档/方案设计怎样兼顾兼容性与可扩展性.md",
+          "rank": 1,
+          "top1": true,
+          "top3": true,
+          "latency_ms": 1.09,
+          "mode_used": "fts_only",
+          "top3_returned": [
+            "经验/协作与文档/方案设计怎样兼顾兼容性与可扩展性.md",
+            "经验/实验与验证/实际运行条件如何核对.md",
+            "经验/协作与文档/规则配置与经验如何分开.md"
+          ]
+        },
+        {
+          "id": "Q15",
+          "query_type": "paraphrase_semantic",
+          "query": "项目目录里一堆临时备份和旧稿哪些该删哪些要留怎么判断",
+          "expected_doc_id": "经验/协作与文档/文档清理怎样判断用途.md",
+          "rank": 4,
+          "top1": false,
+          "top3": false,
+          "latency_ms": 1.1,
+          "mode_used": "fts_only",
+          "top3_returned": [
+            "经验/协作与文档/多会话怎样共享进展与接续工作.md",
+            "经验/工程与环境/PowerShell修改注册表时怎样保留已有配置.md",
+            "经验/工程与环境/WindowsApps文件复制报6000或UNKNOWN时怎样处理.md"
+          ]
+        },
+        {
+          "id": "Q16",
+          "query_type": "cross_lingual",
+          "query": "Windows Android build transform cache directory move access denied",
+          "expected_doc_id": "经验/工程与环境/Windows下Gradle缓存目录无法移动时怎样处理.md",
+          "rank": 1,
+          "top1": true,
+          "top3": true,
+          "latency_ms": 0.57,
+          "mode_used": "fts_only",
+          "top3_returned": [
+            "经验/工程与环境/Windows下Gradle缓存目录无法移动时怎样处理.md",
+            "经验/工程与环境/PowerShell修改注册表时怎样保留已有配置.md",
+            "经验/工程与环境/WindowsApps文件复制报6000或UNKNOWN时怎样处理.md"
+          ]
+        },
+        {
+          "id": "Q17",
+          "query_type": "cross_lingual",
+          "query": "PyTorch CPU offload tensor stride memory alignment layout equivalence",
+          "expected_doc_id": "经验/实验与验证/张量搬运为何要关注布局.md",
+          "rank": 1,
+          "top1": true,
+          "top3": true,
+          "latency_ms": 0.31,
+          "mode_used": "fts_only",
+          "top3_returned": [
+            "经验/实验与验证/张量搬运为何要关注布局.md"
+          ]
+        },
+        {
+          "id": "Q18",
+          "query_type": "cross_lingual",
+          "query": "How to separate global AGENTS rules from reusable project experience notes",
+          "expected_doc_id": "经验/协作与文档/规则配置与经验如何分开.md",
+          "rank": 4,
+          "top1": false,
+          "top3": false,
+          "latency_ms": 0.62,
+          "mode_used": "fts_only",
+          "top3_returned": [
+            "经验/协作与文档/方案设计怎样兼顾兼容性与可扩展性.md",
+            "经验/协作与文档/文档怎样渐进展开.md",
+            "经验/工程与环境/Windows下Gradle缓存目录无法移动时怎样处理.md"
+          ]
+        }
+      ]
+    },
+    "local": {
+      "mode": "local",
+      "model_name": "BAAI/bge-small-zh-v1.5",
+      "total_queries": 18,
+      "top1_acc": 0.8333,
+      "top3_acc": 0.9444,
+      "mrr_at_5": 0.8796,
+      "avg_latency_ms": 37.85,
+      "p95_latency_ms": 211.48,
+      "by_query_type": {
+        "cross_lingual": {
+          "count": 3,
+          "top1_acc": 0.6667,
+          "top3_acc": 1.0,
+          "mrr_at_5": 0.8333,
+          "avg_latency_ms": 26.49
+        },
+        "exact_lexical": {
+          "count": 6,
+          "top1_acc": 1.0,
+          "top3_acc": 1.0,
+          "mrr_at_5": 1.0,
+          "avg_latency_ms": 58.5
+        },
+        "paraphrase_semantic": {
+          "count": 9,
+          "top1_acc": 0.7778,
+          "top3_acc": 0.8889,
+          "mrr_at_5": 0.8148,
+          "avg_latency_ms": 27.87
+        }
+      },
+      "per_query": [
+        {
+          "id": "Q01",
+          "query_type": "exact_lexical",
+          "query": "Windows Gradle 8.13 AccessDeniedException transforms 缓存",
+          "expected_doc_id": "经验/工程与环境/Windows下Gradle缓存目录无法移动时怎样处理.md",
+          "rank": 1,
+          "top1": true,
+          "top3": true,
+          "latency_ms": 211.48,
+          "mode_used": "hybrid(local)",
+          "top3_returned": [
+            "经验/工程与环境/Windows下Gradle缓存目录无法移动时怎样处理.md",
+            "经验/工程与环境/PowerShell修改注册表时怎样保留已有配置.md",
+            "经验/工程与环境/WindowsApps文件复制报6000或UNKNOWN时怎样处理.md"
+          ]
+        },
+        {
+          "id": "Q02",
+          "query_type": "exact_lexical",
+          "query": "WindowsApps 复制 报 6000 UNKNOWN",
+          "expected_doc_id": "经验/工程与环境/WindowsApps文件复制报6000或UNKNOWN时怎样处理.md",
+          "rank": 1,
+          "top1": true,
+          "top3": true,
+          "latency_ms": 26.27,
+          "mode_used": "hybrid(local)",
+          "top3_returned": [
+            "经验/工程与环境/WindowsApps文件复制报6000或UNKNOWN时怎样处理.md",
+            "经验/工程与环境/IPv6开关后恢复时怎样区分地址失效和联网探测失败.md",
+            "经验/协作与文档/多会话怎样共享进展与接续工作.md"
+          ]
+        },
+        {
+          "id": "Q03",
+          "query_type": "exact_lexical",
+          "query": "PowerShell 注册表 保留已有配置",
+          "expected_doc_id": "经验/工程与环境/PowerShell修改注册表时怎样保留已有配置.md",
+          "rank": 1,
+          "top1": true,
+          "top3": true,
+          "latency_ms": 20.4,
+          "mode_used": "hybrid(local)",
+          "top3_returned": [
+            "经验/工程与环境/PowerShell修改注册表时怎样保留已有配置.md",
+            "经验/工程与环境/WindowsApps文件复制报6000或UNKNOWN时怎样处理.md",
+            "经验/协作与文档/文档清理怎样判断用途.md"
+          ]
+        },
+        {
+          "id": "Q04",
+          "query_type": "exact_lexical",
+          "query": "NCSI IPv6 地址冲突 联网探测",
+          "expected_doc_id": "经验/工程与环境/IPv6开关后恢复时怎样区分地址失效和联网探测失败.md",
+          "rank": 1,
+          "top1": true,
+          "top3": true,
+          "latency_ms": 29.67,
+          "mode_used": "hybrid(local)",
+          "top3_returned": [
+            "经验/工程与环境/IPv6开关后恢复时怎样区分地址失效和联网探测失败.md",
+            "经验/协作与文档/方案设计怎样兼顾兼容性与可扩展性.md",
+            "经验/协作与文档/多会话怎样共享进展与接续工作.md"
+          ]
+        },
+        {
+          "id": "Q05",
+          "query_type": "exact_lexical",
+          "query": "梯度累积 micro-batch 损失归一化 等价",
+          "expected_doc_id": "经验/实验与验证/梯度累积如何判断等价.md",
+          "rank": 1,
+          "top1": true,
+          "top3": true,
+          "latency_ms": 37.74,
+          "mode_used": "hybrid(local)",
+          "top3_returned": [
+            "经验/实验与验证/梯度累积如何判断等价.md",
+            "经验/算力与执行/怎样估算完整实验成本.md",
+            "经验/实验与验证/张量搬运为何要关注布局.md"
+          ]
+        },
+        {
+          "id": "Q06",
+          "query_type": "exact_lexical",
+          "query": "多会话 共享 进展 接续 写入分工",
+          "expected_doc_id": "经验/协作与文档/多会话怎样共享进展与接续工作.md",
+          "rank": 1,
+          "top1": true,
+          "top3": true,
+          "latency_ms": 25.45,
+          "mode_used": "hybrid(local)",
+          "top3_returned": [
+            "经验/协作与文档/多会话怎样共享进展与接续工作.md",
+            "经验/协作与文档/当前正文怎样持续维护.md",
+            "经验/协作与文档/反复问答怎样沉淀.md"
+          ]
+        },
+        {
+          "id": "Q07",
+          "query_type": "paraphrase_semantic",
+          "query": "系统应用商店受保护目录的文件能读但拷贝到桌面报加密权限错误",
+          "expected_doc_id": "经验/工程与环境/WindowsApps文件复制报6000或UNKNOWN时怎样处理.md",
+          "rank": 1,
+          "top1": true,
+          "top3": true,
+          "latency_ms": 34.45,
+          "mode_used": "hybrid(local)",
+          "top3_returned": [
+            "经验/工程与环境/WindowsApps文件复制报6000或UNKNOWN时怎样处理.md",
+            "经验/工程与环境/IPv6开关后恢复时怎样区分地址失效和联网探测失败.md",
+            "经验/工程与环境/Windows下Gradle缓存目录无法移动时怎样处理.md"
+          ]
+        },
+        {
+          "id": "Q08",
+          "query_type": "paraphrase_semantic",
+          "query": "改完系统配置项之后不小心把同目录下其他参数清空了怎么防范",
+          "expected_doc_id": "经验/工程与环境/PowerShell修改注册表时怎样保留已有配置.md",
+          "rank": 1,
+          "top1": true,
+          "top3": true,
+          "latency_ms": 29.35,
+          "mode_used": "hybrid(local)",
+          "top3_returned": [
+            "经验/工程与环境/PowerShell修改注册表时怎样保留已有配置.md",
+            "经验/工程与环境/IPv6开关后恢复时怎样区分地址失效和联网探测失败.md",
+            "经验/协作与文档/反复问答怎样沉淀.md"
+          ]
+        },
+        {
+          "id": "Q09",
+          "query_type": "paraphrase_semantic",
+          "query": "重新开关网卡后网络图标显示无互联网但实际到底能不能连通怎么判断",
+          "expected_doc_id": "经验/工程与环境/IPv6开关后恢复时怎样区分地址失效和联网探测失败.md",
+          "rank": 1,
+          "top1": true,
+          "top3": true,
+          "latency_ms": 22.71,
+          "mode_used": "hybrid(local)",
+          "top3_returned": [
+            "经验/工程与环境/IPv6开关后恢复时怎样区分地址失效和联网探测失败.md",
+            "经验/工程与环境/PowerShell修改注册表时怎样保留已有配置.md",
+            "经验/工程与环境/WindowsApps文件复制报6000或UNKNOWN时怎样处理.md"
+          ]
+        },
+        {
+          "id": "Q10",
+          "query_type": "paraphrase_semantic",
+          "query": "显存不够分多次前向反向再更新参数时怎样保证和原大批量训练一致",
+          "expected_doc_id": "经验/实验与验证/梯度累积如何判断等价.md",
+          "rank": null,
+          "top1": false,
+          "top3": false,
+          "latency_ms": 29.95,
+          "mode_used": "hybrid(local)",
+          "top3_returned": [
+            "经验/实验与验证/张量搬运为何要关注布局.md",
+            "经验/协作与文档/反复问答怎样沉淀.md",
+            "经验/实验与验证/实验跑通分别证明什么.md"
+          ]
+        },
+        {
+          "id": "Q11",
+          "query_type": "paraphrase_semantic",
+          "query": "代码没报错但怎么区分只是脚本能运行还是真正复现出了指标效果",
+          "expected_doc_id": "经验/实验与验证/实验跑通分别证明什么.md",
+          "rank": 1,
+          "top1": true,
+          "top3": true,
+          "latency_ms": 30.43,
+          "mode_used": "hybrid(local)",
+          "top3_returned": [
+            "经验/实验与验证/实验跑通分别证明什么.md",
+            "经验/工程与环境/WindowsApps文件复制报6000或UNKNOWN时怎样处理.md",
+            "经验/工程与环境/PowerShell修改注册表时怎样保留已有配置.md"
+          ]
+        },
+        {
+          "id": "Q12",
+          "query_type": "paraphrase_semantic",
+          "query": "GPU 还没排到机器的空窗期可以提前把哪些事情准备好",
+          "expected_doc_id": "经验/算力与执行/算力窗口前准备什么.md",
+          "rank": 1,
+          "top1": true,
+          "top3": true,
+          "latency_ms": 20.88,
+          "mode_used": "hybrid(local)",
+          "top3_returned": [
+            "经验/算力与执行/算力窗口前准备什么.md",
+            "经验/工程与环境/IPv6开关后恢复时怎样区分地址失效和联网探测失败.md",
+            "经验/工程与环境/WindowsApps文件复制报6000或UNKNOWN时怎样处理.md"
+          ]
+        },
+        {
+          "id": "Q13",
+          "query_type": "paraphrase_semantic",
+          "query": "租云卡跑完整训练大概需要花多少钱怎么提前做预算",
+          "expected_doc_id": "经验/算力与执行/怎样估算完整实验成本.md",
+          "rank": 1,
+          "top1": true,
+          "top3": true,
+          "latency_ms": 18.93,
+          "mode_used": "hybrid(local)",
+          "top3_returned": [
+            "经验/算力与执行/怎样估算完整实验成本.md",
+            "经验/实验与验证/梯度累积如何判断等价.md",
+            "经验/算力与执行/算力窗口前准备什么.md"
+          ]
+        },
+        {
+          "id": "Q14",
+          "query_type": "paraphrase_semantic",
+          "query": "做架构方案时怕把路径和规则写死又怕过度设计拿捏不准怎么办",
+          "expected_doc_id": "经验/协作与文档/方案设计怎样兼顾兼容性与可扩展性.md",
+          "rank": 1,
+          "top1": true,
+          "top3": true,
+          "latency_ms": 32.03,
+          "mode_used": "hybrid(local)",
+          "top3_returned": [
+            "经验/协作与文档/方案设计怎样兼顾兼容性与可扩展性.md",
+            "经验/协作与文档/规则配置与经验如何分开.md",
+            "经验/实验与验证/实际运行条件如何核对.md"
+          ]
+        },
+        {
+          "id": "Q15",
+          "query_type": "paraphrase_semantic",
+          "query": "项目目录里一堆临时备份和旧稿哪些该删哪些要留怎么判断",
+          "expected_doc_id": "经验/协作与文档/文档清理怎样判断用途.md",
+          "rank": 3,
+          "top1": false,
+          "top3": true,
+          "latency_ms": 32.06,
+          "mode_used": "hybrid(local)",
+          "top3_returned": [
+            "经验/协作与文档/当前正文怎样持续维护.md",
+            "经验/工程与环境/PowerShell修改注册表时怎样保留已有配置.md",
+            "经验/协作与文档/文档清理怎样判断用途.md"
+          ]
+        },
+        {
+          "id": "Q16",
+          "query_type": "cross_lingual",
+          "query": "Windows Android build transform cache directory move access denied",
+          "expected_doc_id": "经验/工程与环境/Windows下Gradle缓存目录无法移动时怎样处理.md",
+          "rank": 1,
+          "top1": true,
+          "top3": true,
+          "latency_ms": 24.84,
+          "mode_used": "hybrid(local)",
+          "top3_returned": [
+            "经验/工程与环境/Windows下Gradle缓存目录无法移动时怎样处理.md",
+            "经验/工程与环境/PowerShell修改注册表时怎样保留已有配置.md",
+            "经验/工程与环境/IPv6开关后恢复时怎样区分地址失效和联网探测失败.md"
+          ]
+        },
+        {
+          "id": "Q17",
+          "query_type": "cross_lingual",
+          "query": "PyTorch CPU offload tensor stride memory alignment layout equivalence",
+          "expected_doc_id": "经验/实验与验证/张量搬运为何要关注布局.md",
+          "rank": 1,
+          "top1": true,
+          "top3": true,
+          "latency_ms": 27.02,
+          "mode_used": "hybrid(local)",
+          "top3_returned": [
+            "经验/实验与验证/张量搬运为何要关注布局.md",
+            "经验/工程与环境/Windows下Gradle缓存目录无法移动时怎样处理.md",
+            "经验/工程与环境/PowerShell修改注册表时怎样保留已有配置.md"
+          ]
+        },
+        {
+          "id": "Q18",
+          "query_type": "cross_lingual",
+          "query": "How to separate global AGENTS rules from reusable project experience notes",
+          "expected_doc_id": "经验/协作与文档/规则配置与经验如何分开.md",
+          "rank": 2,
+          "top1": false,
+          "top3": true,
+          "latency_ms": 27.61,
+          "mode_used": "hybrid(local)",
+          "top3_returned": [
+            "经验/协作与文档/方案设计怎样兼顾兼容性与可扩展性.md",
+            "经验/协作与文档/规则配置与经验如何分开.md",
+            "经验/工程与环境/Windows下Gradle缓存目录无法移动时怎样处理.md"
+          ]
+        }
+      ]
+    }
+  }
+}

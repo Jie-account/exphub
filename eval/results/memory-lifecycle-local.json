@@ -1,0 +1,73 @@
+{
+  "timestamp_utc": "2026-11-25T10:05:50+00:00",
+  "model_name": "BAAI/bge-small-zh-v1.5",
+  "idle_ttl_seconds": 3,
+  "baseline_rss_mb": 41.74,
+  "cold_path_rss_mb": 44.88,
+  "cold_path_delta_mb": 3.14,
+  "cold_load_and_query_ms": 4360.56,
+  "warm_query_avg_ms": 7.77,
+  "peak_rss_mb": 204.46,
+  "peak_delta_mb": 159.58,
+  "post_unload_rss_mb": 97.23,
+  "reclaimed_mb": 107.23,
+  "reclaimed_ratio_pct": 67.2,
+  "unload_count": 1,
+  "final_load_count": 2,
+  "samples": [
+    {
+      "stage": "01_process_baseline",
+      "timestamp_utc": "2026-11-25T10:05:40+00:00",
+      "is_loaded": false,
+      "rss_mb": 41.74,
+      "private_mb": 30.64,
+      "elapsed_ms": null,
+      "note": "Python + ExpHub modules imported, before embedder init"
+    },
+    {
+      "stage": "02_after_cold_paths",
+      "timestamp_utc": "2026-11-25T10:05:41+00:00",
+      "is_loaded": false,
+      "rss_mb": 44.88,
+      "private_mb": 31.92,
+      "elapsed_ms": 658.86,
+      "note": "Embedder instantiated + lint/status executed; model must remain unloaded"
+    },
+    {
+      "stage": "03_after_lazy_load",
+      "timestamp_utc": "2026-11-25T10:05:46+00:00",
+      "is_loaded": true,
+      "rss_mb": 204.28,
+      "private_mb": 915.63,
+      "elapsed_ms": 4360.56,
+      "note": "First embed_query() triggered lazy ONNX model load"
+    },
+    {
+      "stage": "04_after_warm_queries",
+      "timestamp_utc": "2026-11-25T10:05:46+00:00",
+      "is_loaded": true,
+      "rss_mb": 204.46,
+      "private_mb": 915.64,
+      "elapsed_ms": 7.77,
+      "note": "5 warm queries completed (avg=7.77 ms/query)"
+    },
+    {
+      "stage": "05_after_idle_ttl_unload",
+      "timestamp_utc": "2026-11-25T10:05:49+00:00",
+      "is_loaded": false,
+      "rss_mb": 97.23,
+      "private_mb": 818.96,
+      "elapsed_ms": 3709.19,
+      "note": "Auto-unloaded after idle_ttl_seconds=3 (unload_count=1)"
+    },
+    {
+      "stage": "06_after_transparent_reload",
+      "timestamp_utc": "2026-11-25T10:05:50+00:00",
+      "is_loaded": true,
+      "rss_mb": 195.13,
+      "private_mb": 918.21,
+      "elapsed_ms": 493.71,
+      "note": "Transparently reloaded on subsequent query (load_count=2)"
+    }
+  ]
+}

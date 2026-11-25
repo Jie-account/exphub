@@ -1,0 +1,128 @@
+[
+  {
+    "id": "Q01",
+    "query_type": "exact_lexical",
+    "query": "Windows Gradle 8.13 AccessDeniedException transforms 缓存",
+    "expected_doc_id": "经验/工程与环境/Windows下Gradle缓存目录无法移动时怎样处理.md",
+    "notes": "Exact error class + version + subsystem keywords"
+  },
+  {
+    "id": "Q02",
+    "query_type": "exact_lexical",
+    "query": "WindowsApps 复制 报 6000 UNKNOWN",
+    "expected_doc_id": "经验/工程与环境/WindowsApps文件复制报6000或UNKNOWN时怎样处理.md",
+    "notes": "Exact Windows error code + directory name"
+  },
+  {
+    "id": "Q03",
+    "query_type": "exact_lexical",
+    "query": "PowerShell 注册表 保留已有配置",
+    "expected_doc_id": "经验/工程与环境/PowerShell修改注册表时怎样保留已有配置.md",
+    "notes": "Exact tool + domain keywords"
+  },
+  {
+    "id": "Q04",
+    "query_type": "exact_lexical",
+    "query": "NCSI IPv6 地址冲突 联网探测",
+    "expected_doc_id": "经验/工程与环境/IPv6开关后恢复时怎样区分地址失效和联网探测失败.md",
+    "notes": "Exact protocol + Windows probe name"
+  },
+  {
+    "id": "Q05",
+    "query_type": "exact_lexical",
+    "query": "梯度累积 micro-batch 损失归一化 等价",
+    "expected_doc_id": "经验/实验与验证/梯度累积如何判断等价.md",
+    "notes": "Exact ML training keywords"
+  },
+  {
+    "id": "Q06",
+    "query_type": "exact_lexical",
+    "query": "多会话 共享 进展 接续 写入分工",
+    "expected_doc_id": "经验/协作与文档/多会话怎样共享进展与接续工作.md",
+    "notes": "Exact multi-session workflow keywords"
+  },
+  {
+    "id": "Q07",
+    "query_type": "paraphrase_semantic",
+    "query": "系统应用商店受保护目录的文件能读但拷贝到桌面报加密权限错误",
+    "expected_doc_id": "经验/工程与环境/WindowsApps文件复制报6000或UNKNOWN时怎样处理.md",
+    "notes": "Paraphrase avoiding WindowsApps / 6000 / UNKNOWN"
+  },
+  {
+    "id": "Q08",
+    "query_type": "paraphrase_semantic",
+    "query": "改完系统配置项之后不小心把同目录下其他参数清空了怎么防范",
+    "expected_doc_id": "经验/工程与环境/PowerShell修改注册表时怎样保留已有配置.md",
+    "notes": "Paraphrase avoiding PowerShell / 注册表"
+  },
+  {
+    "id": "Q09",
+    "query_type": "paraphrase_semantic",
+    "query": "重新开关网卡后网络图标显示无互联网但实际到底能不能连通怎么判断",
+    "expected_doc_id": "经验/工程与环境/IPv6开关后恢复时怎样区分地址失效和联网探测失败.md",
+    "notes": "Paraphrase avoiding IPv6 / NCSI / 联网探测"
+  },
+  {
+    "id": "Q10",
+    "query_type": "paraphrase_semantic",
+    "query": "显存不够分多次前向反向再更新参数时怎样保证和原大批量训练一致",
+    "expected_doc_id": "经验/实验与验证/梯度累积如何判断等价.md",
+    "notes": "Paraphrase avoiding 梯度累积 / micro-batch / 等价"
+  },
+  {
+    "id": "Q11",
+    "query_type": "paraphrase_semantic",
+    "query": "代码没报错但怎么区分只是脚本能运行还是真正复现出了指标效果",
+    "expected_doc_id": "经验/实验与验证/实验跑通分别证明什么.md",
+    "notes": "Paraphrase avoiding 实验跑通 / 证明"
+  },
+  {
+    "id": "Q12",
+    "query_type": "paraphrase_semantic",
+    "query": "GPU 还没排到机器的空窗期可以提前把哪些事情准备好",
+    "expected_doc_id": "经验/算力与执行/算力窗口前准备什么.md",
+    "notes": "Paraphrase avoiding 算力窗口"
+  },
+  {
+    "id": "Q13",
+    "query_type": "paraphrase_semantic",
+    "query": "租云卡跑完整训练大概需要花多少钱怎么提前做预算",
+    "expected_doc_id": "经验/算力与执行/怎样估算完整实验成本.md",
+    "notes": "Paraphrase avoiding 估算 / 完整实验成本"
+  },
+  {
+    "id": "Q14",
+    "query_type": "paraphrase_semantic",
+    "query": "做架构方案时怕把路径和规则写死又怕过度设计拿捏不准怎么办",
+    "expected_doc_id": "经验/协作与文档/方案设计怎样兼顾兼容性与可扩展性.md",
+    "notes": "Paraphrase avoiding 兼容性 / 可扩展性 / 主动询问"
+  },
+  {
+    "id": "Q15",
+    "query_type": "paraphrase_semantic",
+    "query": "项目目录里一堆临时备份和旧稿哪些该删哪些要留怎么判断",
+    "expected_doc_id": "经验/协作与文档/文档清理怎样判断用途.md",
+    "notes": "Paraphrase avoiding 文档清理 / 用途"
+  },
+  {
+    "id": "Q16",
+    "query_type": "cross_lingual",
+    "query": "Windows Android build transform cache directory move access denied",
+    "expected_doc_id": "经验/工程与环境/Windows下Gradle缓存目录无法移动时怎样处理.md",
+    "notes": "Pure English query targeting Chinese Gradle entry"
+  },
+  {
+    "id": "Q17",
+    "query_type": "cross_lingual",
+    "query": "PyTorch CPU offload tensor stride memory alignment layout equivalence",
+    "expected_doc_id": "经验/实验与验证/张量搬运为何要关注布局.md",
+    "notes": "English ML query targeting Chinese tensor layout entry"
+  },
+  {
+    "id": "Q18",
+    "query_type": "cross_lingual",
+    "query": "How to separate global AGENTS rules from reusable project experience notes",
+    "expected_doc_id": "经验/协作与文档/规则配置与经验如何分开.md",
+    "notes": "English workflow query targeting Chinese separation rule entry"
+  }
+]
