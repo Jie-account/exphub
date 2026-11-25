@@ -10,9 +10,9 @@
 - **讲什么**：从个人真实使用的文档嵌套型经验库（`E:\workspace\项目经验库`）出发，剖析规模扩大与多 Harness 并行时的 4 大瓶颈；系统完全寄生在 Git + Markdown 之上，索引可随时重建，零数据锁死。
 - **引用依据**：[基线与目标对比分析](baseline-vs-target.md)、[系统架构分层](../docs/architecture.md#1-总体架构分层)
 
-### 2. 混合检索 + 渐进展开 MCP 设计
-- **讲什么**：针对技术经验中“精确报错码/命令 + 模糊语义描述”并存的特点，采用 `SQLite FTS5 + Embedding 向量 + RRF 融合`；MCP 仅暴露 4 个高内聚工具，默认返回摘要卡片、按需展开全文，大幅降低 Agent 上下文 Token 消耗。
-- **引用依据**：[渐进展开的 MCP 工具面](../docs/architecture.md#32-渐进展开的-mcp-工具面)
+### 2. 混合检索 + 渐进展开 MCP + 动态元数据握手注入（含真实 A/B 实证）
+- **讲什么**：针对技术经验中“精确报错码/命令 + 模糊语义描述”并存的特点，采用 `SQLite FTS5 + Embedding 向量 + RRF 融合`；MCP 仅暴露 4 个高内聚工具，默认返回摘要卡片、按需展开全文。针对首轮 Codex 纯盲测暴露的“静态 MCP 缺乏主动调用”问题，设计**受控长度的动态元数据 `instructions` 握手注入**，在零改动提示词与零 `AGENTS.md` 触发规则下，实测将盲测主动触发从 **0 次**提升至 **1 次 `search`（4.67 ms）→ 1 次精准 `detail_read` → 1 次主动 `feedback (adopted)`** 完整闭环。
+- **引用依据**：[渐进展开的 MCP 工具面](../docs/architecture.md#32-渐进展开的-mcp-工具面)、[实验 1：Codex MCP 盲测主动性对照](evaluation-log.md#实验-1codex-mcp-挂载实测与调用主动性对照2026-11-25)
 
 ### 3. `local` 模式全生命周期资源管理（重点工程亮点）
 - **讲什么**：针对个人开发机无独立 GPU、不希望 AI 辅助工具沦为后台内存黑洞的实际约束，展示一套完整的轻量化资源治理策略：
@@ -27,9 +27,9 @@
 - **讲什么**：通过 `HarnessAdapter` 统一抽象层解耦经验源与具体客户端，首期落地 `CodexAdapter` 与 `AntigravityAdapter`，并演示新增一个 Harness/角色所需的极低改动成本。
 - **引用依据**：[`HarnessAdapter` 插件化扩展层](../docs/architecture.md#31-harnessadapter-插件化扩展层面向多角色扩展)
 
-### 5. K1~K4 维护规范的确定性治理与可观测闭环
-- **讲什么**：将原本仅靠 Agent 口头自觉遵守的 K1~K4 规则（来源、单一正文、索引同步、去重）转化为确定性静态检查 + 语义查重 Linter，并结合跨 Harness 召回遥测形成“沉淀 → 校验 → 召回 → 反馈 → 修订”闭环。
-- **引用依据**：[基线与目标对比分析](baseline-vs-target.md)、[SQLite 核心表结构](../docs/architecture.md#33-sqlite-核心表结构可随时重建)
+### 5. 可配置动态规则 Linter 引擎与可观测闭环（三大 SPI 扩展架构）
+- **讲什么**：不把校验硬编码为固定规则（如 K1~K4），而是与 `Embedder`、`HarnessAdapter` 一起构成对称的三大 SPI 扩展架构——内置原子规则可自由开关/调参，支持声明式配置动态增删自定义规则（K1~K4 作为可选 Preset 落地），并结合跨 Harness 召回遥测形成“沉淀 → 校验 → 召回 → 反馈 → 修订”闭环。
+- **引用依据**：[基线与目标对比分析](baseline-vs-target.md)、[可配置动态规则 Linter 引擎](../docs/architecture.md#35-可配置动态规则-linter-引擎lintrule-spi--声明式配置)
 
 ### 6. 通用 Markdown 兼容与 Agent 协同规范化（宽进 + 有规 + 可迁）
 - **讲什么**：不把系统绑定在某一个人的目录习惯上——解析层采用“显式 Frontmatter 优先 + 中英双语启发式兜底 + 仓库布局自动探测”，让任意普通 Markdown 仓库零改动开箱即用；同时通过模板契约与 Linter 引导 Codex / Antigravity 自主生成或迁移为规范条目，无需在工具本体内置 LLM。

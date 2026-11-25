@@ -243,10 +243,22 @@ def serve_mcp(
     ),
     host: str = typer.Option("127.0.0.1", "--host", help="Bind host for streamable-http transport."),
     port: int = typer.Option(8765, "--port", help="Bind port for streamable-http transport."),
+    default_harness: Optional[str] = typer.Option(
+        None,
+        "--default-harness",
+        "-H",
+        help="Default harness label for telemetry when callers omit `harness` (e.g. codex, antigravity).",
+    ),
     config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.toml."),
 ) -> None:
-    """Start the ExpHub FastMCP server for Codex, Antigravity, or other MCP clients."""
-    run_mcp_server(config_path=config, transport=transport, host=host, port=port)
+    """Start the ExpHub MCPServer for Codex, Antigravity, or other MCP clients."""
+    run_mcp_server(
+        config_path=config,
+        transport=transport,
+        host=host,
+        port=port,
+        default_harness=default_harness,
+    )
 
 
 if __name__ == "__main__":

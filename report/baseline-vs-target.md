@@ -51,8 +51,8 @@
 2. **可扩展的多 Harness 适配与规则编译层（Adapter Architecture）**：
    - 以统一经验/引导源为单一真相源（Single Source of Truth），通过标准化的 **Harness Adapter 接口**，首期实现 `CodexAdapter` 与 `AntigravityAdapter`，自动按目标 Harness 特性与当前项目技术栈装配规则与 MCP 配置。
    - 预留清晰抽象层，后续新增 Claude Code、Cursor 或自定义角色仅需实现对应 Adapter，无需改动核心引擎。
-3. **K1~K4 确定性校验与语义查重器（Experience Linter）**：
-   - 将 K2~K4 转化为自动化检查规则：检测死链、孤儿文件、索引同步状态、来源/适用条件缺失，并结合语义相似度识别高度疑似重复的条目，在 Agent 整理后提供可审计的变更检查报告。
+3. **可配置动态规则 Linter 与语义查重器（`LintRule` SPI + 声明式规则）**：
+   - 将文档质量与维护约束（如断链、孤儿文件、索引同步、来源/适用条件完整性、语义查重等）抽象为可自由开关、调参与动态增删的原子/声明式规则引擎，同时提供 `generic` 与 `zh-k-rules`（兼容原库 K1~K4）等可选 Preset，在 Agent 整理后提供可审计的变更检查报告。
 4. **轻量级命中与生效可观测闭环（Telemetry & Local Dashboard）**：
    - 记录经验召回日志、按 Harness/项目维度的命中分布与用户反馈标记，并在辅助本地 Web 面板中可视化展示规则健康度、高频命中经验与待清理条目，驱动经验库持续演化。
 
@@ -95,3 +95,4 @@
 | 2026-11-24 | v0.1 选题与基线确立 | 确立“面向多 Harness（首期 Codex + Antigravity）的本地个人经验与引导引擎”方向；基于 `E:\workspace\项目经验库` 完成基线快照与目标对比框架搭建。 |
 | 2026-11-24 | v0.2 技术栈与架构定型 | 选定 Python (`uv` + FastMCP + SQLite + Typer + FastAPI) 技术栈，在 [系统架构设计与迭代路线图](../docs/architecture.md) 中完成架构定型，并在 [汇报亮点索引](highlights.md) 中记录 `local` 模式按需加载与闲置内存自动释放等答辩重点。 |
 | 2026-11-24 | v0.1 最小可用闭环落地 | 完成 `ExpHub` 脚手架、Markdown 增量解析、中英混合 FTS5 + 可插拔 Embedder（含 `local` 懒加载与闲置 TTL 内存释放）、渐进展开 MCPServer（MCP SDK v2）及 CLI；9 项单测全过，在真实仓库 `E:\workspace\项目经验库` 上完成 31 篇文档（18 条经验）441ms 索引与 2~4ms 毫秒级召回验证，并顺带检出 1 处真实内部断链。 |
+| 2026-11-25 | v0.1.1 Codex 实测与主动性消融优化 | 完成 Codex 客户端真实挂载与 3 组对照测试；针对盲测未触发 MCP 问题，新增受控长度动态元数据 `instructions` 握手注入与 `--default-harness` 归属固化；同题盲测复测实证实现 `search (4.67ms) → detail_read (1篇) → feedback (adopted)` 完整闭环，详见 [实测日志](evaluation-log.md)。 |

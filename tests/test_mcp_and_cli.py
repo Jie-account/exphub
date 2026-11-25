@@ -11,7 +11,7 @@ from exphub.cli.main import app
 from exphub.core.config import ExpHubConfig
 from exphub.core.indexer import reindex_repository
 from exphub.core.store import ExpHubStore
-from exphub.mcp.server import build_mcp_server
+from exphub.mcp.server import build_dynamic_instructions, build_mcp_server
 
 
 def _seed_repo(tmp_path: Path) -> Path:
@@ -109,5 +109,49 @@ def test_mcp_progressive_disclosure_tools(tmp_path: Path) -> None:
         status_data = tools["get_index_status"].fn()
         assert status_data["embedder_loaded"] is False
         assert status_data["stats"]["telemetry_events"] >= 3
+    finally:
+        runtime.close()
+
+
+def test_mcp_dynamic_metadata_instructions_and_default_harness(tmp_path: Path) -> None:
+    repo = _seed_repo(tmp_path)
+    cfg = ExpHubConfig(
+        repo_path=str(repo),
+        db_path=str(tmp_path / "index.db"),
+        experience_dirs=["经验"],
+    )
+
+    with ExpHubStore(cfg.resolved_db_path()) as store:
+        reindex_repository(cfg, store)
+
+    mcp, runtime = build_mcp_server(config=cfg, default_harness="codex")
+    try:
+        # 1. Handshake instructions dynamically contain live category metadata and sample titles
+        assert mcp.instructions is not None
+        assert "PROACTIVE USAGE RULE" in mcp.instructions
+        assert "工程与环境 (1)" in mcp.instructions
+        assert "WindowsApps 文件复制报 6000 或 UNKNOWN 时怎样处理" in mcp.instructions
+
+        # Verify bounded overview helper caps titles per category
+        bounded = build_dynamic_instructions(runtime.store, max_titles_per_category=1)
+        assert "工程与环境 (1)" in bounded
+
+        # 2. Omitting `harness` falls back to configured `default_harness` ("codex")
+        tools = {t.name: t for t in mcp._tool_manager.list_tools()}
+        tools["search_experiences"].fn(query="WindowsApps 6000")
+        fb = tools["record_feedback"].fn(
+            entry_id="经验/工程与环境/WindowsApps复制报错6000.md",
+            outcome="adopted",
+        )
+        assert fb["harness"] == "codex"
+
+        status_data = tools["get_index_status"].fn()
+        assert status_data["default_harness"] == "codex"
+
+        rows = runtime.store._conn.execute(
+            "SELECT harness, event_type FROM telemetry_events ORDER BY id"
+        ).fetchall()
+        assert len(rows) == 2
+        assert all(row["harness"] == "codex" for row in rows)
     finally:
         runtime.close()

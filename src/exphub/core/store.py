@@ -494,3 +494,44 @@ class ExpHubStore:
             "broken_internal_links": broken_links,
             "telemetry_events": telemetry_count,
         }
+
+    def get_metadata_overview(
+        self,
+        *,
+        max_titles_per_category: int = 6,
+    ) -> dict[str, dict[str, object]]:
+        """Return a bounded category -> {count, sample_titles} overview for experience docs.
+
+        Designed to be injected into MCP handshake instructions so coding agents
+        know what domains exist in the user's personal experience base without
+        wasting extra tool calls or blowing up context when the repo grows large.
+        """
+        cat_rows = self._conn.execute(
+            """
+            SELECT category, COUNT(*) AS cnt
+            FROM documents
+            WHERE doc_kind = 'experience'
+            GROUP BY category
+            ORDER BY cnt DESC, category ASC
+            """
+        ).fetchall()
+
+        overview: dict[str, dict[str, object]] = {}
+        for cat_row in cat_rows:
+            category = str(cat_row["category"])
+            count = int(cat_row["cnt"])
+            title_rows = self._conn.execute(
+                """
+                SELECT title
+                FROM documents
+                WHERE doc_kind = 'experience' AND category = ?
+                ORDER BY mtime DESC, rel_path ASC
+                LIMIT ?
+                """,
+                (category, max(1, max_titles_per_category)),
+            ).fetchall()
+            overview[category] = {
+                "count": count,
+                "sample_titles": [str(r["title"]) for r in title_rows],
+            }
+        return overview

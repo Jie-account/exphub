@@ -30,7 +30,7 @@ flowchart TD
         Parser["Markdown 解析与增量同步器"]
         Embedder["可插拔 Embedder (none / local / api)"]
         Search["混合检索引擎 (SQLite FTS5 + 余弦相似度 + RRF)"]
-        Linter["K1~K4 确定性校验与语义查重器"]
+        Linter["可配置动态规则 Linter (LintRule SPI + 声明式规则)"]
         AdapterMgr["Harness Adapter SPI 与规则编译器"]
         Telemetry["召回遥测与有效性反馈模块"]
     end
@@ -67,7 +67,7 @@ srtp-project/
 │   │   │   ├── local_embedder.py   # 本地 ONNX 轻量模型（按需加载 + 闲置自动释放）
 │   │   │   └── api_embedder.py     # 兼容 OpenAI 协议的在线 Embedding API
 │   │   ├── search.py               # FTS5 + 向量混合检索与 RRF 融合排序
-│   │   ├── linter.py               # K1~K4 规则校验（断链/索引同步/字段完整/语义查重）
+│   │   ├── linter/                 # 动态规则 Linter（LintRule SPI / 内置原子规则 / 声明式配置 / Preset）
 │   │   └── telemetry.py            # 召回日志与规则命中/采纳统计
 │   ├── adapters/
 │   │   ├── base.py                 # HarnessAdapter 抽象基类（SPI）与注册表
@@ -99,8 +99,9 @@ srtp-project/
 为控制上下文开销并契合经验库的“渐进展开”原则，MCP 层仅暴露 4 个高内聚工具：
 1. `search_experiences(query, tags=None, env=None, top_k=5)`：返回轻量摘要卡片（条目 ID、相对路径、标题、核心认识、适用条件、匹配来源与得分），不直接倾倒全文。
 2. `get_experience_detail(entry_id)`：按需读取完整 Markdown 正文与短案例。
-3. `lint_experience_base(target_path=None)`：在 Agent 整理完经验后调用，确定性返回 K1~K4 违规清单与疑似重复条目。
+3. `lint_experience_base(target_path=None)`：在 Agent 整理完经验后调用，按当前启用的动态规则集确定性返回违规清单与疑似重复条目。
 4. `record_feedback(entry_id, harness, outcome, note="")`：记录经验被采纳、未生效或需修订的反馈。
+5. `get_entry_template(profile=None)`（v0.2 新增）：按当前仓库风格返回合规条目模板与生效规则摘要，引导 Agent 生成符合契约的文档。
 
 ### 3.3 SQLite 核心表结构（可随时重建）
 索引库默认存放在经验库之外或 `.gitignore` 忽略目录（如 `~/.exphub/index.db`），确保 Git 仓库零污染：
@@ -122,6 +123,12 @@ srtp-project/
    - Agent 沉淀或整理条目后调用 `lint_experience_base` 进行确定性验收，形成“模板引导 → 编写 → 校验 → 修订”闭环。
 3. **可迁（平滑规范化，不强迫改写旧文件）**：
    - 普通 Markdown 仓库先零改动接入检索；需要规范化时，由 Linter 输出结构化缺项清单（或机械性 Frontmatter 骨架预览 Diff），语义提炼部分交给用户当前的编码 Agent 完成，ExpHub 本身不引入重型 LLM。
+
+### 3.5 可配置动态规则 Linter 引擎（`LintRule` SPI + 声明式配置）
+不将校验逻辑硬编码为固定规则编号（如 `K1~K4`），而是抽象为与 `Embedder`、`HarnessAdapter` 同构的第三条扩展线：
+- **内置原子规则库**：`broken-internal-link`、`orphan-experience`、`index-sync`、`missing-summary`、`missing-conditions`、`missing-source`、`missing-verification-status`、`semantic-duplicate` 等，全部支持通过配置独立开关、修改 `severity` 与调整阈值；
+- **声明式动态增删规则**：用户可在 `config.toml` 或仓库级规则文件中通过 `[[lint.custom_rules]]` 动态添加/删除基于正则、必填章节或字段约束的自定义规则，并自定义分组/规则编码；
+- **可选预设集（Preset）**：内置 `generic`（通用最小规则集）与 `zh-k-rules`（将 K2/K3/K4 语义映射到原子规则的预设组合），开箱即用且随时可被 `overrides` 覆盖或移除。
 
 ---
 
@@ -150,5 +157,5 @@ srtp-project/
 | 阶段 | 目标与交付物 | 验收标准（立刻可用） |
 |---|---|---|
 | **v0.1 最小可用闭环** | 项目脚手架（`uv`）+ Markdown 解析与 SQLite 增量索引 + `Embedder` 三档接口 + 混合检索 + 基础 MCP Server + CLI (`reindex` / `search`) | 能在 `E:\workspace\项目经验库` 上秒级建索引，Codex 与 Antigravity 可通过本地 MCP 渐进召回经验，并跑出第一版 `none` vs `local` vs `api` 对比数据 |
-| **v0.2 质量保障与多 Harness 适配** | `K1~K4` 确定性 Linter（断链/孤儿/索引同步/语义查重）+ `HarnessAdapter` SPI + `CodexAdapter` & `AntigravityAdapter` 规则编译与同步 | Agent 整理经验后可自动自检并拦截重复条目；一键同步 Codex / Antigravity 规则与 MCP 配置 |
+| **v0.2 质量保障与多 Harness 适配** | 可配置动态规则 Linter（`LintRule` SPI + 声明式规则增删 + `generic`/`zh-k-rules` Preset + 语义查重）+ 模板引导 MCP + `HarnessAdapter` (`CodexAdapter` & `AntigravityAdapter`) | Agent 整理经验后可按当前启用的动态规则集自动自检并拦截重复条目；支持自由增删规则；一键同步 Codex / Antigravity 规则与 MCP 配置 |
 | **v0.3 可观测闭环与辅助看板** | 遥测日志收集 + 命中率/僵尸条目/反馈统计 + 轻量本地 Web 看板 + GitHub Release 打包发布脚本 | 能直观查看各 Harness 的经验命中与失效反馈；完成 `report/` 全部对比实测数据沉淀与答辩素材整理 |
