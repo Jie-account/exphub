@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ExpHub · 本地经验与引导看板</title>
+  <title>ExpHub · 本地经验与 Agent 指令工作台</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -30,41 +30,63 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 14px 24px;
+      gap: 12px;
+      padding: 12px 22px;
       background: var(--panel-alt);
       border-bottom: 1px solid var(--border);
       position: sticky;
       top: 0;
       z-index: 10;
     }
-    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; }
+    .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 18px; white-space: nowrap; }
+    .header-right { display: flex; align-items: center; gap: 10px; }
     .pill {
       font-size: 12px;
-      padding: 2px 8px;
+      padding: 2px 9px;
       border-radius: 999px;
-      background: rgba(56, 189, 248, 0.15);
+      background: rgba(56, 189, 248, 0.14);
       color: var(--accent);
-      border: 1px solid rgba(56, 189, 248, 0.35);
+      border: 1px solid rgba(56, 189, 248, 0.32);
+      white-space: nowrap;
     }
-    .pill.ok { background: rgba(52, 211, 153, 0.15); color: var(--green); border-color: rgba(52, 211, 153, 0.35); }
-    .pill.warn { background: rgba(251, 191, 36, 0.15); color: var(--yellow); border-color: rgba(251, 191, 36, 0.35); }
-    .pill.err { background: rgba(248, 113, 113, 0.15); color: var(--red); border-color: rgba(248, 113, 113, 0.35); }
-    nav { display: flex; gap: 8px; }
+    .pill.ok { background: rgba(52, 211, 153, 0.14); color: var(--green); border-color: rgba(52, 211, 153, 0.34); }
+    .pill.warn { background: rgba(251, 191, 36, 0.14); color: var(--yellow); border-color: rgba(251, 191, 36, 0.34); }
+    .pill.err { background: rgba(248, 113, 113, 0.14); color: var(--red); border-color: rgba(248, 113, 113, 0.34); }
+    .pill.muted { background: rgba(148, 163, 184, 0.12); color: var(--muted); border-color: rgba(148, 163, 184, 0.28); }
+    nav { display: flex; gap: 6px; flex-wrap: wrap; }
     nav button {
       background: transparent;
       color: var(--muted);
       border: 1px solid transparent;
-      padding: 7px 14px;
+      padding: 7px 13px;
       border-radius: 8px;
       cursor: pointer;
       font-size: 14px;
       font-weight: 500;
+      transition: background 0.15s, color 0.15s, border-color 0.15s;
     }
+    nav button:hover { color: var(--text); background: rgba(148, 163, 184, 0.08); }
     nav button.active {
       background: var(--panel);
       color: var(--text);
       border-color: var(--border);
     }
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 7px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 500;
+      white-space: nowrap;
+      transition: border-color 0.15s, color 0.15s;
+    }
+    .icon-btn:hover { border-color: var(--accent); color: var(--accent); }
     main { max-width: 1220px; margin: 22px auto; padding: 0 20px 48px; }
     .tab { display: none; }
     .tab.active { display: block; }
@@ -80,14 +102,15 @@
       border-radius: 12px;
       padding: 16px;
     }
-    .kpi-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-    .kpi-value { font-size: 26px; font-weight: 700; margin-top: 6px; }
+    .kpi-label { font-size: 12px; color: var(--muted); letter-spacing: 0.02em; }
+    .kpi-value { font-size: 25px; font-weight: 700; margin-top: 6px; }
     .kpi-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
     .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 18px; }
     @media (max-width: 860px) { .two-col { grid-template-columns: 1fr; } }
-    h2 { font-size: 15px; margin: 0 0 12px; color: var(--text); display: flex; align-items: center; justify-content: space-between; }
+    h2 { font-size: 15px; margin: 0 0 12px; color: var(--text); display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .sub-hint { font-size: 12px; color: var(--muted); margin: -6px 0 12px; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
     th { color: var(--muted); font-weight: 600; font-size: 12px; }
     tr:hover td { background: rgba(148, 163, 184, 0.06); }
     .bar-row { margin-bottom: 10px; }
@@ -95,13 +118,14 @@
     .bar-track { height: 8px; background: var(--panel-alt); border-radius: 6px; overflow: hidden; }
     .bar-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--purple)); border-radius: 6px; }
     .search-bar { display: flex; gap: 10px; margin-bottom: 16px; }
-    input[type="text"], select {
+    input[type="text"], input[type="number"], select, textarea {
       background: var(--panel);
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 10px 12px;
-      font-size: 14px;
+      padding: 9px 12px;
+      font-size: 13px;
+      font-family: inherit;
     }
     input[type="text"] { flex: 1; }
     .btn {
@@ -109,16 +133,19 @@
       color: #0b1120;
       border: none;
       border-radius: 8px;
-      padding: 9px 16px;
+      padding: 8px 15px;
       font-weight: 600;
       cursor: pointer;
       font-size: 13px;
+      white-space: nowrap;
     }
+    .btn:hover { filter: brightness(1.06); }
     .btn.secondary {
       background: var(--panel-alt);
       color: var(--text);
       border: 1px solid var(--border);
     }
+    .btn.secondary:hover { border-color: var(--accent); }
     .hit-card {
       background: var(--panel);
       border: 1px solid var(--border);
@@ -232,25 +259,136 @@
       display: flex;
       gap: 8px;
       justify-content: flex-end;
+      align-items: center;
+    }
+    /* Slide-over Settings Drawer */
+    .drawer-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.68);
+      z-index: 60;
+      justify-content: flex-end;
+    }
+    .drawer-backdrop.open { display: flex; }
+    .drawer {
+      width: 560px;
+      max-width: 95vw;
+      height: 100vh;
+      background: var(--panel);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      box-shadow: -12px 0 32px rgba(0, 0, 0, 0.45);
+    }
+    .drawer-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .settings-section {
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .settings-section-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .mode-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    .mode-option {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      background: var(--panel);
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .mode-option.selected {
+      border-color: var(--accent);
+      background: rgba(56, 189, 248, 0.1);
+    }
+    .mode-option-title { font-size: 13px; font-weight: 600; color: var(--text); }
+    .mode-option-desc { font-size: 11px; color: var(--muted); margin-top: 4px; line-height: 1.4; }
+    .field-row { display: flex; flex-direction: column; gap: 4px; }
+    .field-row label { font-size: 12px; color: var(--muted); }
+    .callout-warn {
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: rgba(251, 191, 36, 0.12);
+      border: 1px solid rgba(251, 191, 36, 0.35);
+      color: var(--yellow);
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
     }
     .clickable { color: var(--accent); cursor: pointer; text-decoration: none; }
     .clickable:hover { text-decoration: underline; }
+    .inline-select {
+      padding: 3px 7px !important;
+      font-size: 12px !important;
+      border-radius: 6px !important;
+      background: var(--panel-alt) !important;
+    }
+    .toast-box {
+      position: fixed;
+      top: 66px;
+      right: 22px;
+      z-index: 80;
+      max-width: 460px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: var(--panel);
+      border: 1px solid var(--accent);
+      color: var(--text);
+      font-size: 13px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+      display: none;
+      cursor: pointer;
+    }
+    .toast-box.open { display: block; }
+    .toast-box.ok { border-color: var(--green); }
+    .toast-box.warn { border-color: var(--yellow); }
+    .toast-box.err { border-color: var(--red); }
   </style>
 </head>
 <body>
   <header>
     <div class="brand">
       <span>ExpHub</span>
-      <span class="pill" id="hdr-mode">loading...</span>
-      <span class="pill ok" id="hdr-lint">lint</span>
+      <span class="pill" id="hdr-mode" title="当前检索模式">加载中...</span>
+      <span class="pill ok" id="hdr-lint" title="经验库质检状态">质检中</span>
     </div>
-    <nav>
-      <button class="active" data-tab="overview">概览与遥测</button>
-      <button data-tab="search">渐进检索调试</button>
-      <button data-tab="lint">动态规则与体检</button>
-      <button data-tab="graph">知识关联图谱</button>
-      <button data-tab="sync">Harness 与配置</button>
-    </nav>
+    <div class="header-right">
+      <nav>
+        <button class="active" data-tab="overview">运行总览</button>
+        <button data-tab="search">经验检索</button>
+        <button data-tab="graph">知识图谱</button>
+        <button data-tab="lint">质量体检</button>
+        <button data-tab="guidance">Agent 指令</button>
+        <button data-tab="sync">接入与同步</button>
+      </nav>
+      <button class="icon-btn" id="btn-open-settings" title="管理检索模式、模型卸载与仓库路径 (config.toml)">
+        <span>⚙</span><span>设置</span>
+      </button>
+    </div>
   </header>
 
   <main>
@@ -259,21 +397,21 @@
       <div class="kpi-grid" id="kpi-grid"></div>
       <div class="two-col">
         <div class="card">
-          <h2><span>按客户端 / Harness 活跃分布</span><span class="mono" id="repo-path-label"></span></h2>
+          <h2><span>各端调用分布</span><span class="mono" id="repo-path-label" style="color:var(--muted);"></span></h2>
           <div id="harness-bars"></div>
         </div>
         <div class="card">
-          <h2><span>高频命中经验 Top 10</span><span class="pill" id="coverage-pill"></span></h2>
+          <h2><span>高频命中经验</span><span class="pill" id="coverage-pill"></span></h2>
           <div id="top-entries"></div>
         </div>
       </div>
       <div class="two-col">
         <div class="card">
-          <h2><span>冷门 / 僵尸条目（0 命中记录）</span><span class="pill warn" id="zombie-count"></span></h2>
+          <h2><span>零命中经验（待激活）</span><span class="pill warn" id="zombie-count"></span></h2>
           <div id="zombie-entries"></div>
         </div>
         <div class="card">
-          <h2><span>近期遥测时间轴</span></h2>
+          <h2><span>近期调用记录</span></h2>
           <div id="recent-events"></div>
         </div>
       </div>
@@ -282,35 +420,19 @@
     <!-- Tab 2: Search -->
     <section id="tab-search" class="tab">
       <div class="search-bar">
-        <input type="text" id="search-input" placeholder="输入中文/英文/错误码测试渐进召回，例如：Gradle 缓存 移动失败" />
-        <button class="btn" id="search-btn">检索摘要卡片</button>
+        <input type="text" id="search-input" placeholder="输入中文、英文或报错关键词检索经验，如：Gradle 缓存 移动失败" />
+        <button class="btn" id="search-btn">搜索</button>
       </div>
       <div id="search-meta" class="mono" style="color:var(--muted);margin-bottom:12px;"></div>
       <div id="search-results"></div>
     </section>
 
-    <!-- Tab 3: Lint & Rules -->
-    <section id="tab-lint" class="tab">
-      <div class="card" style="margin-bottom:16px;">
-        <h2>
-          <span>体检结果</span>
-          <button class="btn" id="relint-btn">增量重索引并重新体检</button>
-        </h2>
-        <div id="lint-summary" style="margin-bottom:10px;"></div>
-        <div id="lint-findings"></div>
-      </div>
-      <div class="card">
-        <h2><span>当前动态规则集（config.toml 可自由增删覆盖）</span><span class="pill" id="rules-preset"></span></h2>
-        <div id="rules-table"></div>
-      </div>
-    </section>
-
-    <!-- Tab 4: Graph -->
+    <!-- Tab 3: Knowledge Graph -->
     <section id="tab-graph" class="tab">
       <div class="card">
         <h2>
-          <span>知识关联图谱 · 四层架构流（悬停聚焦链路，点击节点展开全文）</span>
-          <span class="mono" id="graph-meta"></span>
+          <span>知识图谱 · 四层文档架构（悬停聚焦链路，点击节点阅读全文）</span>
+          <span class="mono" id="graph-meta" style="color:var(--muted);"></span>
         </h2>
         <div class="graph-toolbar">
           <div class="legend-group" id="graph-legend"></div>
@@ -335,23 +457,296 @@
       </div>
     </section>
 
-    <!-- Tab 5: Harness & Config -->
+    <!-- Tab 4: Quality Audit (Lint) -->
+    <section id="tab-lint" class="tab">
+      <div class="card" style="margin-bottom:16px;">
+        <h2>
+          <span>体检报告</span>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <button class="btn secondary" id="copy-all-lint-btn" style="display:none;">复制全部修复提示词</button>
+            <button class="btn" id="relint-btn">刷新索引并体检</button>
+          </div>
+        </h2>
+        <div id="lint-summary" style="margin-bottom:10px;"></div>
+        <div id="lint-findings"></div>
+      </div>
+      <div class="card">
+        <h2>
+          <span>生效检测项</span>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <span class="kpi-label">质检预设</span>
+            <select id="lint-preset-select" class="inline-select">
+              <option value="zh-k-rules">中文经验库规范 (zh-k-rules)</option>
+              <option value="generic">通用最小检查 (generic)</option>
+              <option value="none">仅手动启用 (none)</option>
+            </select>
+          </div>
+        </h2>
+        <div class="sub-hint">点击「状态」或调整「级别」将立即保存至 config.toml，桌面端与运行中的 MCP 自动热生效。</div>
+        <div id="lint-toast" class="mono" style="color:var(--green);margin-bottom:8px;"></div>
+        <div id="rules-table"></div>
+      </div>
+    </section>
+
+    <!-- Tab 5: Agent Instructions (Guidance) -->
+    <section id="tab-guidance" class="tab">
+      <div class="card" style="margin-bottom:16px;">
+        <h2>
+          <span>Agent 指令库</span>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <button class="btn secondary" id="btn-guidance-init" style="display:none;">生成默认指令集</button>
+            <button class="btn" id="btn-guidance-add">+ 新建指令</button>
+          </div>
+        </h2>
+        <div class="sub-hint">集中维护下发给各编程客户端的行为准则（常驻生效）与执行技能（按需触发），单一真相源持久化于 guidance.toml。</div>
+        <div class="graph-toolbar" style="margin-bottom:10px;">
+          <div class="legend-group">
+            <span class="mono" id="guidance-path-label" style="color:var(--muted);"></span>
+            <span class="pill" id="guidance-status-pill"></span>
+          </div>
+          <div class="legend-group">
+            <select id="g-filter-target" style="padding:4px 8px;font-size:12px;">
+              <option value="">全部客户端</option>
+              <option value="codex">Codex</option>
+              <option value="antigravity">Antigravity</option>
+              <option value="*">全部客户端 (*)</option>
+            </select>
+            <select id="g-filter-cat" style="padding:4px 8px;font-size:12px;">
+              <option value="">全部类型</option>
+              <option value="rule">行为准则 (Rule)</option>
+              <option value="workflow">执行技能 (Workflow)</option>
+            </select>
+            <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;cursor:pointer;">
+              <input type="checkbox" id="g-filter-enabled" /> 仅看启用
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;cursor:pointer;margin-left:8px;">
+              <input type="checkbox" id="g-builtin-toggle" /> 启用 ExpHub 内置检索与沉淀技能
+            </label>
+          </div>
+        </div>
+        <div id="guidance-toast" class="mono" style="color:var(--green);margin-bottom:8px;"></div>
+        <div id="guidance-list"></div>
+      </div>
+    </section>
+
+    <!-- Tab 6: Integrations & Sync -->
     <section id="tab-sync" class="tab">
       <div class="card" style="margin-bottom:16px;">
         <h2>
-          <span>当前本地配置与索引操作</span>
-          <div style="display:flex;gap:8px;">
-            <button class="btn secondary" id="btn-reindex-inc">增量重索引</button>
-            <button class="btn" id="btn-reindex-force">全量重建索引</button>
+          <span>多端指令分发与同步</span>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <span class="pill" id="sync-active-count"></span>
+            <button class="btn secondary" id="btn-sync-settings-shortcut" style="padding:5px 10px;font-size:12px;">⚙ 引擎与路径设置</button>
           </div>
         </h2>
-        <div id="sync-config-info" class="mono" style="color:var(--muted);line-height:1.8;"></div>
-        <div id="reindex-feedback" class="mono" style="margin-top:8px;color:var(--green);"></div>
+        <div class="sub-hint">按目标客户端原生规范编译受管指令区块（仅更新 EXPHUB:START/END 区域，绝不覆盖手写内容）。</div>
+        <div class="search-bar" style="margin-bottom:10px;flex-wrap:wrap;">
+          <select id="sync-scope" style="min-width:165px;">
+            <option value="project">同步至项目目录</option>
+            <option value="user">同步至用户全局目录</option>
+          </select>
+          <input type="text" id="sync-project-dir" placeholder="目标项目目录（留空则默认当前经验库目录）" />
+          <input type="text" id="sync-tags-filter" style="max-width:210px;" placeholder="按场景标签过滤（如 java,windows）" />
+          <button class="btn secondary" id="btn-sync-refresh">刷新预览</button>
+        </div>
+        <div id="sync-apply-status" class="mono" style="color:var(--green);margin-bottom:10px;"></div>
+        <div id="sync-compiled-preview"></div>
       </div>
+
+      <div id="mcp-copy-toast" class="mono" style="color:var(--green);margin-bottom:10px;"></div>
       <div class="two-col" id="sync-adapters-grid"></div>
     </section>
   </main>
 
+  <!-- Right Slide-over Drawer: System Settings -->
+  <div class="drawer-backdrop" id="settings-drawer">
+    <div class="drawer" role="dialog" aria-label="系统设置">
+      <div class="modal-head">
+        <div>
+          <strong>⚙ 系统设置</strong>
+          <div class="mono" id="cfg-file-path" style="color:var(--muted);margin-top:2px;"></div>
+        </div>
+        <button class="btn secondary" id="settings-close">关闭</button>
+      </div>
+      <div class="drawer-body">
+        <div id="settings-toast" class="mono" style="color:var(--green);display:none;"></div>
+        <div id="settings-err" class="mono" style="color:var(--red);display:none;"></div>
+        <div id="settings-reindex-callout" class="callout-warn" style="display:none;">
+          <span>已切换至语义混合检索，但当前模型尚未生成向量缓存，暂以词法检索运行。</span>
+          <button class="btn" id="btn-settings-quick-embed" style="padding:5px 10px;font-size:12px;">立即补建向量</button>
+        </div>
+
+        <!-- Retrieval Engine Section -->
+        <div class="settings-section">
+          <div class="settings-section-title">
+            <span>检索引擎 (Embedder)</span>
+            <span class="pill" id="cfg-embedder-runtime-pill">状态检测中</span>
+          </div>
+          <div class="mode-grid" id="cfg-mode-grid">
+            <div class="mode-option" data-mode="none">
+              <div class="mode-option-title">纯词法检索</div>
+              <div class="mono" style="color:var(--muted);font-size:11px;">none</div>
+              <div class="mode-option-desc">零额外内存占用，毫秒级精确关键词召回</div>
+            </div>
+            <div class="mode-option" data-mode="local">
+              <div class="mode-option-title">本地语义混合</div>
+              <div class="mono" style="color:var(--muted);font-size:11px;">local (ONNX)</div>
+              <div class="mode-option-desc">本地向量 + 词法混合召回，空闲自动卸载</div>
+            </div>
+            <div class="mode-option" data-mode="api">
+              <div class="mode-option-title">云端接口混合</div>
+              <div class="mono" style="color:var(--muted);font-size:11px;">api</div>
+              <div class="mode-option-desc">OpenAI 兼容向量接口 + 词法混合召回</div>
+            </div>
+          </div>
+
+          <div id="cfg-local-panel" style="display:none;flex-direction:column;gap:10px;margin-top:4px;">
+            <div class="field-row">
+              <label for="cfg-local-model">本地向量模型 (model_name)</label>
+              <input type="text" id="cfg-local-model" placeholder="BAAI/bge-small-zh-v1.5" />
+            </div>
+            <div class="two-col" style="margin-bottom:0;gap:10px;">
+              <div class="field-row">
+                <label for="cfg-local-ttl">空闲自动卸载时间（秒）</label>
+                <input type="number" id="cfg-local-ttl" min="1" max="86400" value="300" />
+              </div>
+              <div class="field-row">
+                <label>内存驻留控制</label>
+                <button class="btn secondary" id="btn-unload-embedder" type="button">立即卸载释放内存</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="cfg-api-panel" style="display:none;flex-direction:column;gap:10px;margin-top:4px;">
+            <div class="field-row">
+              <label for="cfg-api-url">接口地址 (base_url)</label>
+              <input type="text" id="cfg-api-url" placeholder="https://api.openai.com/v1" />
+            </div>
+            <div class="two-col" style="margin-bottom:0;gap:10px;">
+              <div class="field-row">
+                <label for="cfg-api-model">向量模型名 (model)</label>
+                <input type="text" id="cfg-api-model" placeholder="text-embedding-3-small" />
+              </div>
+              <div class="field-row">
+                <label for="cfg-api-env">密钥环境变量 (api_key_env) <span id="cfg-api-key-badge"></span></label>
+                <input type="text" id="cfg-api-env" placeholder="EXPHUB_EMBEDDING_API_KEY" />
+              </div>
+            </div>
+          </div>
+
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text);cursor:pointer;margin-top:2px;">
+            <input type="checkbox" id="cfg-fallback-fts" /> 语义引擎不可用时自动降级为纯词法检索 (fallback_to_fts)
+          </label>
+        </div>
+
+        <!-- Repository & Index Section -->
+        <div class="settings-section">
+          <div class="settings-section-title">
+            <span>仓库与索引</span>
+            <span class="pill" id="cfg-repo-pill"></span>
+          </div>
+          <div class="field-row">
+            <label for="cfg-repo-path">经验库目录 (repo_path)</label>
+            <input type="text" id="cfg-repo-path" />
+          </div>
+          <div class="two-col" style="margin-bottom:0;gap:10px;">
+            <div class="field-row">
+              <label for="cfg-schema-profile">文档解析风格 (schema_profile)</label>
+              <select id="cfg-schema-profile">
+                <option value="zh-natural">中文自然排版 (zh-natural)</option>
+                <option value="generic">通用 Frontmatter (generic)</option>
+              </select>
+            </div>
+            <div class="field-row">
+              <label for="cfg-exp-dirs">经验目录（逗号分隔）</label>
+              <input type="text" id="cfg-exp-dirs" placeholder="经验" />
+            </div>
+          </div>
+          <div class="two-col" style="margin-bottom:0;gap:10px;">
+            <div class="field-row">
+              <label for="cfg-tpl-dirs">模板目录（逗号分隔）</label>
+              <input type="text" id="cfg-tpl-dirs" placeholder="复用材料, templates" />
+            </div>
+            <div class="field-row">
+              <label for="cfg-guidance-path">指令源路径（留空走默认）</label>
+              <input type="text" id="cfg-guidance-path" placeholder="<经验库>/.exphub/guidance.toml" />
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px;">
+            <button class="btn secondary" id="btn-reindex-inc" type="button">增量刷新索引</button>
+            <button class="btn secondary" id="btn-reindex-force" type="button">全量重建索引</button>
+            <span class="mono" id="reindex-feedback" style="color:var(--green);"></span>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot" style="justify-content:space-between;">
+        <span class="kpi-label">保存后桌面端与运行中的 MCP 自动热生效</span>
+        <div style="display:flex;gap:8px;">
+          <button class="btn secondary" id="settings-cancel">取消</button>
+          <button class="btn" id="settings-save">保存配置</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Agent Instruction Create/Edit Modal -->
+  <div class="modal-backdrop" id="guidance-modal">
+    <div class="modal" style="max-width:640px;">
+      <div class="modal-head">
+        <strong id="g-modal-title">新建 Agent 指令</strong>
+        <button class="btn secondary" id="g-modal-close">关闭</button>
+      </div>
+      <div style="padding:16px 18px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;">
+        <div class="two-col" style="margin-bottom:0;gap:10px;">
+          <div class="field-row">
+            <label>指令标识（唯一英文 ID）</label>
+            <input type="text" id="g-input-id" style="width:100%;" placeholder="例如：codex-no-over-defensive" />
+          </div>
+          <div class="field-row">
+            <label>指令名称</label>
+            <input type="text" id="g-input-title" style="width:100%;" placeholder="例如：避免过度防御性编程" />
+          </div>
+        </div>
+        <div class="two-col" style="margin-bottom:0;gap:10px;">
+          <div class="field-row">
+            <label>指令类型</label>
+            <select id="g-input-cat" style="width:100%;">
+              <option value="rule">行为准则 (Rule → AGENTS.md / .agent/rules)</option>
+              <option value="workflow">执行技能 (Workflow → AGENTS.md / SKILL.md)</option>
+            </select>
+          </div>
+          <div class="field-row">
+            <label>优先级（越小越靠前，0-999）</label>
+            <input type="text" id="g-input-priority" style="width:100%;" value="50" />
+          </div>
+        </div>
+        <div class="field-row">
+          <label>生效客户端（支持勾选或填写未来新客户端）</label>
+          <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:2px;">
+            <label style="font-size:13px;color:var(--text);cursor:pointer;"><input type="checkbox" id="g-tgt-all" value="*" /> 全部客户端 (*)</label>
+            <label style="font-size:13px;color:var(--text);cursor:pointer;"><input type="checkbox" id="g-tgt-codex" value="codex" /> Codex</label>
+            <label style="font-size:13px;color:var(--text);cursor:pointer;"><input type="checkbox" id="g-tgt-agy" value="antigravity" /> Antigravity</label>
+            <input type="text" id="g-tgt-extra" style="flex:1;min-width:160px;padding:6px 10px;font-size:12px;" placeholder="其他客户端（逗号分隔，如 claude-code）" />
+          </div>
+        </div>
+        <div class="field-row">
+          <label>场景 / 技术栈标签（可选，逗号分隔）</label>
+          <input type="text" id="g-input-tags" style="width:100%;" placeholder="例如：coding-style, java, windows" />
+        </div>
+        <div class="field-row">
+          <label>指令正文</label>
+          <textarea id="g-input-body" rows="5" style="width:100%;background:var(--panel-alt);"></textarea>
+        </div>
+        <div id="g-modal-err" class="mono" style="color:var(--red);"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn secondary" id="g-modal-cancel">取消</button>
+        <button class="btn" id="g-modal-save">保存到指令源</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Document Reader Modal -->
   <div class="modal-backdrop" id="doc-modal">
     <div class="modal">
       <div class="modal-head">
@@ -369,11 +764,66 @@
     </div>
   </div>
 
+  <div id="app-toast" class="toast-box" title="点击关闭"></div>
+
   <script>
     let activeDocId = null;
+    let guidanceData = null;
+    let syncPreviewData = null;
+    let configState = null;
+    let selectedEmbedderMode = "none";
+    let lastLintFindings = [];
+    let toastTimer = null;
+
+    function showToast(text, kind = "ok") {
+      const box = document.getElementById("app-toast");
+      box.textContent = text;
+      box.className = "toast-box open " + kind;
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { box.classList.remove("open"); }, 3800);
+    }
+    document.getElementById("app-toast").addEventListener("click", () => {
+      document.getElementById("app-toast").classList.remove("open");
+    });
+
+    function nowTimeLabel() {
+      const d = new Date();
+      return [d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, "0")).join(":");
+    }
 
     function esc(str) {
       return String(str ?? "").replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
+    }
+
+    function formatModePill(mode, loaded) {
+      if (mode === "none") return "纯词法检索";
+      if (mode === "local") return loaded ? "本地语义混合 · 模型就绪" : "本地语义混合 · 模型待机";
+      if (mode === "api") return "云端向量混合";
+      return mode;
+    }
+
+    function formatProfileLabel(profile) {
+      if (profile === "zh-natural") return "中文自然排版";
+      if (profile === "generic") return "通用 Frontmatter";
+      return profile || "-";
+    }
+
+    function formatSearchModeLabel(modeUsed) {
+      if (modeUsed === "fts_only") return "纯词法检索 (FTS5)";
+      if (modeUsed === "hybrid(local)") return "本地语义混合 (FTS5 + ONNX)";
+      if (modeUsed === "hybrid(api)") return "云端向量混合 (FTS5 + API)";
+      return modeUsed || "-";
+    }
+
+    function formatCategoryLabel(cat) {
+      return cat === "workflow" ? "执行技能" : "行为准则";
+    }
+
+    function formatTargetBadge(t) {
+      if (t === "*") return "全部 (*)";
+      if (t === "codex") return "Codex";
+      if (t === "antigravity") return "Antigravity";
+      return t;
     }
 
     document.querySelectorAll("nav button").forEach(btn => {
@@ -385,6 +835,7 @@
         document.getElementById("tab-" + tab).classList.add("active");
         if (tab === "lint") loadLintAndRules(false);
         if (tab === "graph") loadGraph();
+        if (tab === "guidance") loadGuidance();
         if (tab === "sync") loadSyncPreview();
       });
     });
@@ -395,23 +846,38 @@
       const tel = data.telemetry;
       const lint = data.lint_summary;
 
-      document.getElementById("hdr-mode").textContent =
-        `mode=${data.embedder_mode} | model_loaded=${data.embedder_loaded}`;
+      const modePill = document.getElementById("hdr-mode");
+      modePill.textContent = formatModePill(data.embedder_mode, data.embedder_loaded);
+      modePill.className = "pill " + (data.embedder_mode === "none" ? "muted" : (data.embedder_loaded ? "ok" : ""));
+      modePill.title = `mode=${data.embedder_mode} | model_loaded=${data.embedder_loaded}`;
+
       const lintPill = document.getElementById("hdr-lint");
-      lintPill.textContent = lint.passed ? `Lint OK (${lint.warning_count}W)` : `Lint ${lint.error_count}E`;
-      lintPill.className = "pill " + (lint.passed ? (lint.warning_count > 0 ? "warn" : "ok") : "err");
+      if (!lint.passed) {
+        lintPill.textContent = `质检 ${lint.error_count} 项错误`;
+        lintPill.className = "pill err";
+      } else if (lint.warning_count > 0) {
+        lintPill.textContent = `质检 ${lint.warning_count} 项警告`;
+        lintPill.className = "pill warn";
+      } else {
+        lintPill.textContent = "库质检通过";
+        lintPill.className = "pill ok";
+      }
       document.getElementById("repo-path-label").textContent = data.repo_path || "";
 
       const adoptionText = tel.adoption_rate === null ? "暂无反馈" : `${Math.round(tel.adoption_rate * 100)}%`;
       const avgLat = tel.avg_search_latency_ms === null ? "-" : `${tel.avg_search_latency_ms} ms`;
 
       document.getElementById("kpi-grid").innerHTML = [
-        { l: "总文档 / 经验条目", v: `${data.stats.total_documents} / ${tel.total_experience_count}`, s: `profile=${data.schema_profile}` },
-        { l: "经验活跃覆盖率", v: `${Math.round(tel.coverage_rate * 100)}%`, s: `${tel.active_experience_count} / ${tel.total_experience_count} 条被命中过` },
-        { l: "遥测总事件数", v: tel.total_events, s: `search=${tel.by_event_type.search || 0} | detail=${tel.by_event_type.detail_read || 0}` },
-        { l: "平均检索耗时", v: avgLat, s: `P95: ${tel.p95_search_latency_ms ?? "-"} ms` },
-        { l: "反馈采纳率", v: adoptionText, s: `feedback=${tel.by_event_type.feedback || 0} 条` },
-        { l: "体检状态", v: lint.passed ? "PASSED" : "FAILED", s: `${lint.error_count}E / ${lint.warning_count}W / ${lint.info_count}I` },
+        { l: "经验库规模", v: `${data.stats.total_documents} / ${tel.total_experience_count}`, s: `总文档 / 经验条目 · ${formatProfileLabel(data.schema_profile)}` },
+        { l: "经验活跃覆盖率", v: `${Math.round(tel.coverage_rate * 100)}%`, s: `已命中 ${tel.active_experience_count} / ${tel.total_experience_count} 条` },
+        { l: "累计调用次数", v: tel.total_events, s: `检索 ${tel.by_event_type.search || 0} · 展开 ${tel.by_event_type.detail_read || 0}` },
+        { l: "平均检索耗时", v: avgLat, s: `P95：${tel.p95_search_latency_ms ?? "-"} ms` },
+        { l: "采纳反馈率", v: adoptionText, s: `累计反馈 ${tel.by_event_type.feedback || 0} 条` },
+        {
+          l: "知识库健康度",
+          v: lint.error_count > 0 ? "存在错误" : (lint.warning_count > 0 ? "存在警告" : "健康"),
+          s: `当前 ${lint.error_count} 错误 · ${lint.warning_count} 警告 · ${lint.info_count} 提示`,
+        },
       ].map(k => `<div class="card"><div class="kpi-label">${esc(k.l)}</div><div class="kpi-value">${esc(k.v)}</div><div class="kpi-sub">${esc(k.s)}</div></div>`).join("");
 
       const harnessEntries = Object.entries(tel.by_harness);
@@ -419,10 +885,10 @@
       document.getElementById("harness-bars").innerHTML = harnessEntries.length
         ? harnessEntries.map(([name, cnt]) => `
             <div class="bar-row">
-              <div class="bar-meta"><span>${esc(name)}</span><span class="mono">${cnt} 次事件</span></div>
+              <div class="bar-meta"><span>${esc(name)}</span><span class="mono">${cnt} 次调用</span></div>
               <div class="bar-track"><div class="bar-fill" style="width:${Math.round((cnt / maxH) * 100)}%"></div></div>
             </div>`).join("")
-        : `<div class="mono" style="color:var(--muted)">暂无遥测事件</div>`;
+        : `<div class="mono" style="color:var(--muted)">暂无调用记录</div>`;
 
       document.getElementById("coverage-pill").textContent = `已命中 ${tel.active_experience_count} 条`;
       document.getElementById("top-entries").innerHTML = tel.top_entries.length
@@ -438,17 +904,17 @@
 
       document.getElementById("zombie-count").textContent = `${tel.zombie_entries.length} 条`;
       document.getElementById("zombie-entries").innerHTML = tel.zombie_entries.length
-        ? `<table><thead><tr><th>条目</th><th>分类</th><th>状态</th></tr></thead><tbody>` +
+        ? `<table><thead><tr><th>条目</th><th>分类</th><th>验证状态</th></tr></thead><tbody>` +
           tel.zombie_entries.slice(0, 12).map(z => `
             <tr>
               <td><a class="clickable" onclick="openDoc('${esc(z.doc_id)}')">${esc(z.title)}</a></td>
               <td>${esc(z.category)}</td>
               <td class="mono">${esc(z.verification_status)}</td>
             </tr>`).join("") + `</tbody></table>`
-        : `<div class="mono" style="color:var(--green)">全部经验条目均已被使用！</div>`;
+        : `<div class="mono" style="color:var(--green)">全部经验条目均已被激活使用！</div>`;
 
       document.getElementById("recent-events").innerHTML = tel.recent_events.length
-        ? `<table><thead><tr><th>时间 (UTC)</th><th>Harness</th><th>事件</th><th>目标 / 查询</th><th>耗时</th></tr></thead><tbody>` +
+        ? `<table><thead><tr><th>时间 (UTC)</th><th>客户端</th><th>事件</th><th>目标 / 查询</th><th>耗时</th></tr></thead><tbody>` +
           tel.recent_events.slice(0, 12).map(ev => `
             <tr>
               <td class="mono">${esc(ev.timestamp.replace("T", " ").slice(5, 19))}</td>
@@ -457,7 +923,7 @@
               <td class="mono">${esc((ev.query || ev.doc_id || ev.outcome || "").slice(0, 36))}</td>
               <td class="mono">${ev.latency_ms !== null ? ev.latency_ms + "ms" : "-"}</td>
             </tr>`).join("") + `</tbody></table>`
-        : `<div class="mono" style="color:var(--muted)">暂无事件</div>`;
+        : `<div class="mono" style="color:var(--muted)">暂无调用记录</div>`;
     }
 
     async function doSearch() {
@@ -466,61 +932,196 @@
       const res = await fetch("/api/search?q=" + encodeURIComponent(q));
       const data = await res.json();
       document.getElementById("search-meta").textContent =
-        `mode=${data.mode_used} | hits=${data.hits.length} | latency=${data.latency_ms} ms` +
-        (data.fallback_reason ? ` | note=${data.fallback_reason}` : "");
+        `检索方式：${formatSearchModeLabel(data.mode_used)} · 命中 ${data.hits.length} 条 · 耗时 ${data.latency_ms} ms` +
+        (data.fallback_reason ? ` · 提示：${data.fallback_reason}` : "");
       document.getElementById("search-results").innerHTML = data.hits.length
         ? data.hits.map(h => `
             <div class="hit-card" onclick="openDoc('${esc(h.doc_id)}')">
               <div class="hit-title">${esc(h.title)}</div>
-              <div class="hit-meta mono">${esc(h.doc_id)} | ${esc(h.category)} | ${esc(h.verification_status)} | score=${h.score} (${esc(h.match_sources.join(","))})</div>
+              <div class="hit-meta mono">${esc(h.doc_id)} · ${esc(h.category)} · ${esc(h.verification_status)} · 得分 ${h.score} (${esc(h.match_sources.join(" + "))})</div>
               <div class="hit-summary">${esc(h.summary)}</div>
               ${h.conditions ? `<div class="hit-cond">适用条件：${esc(h.conditions)}</div>` : ""}
             </div>`).join("")
         : `<div class="card mono" style="color:var(--muted)">未找到匹配经验条目。</div>`;
+      loadOverview();
     }
 
     document.getElementById("search-btn").addEventListener("click", doSearch);
     document.getElementById("search-input").addEventListener("keydown", e => { if (e.key === "Enter") doSearch(); });
 
-    async function loadLintAndRules(reindexFirst) {
+    function renderLintAndRules(lint, rules) {
+      lastLintFindings = lint.findings || [];
+      const ts = nowTimeLabel();
+      let pillClass = "ok";
+      let pillText = "体检通过";
+      if (lint.error_count > 0) {
+        pillClass = "err";
+        pillText = "存在错误";
+      } else if (lint.warning_count > 0) {
+        pillClass = "warn";
+        pillText = "存在警告";
+      } else if (lint.info_count > 0) {
+        pillClass = "";
+        pillText = "存在提示";
+      }
+      document.getElementById("lint-summary").innerHTML =
+        `<span class="pill ${pillClass}">${pillText}</span> ` +
+        `<span class="mono" style="color:var(--muted);margin-left:6px;">共检查 ${lint.total_documents_checked} 篇文档 · 当前 ${lint.error_count} 错误 · ${lint.warning_count} 警告 · ${lint.info_count} 提示 · ${lint.latency_ms} ms · 上次体检 ${ts}</span>`;
+
+      document.getElementById("copy-all-lint-btn").style.display = lastLintFindings.length > 0 ? "inline-block" : "none";
+
+      document.getElementById("lint-findings").innerHTML = lastLintFindings.length
+        ? `<table><thead><tr><th>级别</th><th>规则码</th><th>文档</th><th>当前问题与修复建议</th><th>操作</th></tr></thead><tbody>` +
+          lastLintFindings.map((f, idx) => `
+            <tr>
+              <td><span class="pill ${f.severity === 'error' ? 'err' : (f.severity === 'warning' ? 'warn' : '')}">${esc(f.severity.toUpperCase())}</span></td>
+              <td class="mono">${esc(f.code)}</td>
+              <td><a class="clickable mono" onclick="openDoc('${esc(f.doc_id)}')">${esc(f.doc_id)}</a></td>
+              <td>
+                <div>${esc(f.message)}</div>
+                ${f.detail ? `<div class="mono" style="color:var(--muted);margin-top:2px;">${esc(f.detail)}</div>` : ""}
+                ${f.suggestion ? `<div style="color:var(--accent);font-size:12px;margin-top:4px;">建议：${esc(f.suggestion)}</div>` : ""}
+              </td>
+              <td style="white-space:nowrap;">
+                <button class="btn secondary" style="padding:4px 9px;font-size:12px;" onclick="revealFile('${esc(f.doc_id)}')">定位文件</button>
+                <button class="btn secondary" style="padding:4px 9px;font-size:12px;margin-left:4px;" onclick="copyFindingForAgent(${idx})">复制修复提示词</button>
+              </td>
+            </tr>`).join("") + `</tbody></table>`
+        : `<div class="mono" style="color:var(--green)">全部生效检测项均已通过，当前无问题！</div>`;
+
+      document.getElementById("lint-preset-select").value = rules.preset;
+      document.getElementById("rules-table").innerHTML =
+        `<table><thead><tr><th>状态</th><th>检测项 ID</th><th>编码</th><th>级别</th><th>来源</th><th>说明</th></tr></thead><tbody>` +
+        rules.rules.map(r => `
+          <tr>
+            <td>
+              <span class="pill ${r.enabled ? 'ok' : 'muted'}" style="cursor:pointer;"
+                    title="点击切换启停并写入 config.toml"
+                    onclick="updateLintRule('${esc(r.rule_id)}', ${!r.enabled}, null)">
+                ${r.enabled ? 'ON' : 'OFF'}
+              </span>
+            </td>
+            <td class="mono">${esc(r.rule_id)}</td>
+            <td class="mono">${esc(r.code)}</td>
+            <td>
+              <select class="inline-select" onchange="updateLintRule('${esc(r.rule_id)}', null, this.value)">
+                <option value="error" ${r.severity === 'error' ? 'selected' : ''}>error</option>
+                <option value="warning" ${r.severity === 'warning' ? 'selected' : ''}>warning</option>
+                <option value="info" ${r.severity === 'info' ? 'selected' : ''}>info</option>
+              </select>
+            </td>
+            <td class="mono">${esc(r.source)}</td>
+            <td>${esc(r.description)}</td>
+          </tr>`).join("") + `</tbody></table>`;
+    }
+
+    async function loadLintAndRules(reindexFirst, notifyToast = false) {
       const [lintRes, rulesRes] = await Promise.all([
         fetch("/api/lint?reindex=" + (reindexFirst ? "true" : "false")),
         fetch("/api/rules"),
       ]);
       const lint = await lintRes.json();
       const rules = await rulesRes.json();
-
-      document.getElementById("lint-summary").innerHTML =
-        `<span class="pill ${lint.passed ? "ok" : "err"}">${lint.passed ? "PASSED" : "FAILED"}</span> ` +
-        `<span class="mono">checked=${lint.total_documents_checked} | errors=${lint.error_count} | warnings=${lint.warning_count} | info=${lint.info_count} | ${lint.latency_ms} ms</span>`;
-
-      document.getElementById("lint-findings").innerHTML = lint.findings.length
-        ? `<table><thead><tr><th>级别</th><th>规则码</th><th>文档</th><th>说明</th></tr></thead><tbody>` +
-          lint.findings.map(f => `
-            <tr>
-              <td><span class="pill ${f.severity === 'error' ? 'err' : (f.severity === 'warning' ? 'warn' : '')}">${esc(f.severity.toUpperCase())}</span></td>
-              <td class="mono">${esc(f.code)}</td>
-              <td><a class="clickable mono" onclick="openDoc('${esc(f.doc_id)}')">${esc(f.doc_id)}</a></td>
-              <td>${esc(f.message)}<div class="mono" style="color:var(--muted)">${esc(f.detail)}</div></td>
-            </tr>`).join("") + `</tbody></table>`
-        : `<div class="mono" style="color:var(--green)">全部生效规则检查通过，零告警！</div>`;
-
-      document.getElementById("rules-preset").textContent = `preset=${rules.preset}`;
-      document.getElementById("rules-table").innerHTML =
-        `<table><thead><tr><th>状态</th><th>规则 ID</th><th>编码</th><th>级别</th><th>来源</th><th>描述</th></tr></thead><tbody>` +
-        rules.rules.map(r => `
-          <tr>
-            <td><span class="pill ${r.enabled ? 'ok' : ''}">${r.enabled ? 'ON' : 'OFF'}</span></td>
-            <td class="mono">${esc(r.rule_id)}</td>
-            <td class="mono">${esc(r.code)}</td>
-            <td class="mono">${esc(r.severity)}</td>
-            <td class="mono">${esc(r.source)}</td>
-            <td>${esc(r.description)}</td>
-          </tr>`).join("") + `</tbody></table>`;
+      renderLintAndRules(lint, rules);
+      if (notifyToast) {
+        const parts = [];
+        if (lint.error_count > 0) parts.push(`${lint.error_count} 项错误`);
+        if (lint.warning_count > 0) parts.push(`${lint.warning_count} 项警告`);
+        if (lint.info_count > 0) parts.push(`${lint.info_count} 项提示`);
+        const statusText = parts.length
+          ? `当前存在 ${parts.join("、")}`
+          : "当前无问题（0 错误 · 0 警告）";
+        const toastKind = lint.error_count > 0 ? "err" : (lint.warning_count > 0 ? "warn" : "ok");
+        showToast(`体检完成（${nowTimeLabel()}）· 共检查 ${lint.total_documents_checked} 篇，${statusText} · ${lint.latency_ms} ms`, toastKind);
+        loadOverview();
+      }
     }
 
-    document.getElementById("relint-btn").addEventListener("click", () => loadLintAndRules(true));
+    async function revealFile(docId) {
+      const res = await fetch("/api/reveal-file", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ doc_id: docId }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast("无法定位文件：" + (data.error || "unknown"), "err");
+        return;
+      }
+      const name = docId.split("/").pop() || docId;
+      showToast(`已在文件资源管理器中定位：${name}`, "ok");
+    }
 
+    function buildAgentPromptForFindings(findings) {
+      const items = findings.map((f, i) => [
+        `${i + 1}. [${f.severity.toUpperCase()} / ${f.code}] 文档：\`${f.doc_id}\``,
+        `   - 问题：${f.message}${f.detail ? `（${f.detail}）` : ""}`,
+        f.suggestion ? `   - 建议：${f.suggestion}` : "",
+      ].filter(Boolean).join("\n")).join("\n");
+      return `请协助修复 ExpHub 经验库体检当前存在的以下问题，修改完成后调用 \`lint_experience_base\` 复检确认通过：\n\n${items}`;
+    }
+
+    async function copyFindingForAgent(idx) {
+      const finding = lastLintFindings[idx];
+      if (!finding) return;
+      const text = buildAgentPromptForFindings([finding]);
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast(`已复制「${finding.doc_id}」的修复提示词`, "ok");
+      } catch (_) {
+        showToast("剪贴板写入失败，请检查权限", "warn");
+      }
+    }
+
+    async function copyAllFindingsForAgent() {
+      if (!lastLintFindings.length) return;
+      const text = buildAgentPromptForFindings(lastLintFindings);
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast(`已复制全部 ${lastLintFindings.length} 项问题的修复提示词`, "ok");
+      } catch (_) {
+        showToast("剪贴板写入失败，请检查权限", "warn");
+      }
+    }
+
+    async function updateLintRule(ruleId, enabled, severity) {
+      const body = { rule_id: ruleId };
+      if (enabled !== null) body.enabled = enabled;
+      if (severity !== null) body.severity = severity;
+      const res = await fetch("/api/rules/update", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        document.getElementById("lint-toast").textContent = "更新失败：" + (data.error || "unknown");
+        return;
+      }
+      renderLintAndRules(data.lint, data.rules);
+      document.getElementById("lint-toast").textContent = `已更新检测项 ${ruleId} 并保存至 config.toml（MCP 自动热生效）`;
+      loadOverview();
+    }
+
+    document.getElementById("lint-preset-select").addEventListener("change", async (e) => {
+      const preset = e.target.value;
+      const res = await fetch("/api/rules/update", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ preset }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        renderLintAndRules(data.lint, data.rules);
+        document.getElementById("lint-toast").textContent = `已切换质检预设为 ${preset} 并重新完成体检。`;
+        loadOverview();
+      }
+    });
+
+    document.getElementById("relint-btn").addEventListener("click", () => loadLintAndRules(true, true));
+    document.getElementById("copy-all-lint-btn").addEventListener("click", copyAllFindingsForAgent);
+
+    // Knowledge Graph
     const GRAPH_KIND_META = {
       index:      { label: "索引 / 路由页", color: "#38bdf8", bg: "rgba(56,189,248,0.12)" },
       experience: { label: "经验正文",     color: "#34d399", bg: "rgba(52,211,153,0.12)" },
@@ -534,7 +1135,6 @@
       const res = await fetch("/api/graph");
       graphCache = await res.json();
 
-      // Populate category filter options
       const catSelect = document.getElementById("graph-cat-filter");
       const currentCat = catSelect.value;
       const cats = [...new Set(graphCache.nodes.filter(n => n.kind === "experience").map(n => n.category))].sort();
@@ -587,7 +1187,6 @@
       document.getElementById("graph-meta").textContent =
         `${visibleNodes.length} 节点 · ${hierCount} 层级边 · ${crossCount} 交叉引用边`;
 
-      // 4-tier left-to-right hierarchical column geometry
       const COL_X = { 0: 28, 1: 268, 2: 520, 3: 906 };
       const COL_W = { 0: 200, 1: 210, 2: 330, 3: 220 };
       const NODE_H = 30;
@@ -615,7 +1214,6 @@
       const endY1 = placeSimpleColumn(tier1, 1);
       const endY3 = placeSimpleColumn(tier3, 3);
 
-      // Group Tier 2 (experience entries) by category with clean labeled container boxes
       const byCat = {};
       tier2.forEach(n => { (byCat[n.category] = byCat[n.category] || []).push(n); });
       const sortedCats = Object.keys(byCat).sort((a, b) => byCat[b].length - byCat[a].length || a.localeCompare(b));
@@ -623,7 +1221,7 @@
       sortedCats.forEach(cat => {
         const items = byCat[cat].sort((a, b) => (b.heat || 0) - (a.heat || 0) || a.label.localeCompare(b.label));
         const boxTop = y2;
-        y2 += 28; // header inside category box
+        y2 += 28;
         items.forEach(n => {
           pos[n.id] = { x: COL_X[2] + 10, y: y2, w: COL_W[2] - 20, h: NODE_H, tier: 2 };
           y2 += NODE_H + 8;
@@ -638,7 +1236,6 @@
       svg.setAttribute("viewBox", `0 0 1160 ${totalH}`);
       svg.style.height = `${totalH}px`;
 
-      // Column headers
       const headers = [
         { x: COL_X[0], w: COL_W[0], title: "L1 · 根入口与治理" },
         { x: COL_X[1], w: COL_W[1], title: "L2 · 分类导航索引" },
@@ -668,14 +1265,12 @@
           </marker>
         </defs>`;
 
-      // Smooth Bezier edges (with outward arc for same-column cross-references)
       const edgeSvg = visibleEdges.map((e, idx) => {
         const a = pos[e.source], b = pos[e.target];
         if (!a || !b) return "";
         const isCross = e.kind === "cross_ref";
         let d = "";
         if (a.tier === b.tier) {
-          // Same-column link: bow cleanly along the right edge so it never cuts across cards
           const x1 = a.x + a.w, y1 = a.y + a.h / 2;
           const x2 = b.x + b.w, y2 = b.y + b.h / 2;
           const arcOffset = Math.min(64, 24 + Math.abs(y2 - y1) * 0.14);
@@ -686,7 +1281,6 @@
           const mx = (x1 + x2) / 2;
           d = `M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`;
         } else {
-          // Right-to-left back-reference (e.g. entry -> root README/meta)
           const x1 = a.x, y1 = a.y + a.h / 2;
           const x2 = b.x + b.w, y2 = b.y + b.h / 2;
           const mx = (x1 + x2) / 2;
@@ -732,8 +1326,7 @@
       if (!graphCache) return;
       const node = graphCache.nodes.find(n => n.id === nodeId);
       const neighborIds = new Set([nodeId]);
-      const edges = document.querySelectorAll("#graph-svg .g-edge");
-      edges.forEach(el => {
+      document.querySelectorAll("#graph-svg .g-edge").forEach(el => {
         const s = el.getAttribute("data-source");
         const t = el.getAttribute("data-target");
         if (s === nodeId || t === nodeId) {
@@ -761,7 +1354,7 @@
         const meta = GRAPH_KIND_META[node.kind] || { label: node.kind };
         document.getElementById("graph-inspector").innerHTML =
           `<span><strong>${esc(node.label)}</strong> · ${esc(node.id)}</span>` +
-          `<span>[${esc(meta.label)} | ${esc(node.category)}] 被引用(入度)=${node.in_degree} · 引用(出度)=${node.out_degree} · 热度=${node.heat}</span>`;
+          `<span>[${esc(meta.label)} | ${esc(node.category)}] 被引用=${node.in_degree} · 引用=${node.out_degree} · 热度=${node.heat}</span>`;
       }
     }
 
@@ -781,13 +1374,14 @@
     document.getElementById("graph-cross-only").addEventListener("change", renderGraphSvg);
     document.getElementById("graph-cat-filter").addEventListener("change", renderGraphSvg);
 
+    // Document Modal
     async function openDoc(docId) {
       const res = await fetch("/api/document?id=" + encodeURIComponent(docId));
       if (!res.ok) return;
       const doc = await res.json();
       activeDocId = doc.doc_id;
       document.getElementById("modal-title").textContent = doc.title;
-      document.getElementById("modal-id").textContent = `${doc.doc_id} | ${doc.category} | ${doc.verification_status}`;
+      document.getElementById("modal-id").textContent = `${doc.doc_id} · ${doc.category} · ${doc.verification_status}`;
       document.getElementById("modal-content").textContent = doc.content;
       document.getElementById("doc-modal").classList.add("open");
     }
@@ -807,40 +1401,401 @@
       document.getElementById("doc-modal").classList.remove("open");
     });
 
-    async function loadSyncPreview() {
-      const res = await fetch("/api/sync-preview");
+    // Agent Instructions (Guidance)
+    async function loadGuidance() {
+      const res = await fetch("/api/guidance");
+      guidanceData = await res.json();
+      renderGuidance();
+    }
+
+    function renderGuidance() {
+      if (!guidanceData) return;
+      document.getElementById("guidance-path-label").textContent = "指令源：" + guidanceData.guidance_path;
+      const pill = document.getElementById("guidance-status-pill");
+      const initBtn = document.getElementById("btn-guidance-init");
+      if (guidanceData.exists) {
+        pill.textContent = `已就绪 (${guidanceData.rules.length} 条)`;
+        pill.className = "pill ok";
+        initBtn.style.display = "none";
+      } else {
+        pill.textContent = "尚未初始化";
+        pill.className = "pill warn";
+        initBtn.style.display = "inline-block";
+      }
+      document.getElementById("g-builtin-toggle").checked = Boolean(guidanceData.settings.include_builtin_workflow);
+
+      const fTarget = document.getElementById("g-filter-target").value;
+      const fCat = document.getElementById("g-filter-cat").value;
+      const fEnabledOnly = document.getElementById("g-filter-enabled").checked;
+
+      const filtered = guidanceData.rules.filter(r => {
+        if (fEnabledOnly && !r.enabled) return false;
+        if (fCat && r.category !== fCat) return false;
+        if (fTarget) {
+          if (fTarget === "*") {
+            if (!r.targets.includes("*")) return false;
+          } else if (!r.targets.includes(fTarget) && !r.targets.includes("*")) {
+            return false;
+          }
+        }
+        return true;
+      });
+
+      document.getElementById("guidance-list").innerHTML = filtered.length
+        ? `<table><thead><tr><th>状态</th><th>优先级</th><th>指令名称 / 标识</th><th>生效客户端</th><th>类型</th><th>内容摘要</th><th>操作</th></tr></thead><tbody>` +
+          filtered.map(r => {
+            const fbEntries = Object.entries(r.feedback || {});
+            const fbHtml = fbEntries.length
+              ? `<div class="mono" style="margin-top:4px;color:var(--yellow);">反馈：${esc(fbEntries.map(([k, v]) => `${k}=${v}`).join(", "))}</div>`
+              : "";
+            const bodyPreview = r.body.length > 90 ? r.body.slice(0, 89) + "…" : r.body;
+            return `
+              <tr>
+                <td>
+                  <span class="pill ${r.enabled ? "ok" : "muted"}" style="cursor:pointer" onclick="toggleRule('${esc(r.id)}')">
+                    ${r.enabled ? "ON" : "OFF"}
+                  </span>
+                </td>
+                <td class="mono">${r.priority}</td>
+                <td>
+                  <strong>${esc(r.title)}</strong>
+                  <div class="mono" style="color:var(--muted)">${esc(r.id)}</div>
+                  ${fbHtml}
+                </td>
+                <td>${r.targets.map(t => `<span class="pill">${esc(formatTargetBadge(t))}</span>`).join(" ")}</td>
+                <td><span class="pill ${r.category === 'workflow' ? '' : 'muted'}">${esc(formatCategoryLabel(r.category))}</span></td>
+                <td style="max-width:330px;font-size:12px;color:var(--muted);">${esc(bodyPreview)}</td>
+                <td style="white-space:nowrap;">
+                  <button class="btn secondary" style="padding:4px 9px;font-size:12px;" onclick="openGuidanceModal('${esc(r.id)}')">编辑</button>
+                  <button class="btn secondary" style="padding:4px 9px;font-size:12px;color:var(--red);" onclick="deleteRule('${esc(r.id)}')">删除</button>
+                </td>
+              </tr>`;
+          }).join("") + `</tbody></table>`
+        : `<div class="mono" style="color:var(--muted);padding:12px 0;">当前筛选条件下暂无 Agent 指令。可点击右上角「生成默认指令集」或「+ 新建指令」。</div>`;
+    }
+
+    function openGuidanceModal(ruleId) {
+      const existing = ruleId && guidanceData ? guidanceData.rules.find(r => r.id === ruleId) : null;
+      document.getElementById("g-modal-title").textContent = existing ? `编辑指令 · ${existing.id}` : "新建 Agent 指令";
+      document.getElementById("g-input-id").value = existing ? existing.id : "";
+      document.getElementById("g-input-id").readOnly = Boolean(existing);
+      document.getElementById("g-input-title").value = existing ? existing.title : "";
+      document.getElementById("g-input-cat").value = existing ? existing.category : "rule";
+      document.getElementById("g-input-priority").value = existing ? String(existing.priority) : "50";
+      document.getElementById("g-input-tags").value = existing ? existing.tags.join(", ") : "";
+      document.getElementById("g-input-body").value = existing ? existing.body : "";
+      document.getElementById("g-modal-err").textContent = "";
+
+      const targets = existing ? existing.targets : ["*"];
+      document.getElementById("g-tgt-all").checked = targets.includes("*");
+      document.getElementById("g-tgt-codex").checked = targets.includes("codex");
+      document.getElementById("g-tgt-agy").checked = targets.includes("antigravity");
+      const extra = targets.filter(t => !["*", "codex", "antigravity"].includes(t));
+      document.getElementById("g-tgt-extra").value = extra.join(", ");
+
+      document.getElementById("guidance-modal").classList.add("open");
+    }
+
+    async function saveGuidanceRule() {
+      const targets = [];
+      if (document.getElementById("g-tgt-all").checked) targets.push("*");
+      if (document.getElementById("g-tgt-codex").checked) targets.push("codex");
+      if (document.getElementById("g-tgt-agy").checked) targets.push("antigravity");
+      const extra = document.getElementById("g-tgt-extra").value.split(",").map(s => s.trim()).filter(Boolean);
+      extra.forEach(t => { if (!targets.includes(t)) targets.push(t); });
+
+      const payload = {
+        id: document.getElementById("g-input-id").value.trim(),
+        title: document.getElementById("g-input-title").value.trim(),
+        category: document.getElementById("g-input-cat").value,
+        priority: parseInt(document.getElementById("g-input-priority").value, 10) || 50,
+        targets: targets.length ? targets : ["*"],
+        tags: document.getElementById("g-input-tags").value.split(",").map(s => s.trim()).filter(Boolean),
+        body: document.getElementById("g-input-body").value.trim(),
+        enabled: true,
+      };
+      const existing = guidanceData ? guidanceData.rules.find(r => r.id === payload.id) : null;
+      if (existing) payload.enabled = existing.enabled;
+
+      const res = await fetch("/api/guidance/rule", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
       const data = await res.json();
-      document.getElementById("sync-config-info").innerHTML = [
-        `config_path    : ${esc(data.config_path)}`,
-        `repo_path      : ${esc(data.repo_path)}`,
-        `db_path        : ${esc(data.db_path)}`,
-        `schema_profile : ${esc(data.schema_profile)} | lint_preset=${esc(data.lint_preset)}`,
-        `embedder       : mode=${esc(data.embedder_mode)} | loaded=${data.embedder_loaded}`,
-      ].join("<br/>");
+      if (!res.ok) {
+        document.getElementById("g-modal-err").textContent = data.error || "保存失败";
+        return;
+      }
+      guidanceData = data;
+      document.getElementById("guidance-modal").classList.remove("open");
+      document.getElementById("guidance-toast").textContent = `已保存指令 ${payload.id} 至 guidance.toml`;
+      renderGuidance();
+    }
+
+    async function toggleRule(ruleId) {
+      const res = await fetch("/api/guidance/toggle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: ruleId }),
+      });
+      guidanceData = await res.json();
+      document.getElementById("guidance-toast").textContent = `已切换指令 ${ruleId} 启停状态`;
+      renderGuidance();
+    }
+
+    async function deleteRule(ruleId) {
+      if (!confirm(`确认从指令源删除 "${ruleId}" 吗？`)) return;
+      const res = await fetch("/api/guidance/rule?id=" + encodeURIComponent(ruleId), { method: "DELETE" });
+      guidanceData = await res.json();
+      document.getElementById("guidance-toast").textContent = `已删除指令 ${ruleId}`;
+      renderGuidance();
+    }
+
+    document.getElementById("btn-guidance-add").addEventListener("click", () => openGuidanceModal(null));
+    document.getElementById("btn-guidance-init").addEventListener("click", async () => {
+      const res = await fetch("/api/guidance/init", { method: "POST" });
+      guidanceData = await res.json();
+      document.getElementById("guidance-toast").textContent = `已生成默认指令集：${guidanceData.guidance_path}`;
+      renderGuidance();
+    });
+    document.getElementById("g-builtin-toggle").addEventListener("change", async (e) => {
+      const res = await fetch("/api/guidance/toggle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ include_builtin_workflow: e.target.checked }),
+      });
+      guidanceData = await res.json();
+      document.getElementById("guidance-toast").textContent = "已更新内置检索与沉淀技能开关。";
+      renderGuidance();
+    });
+    document.getElementById("g-filter-target").addEventListener("change", renderGuidance);
+    document.getElementById("g-filter-cat").addEventListener("change", renderGuidance);
+    document.getElementById("g-filter-enabled").addEventListener("change", renderGuidance);
+    document.getElementById("g-modal-close").addEventListener("click", () => document.getElementById("guidance-modal").classList.remove("open"));
+    document.getElementById("g-modal-cancel").addEventListener("click", () => document.getElementById("guidance-modal").classList.remove("open"));
+    document.getElementById("g-modal-save").addEventListener("click", saveGuidanceRule);
+
+    // Integrations & Sync
+    function formatClientDisplayName(name) {
+      if (name === "codex") return "Codex";
+      if (name === "antigravity") return "Antigravity";
+      return name;
+    }
+
+    async function loadSyncPreview() {
+      const scope = document.getElementById("sync-scope").value;
+      const project = document.getElementById("sync-project-dir").value.trim();
+      const tags = document.getElementById("sync-tags-filter").value.trim();
+      const qs = new URLSearchParams({ scope });
+      if (project) qs.set("project", project);
+      if (tags) qs.set("tags", tags);
+
+      const res = await fetch("/api/sync-preview?" + qs.toString());
+      const data = await res.json();
+      syncPreviewData = data;
+
+      document.getElementById("sync-active-count").textContent = `生效指令 ${data.active_guidance_count} 条`;
+
+      document.getElementById("sync-compiled-preview").innerHTML = data.adapters.map(ad => {
+        const displayName = formatClientDisplayName(ad.name);
+        return `
+        <div style="border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:12px;background:var(--panel-alt);">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:10px;flex-wrap:wrap;">
+            <div>
+              <strong>${esc(displayName)}</strong>
+              <span class="mono" style="color:var(--muted);margin-left:8px;">目标目录：${esc(ad.target_dir)}</span>
+            </div>
+            <button class="btn" style="padding:6px 12px;font-size:12px;" onclick="applySyncHarness('${esc(ad.name)}')">同步至 ${esc(displayName)}</button>
+          </div>
+          ${ad.compiled_files.map(f => `
+            <details style="margin-top:6px;">
+              <summary class="mono clickable">${esc(f.target_path)} — ${esc(f.description)}</summary>
+              <pre class="mono" style="background:var(--bg);padding:10px;border-radius:8px;overflow-x:auto;border:1px solid var(--border);margin-top:6px;max-height:260px;">${esc(f.content)}</pre>
+            </details>
+          `).join("")}
+        </div>`;
+      }).join("");
 
       document.getElementById("sync-adapters-grid").innerHTML = data.adapters.map((ad, idx) => `
         <div class="card">
           <h2>
-            <span>${esc(ad.name)} · MCP 接入配置</span>
+            <span>${esc(formatClientDisplayName(ad.name))} · MCP 接入片段</span>
             <button class="btn secondary" onclick="copySnippet(${idx})">复制配置</button>
           </h2>
           <pre id="mcp-snippet-${idx}" class="mono" style="background:var(--panel-alt);padding:12px;border-radius:8px;overflow-x:auto;border:1px solid var(--border);margin:0;">${esc(ad.mcp_config_text)}</pre>
-          <div class="mono" style="color:var(--muted);margin-top:10px;">
-            规则输出目标：${esc(ad.compiled_files.map(f => f.target_path).join(", "))}
-          </div>
         </div>
       `).join("");
     }
+
+    async function applySyncHarness(harnessName) {
+      if (!syncPreviewData) return;
+      const ad = syncPreviewData.adapters.find(a => a.name === harnessName);
+      const paths = ad ? ad.compiled_files.map(f => f.target_path).join("\n") : harnessName;
+      if (!confirm(`确认将受管指令区块幂等写入以下文件？\n（仅更新 EXPHUB:START/END 区块，保留手写内容）\n\n${paths}`)) return;
+
+      const scope = document.getElementById("sync-scope").value;
+      const project = document.getElementById("sync-project-dir").value.trim() || null;
+      const tagsRaw = document.getElementById("sync-tags-filter").value.trim();
+      const tags = tagsRaw ? tagsRaw.split(",").map(s => s.trim()).filter(Boolean) : null;
+
+      const res = await fetch("/api/sync-apply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ harnesses: [harnessName], project, scope, tags }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        document.getElementById("sync-apply-status").textContent = "同步失败：" + (data.error || "unknown");
+        return;
+      }
+      document.getElementById("sync-apply-status").textContent =
+        `同步成功！已幂等更新：${data.written_files.map(f => f.target_path).join(" ; ")}`;
+      loadSyncPreview();
+    }
+
+    document.getElementById("btn-sync-refresh").addEventListener("click", loadSyncPreview);
+    document.getElementById("sync-scope").addEventListener("change", loadSyncPreview);
 
     async function copySnippet(idx) {
       const el = document.getElementById("mcp-snippet-" + idx);
       if (!el) return;
       try {
         await navigator.clipboard.writeText(el.textContent || "");
-        document.getElementById("reindex-feedback").textContent = "已复制 MCP 配置到剪贴板！";
+        document.getElementById("mcp-copy-toast").textContent = "已复制 MCP 接入配置到剪贴板！";
       } catch (_) {
-        document.getElementById("reindex-feedback").textContent = "请手动选中代码块复制。";
+        document.getElementById("mcp-copy-toast").textContent = "请手动选中代码块复制。";
       }
+    }
+
+    // System Settings Slide-over Drawer
+    function selectEmbedderMode(mode) {
+      selectedEmbedderMode = mode;
+      document.querySelectorAll("#cfg-mode-grid .mode-option").forEach(el => {
+        el.classList.toggle("selected", el.dataset.mode === mode);
+      });
+      document.getElementById("cfg-local-panel").style.display = mode === "local" ? "flex" : "none";
+      document.getElementById("cfg-api-panel").style.display = mode === "api" ? "flex" : "none";
+    }
+
+    document.querySelectorAll("#cfg-mode-grid .mode-option").forEach(el => {
+      el.addEventListener("click", () => selectEmbedderMode(el.dataset.mode));
+    });
+
+    function renderSettingsFromState(data) {
+      configState = data;
+      const cfg = data.config;
+      document.getElementById("cfg-file-path").textContent = data.config_path;
+      selectEmbedderMode(cfg.embedder.mode);
+
+      const rtPill = document.getElementById("cfg-embedder-runtime-pill");
+      if (cfg.embedder.mode === "none") {
+        rtPill.textContent = "纯词法 · 零模型占用";
+        rtPill.className = "pill muted";
+      } else if (cfg.embedder.mode === "local") {
+        rtPill.textContent = `${data.embedder_loaded ? "模型已加载" : "模型待机"} · 缓存 ${data.cached_vectors} 向量`;
+        rtPill.className = "pill " + (data.embedder_loaded ? "ok" : "");
+      } else {
+        rtPill.textContent = `API 模式 · 缓存 ${data.cached_vectors} 向量`;
+        rtPill.className = "pill";
+      }
+
+      document.getElementById("cfg-local-model").value = cfg.embedder.local.model_name || "";
+      document.getElementById("cfg-local-ttl").value = cfg.embedder.local.idle_ttl_seconds || 300;
+      document.getElementById("cfg-api-url").value = cfg.embedder.api.base_url || "";
+      document.getElementById("cfg-api-model").value = cfg.embedder.api.model || "";
+      document.getElementById("cfg-api-env").value = cfg.embedder.api.api_key_env || "";
+      document.getElementById("cfg-api-key-badge").innerHTML = data.api_key_present
+        ? `<span class="pill ok" style="padding:1px 6px;font-size:10px;">已检测到密钥</span>`
+        : `<span class="pill warn" style="padding:1px 6px;font-size:10px;">未设置</span>`;
+      document.getElementById("cfg-fallback-fts").checked = Boolean(cfg.embedder.fallback_to_fts);
+
+      document.getElementById("cfg-repo-path").value = cfg.repo_path || "";
+      const repoPill = document.getElementById("cfg-repo-pill");
+      repoPill.textContent = data.repo_exists ? `路径有效 (${data.total_documents} 篇)` : "路径不存在";
+      repoPill.className = "pill " + (data.repo_exists ? "ok" : "warn");
+
+      document.getElementById("cfg-schema-profile").value = cfg.schema_profile || "generic";
+      document.getElementById("cfg-exp-dirs").value = (cfg.experience_dirs || []).join(", ");
+      document.getElementById("cfg-tpl-dirs").value = (cfg.template_dirs || []).join(", ");
+      document.getElementById("cfg-guidance-path").value = cfg.guidance_path || "";
+
+      const needsEmbed = Boolean(
+        data.needs_vector_reindex ||
+        (cfg.embedder.mode !== "none" && data.total_documents > 0 && data.cached_vectors === 0)
+      );
+      document.getElementById("settings-reindex-callout").style.display = needsEmbed ? "flex" : "none";
+    }
+
+    async function openSettingsDrawer() {
+      document.getElementById("settings-toast").style.display = "none";
+      document.getElementById("settings-err").style.display = "none";
+      document.getElementById("reindex-feedback").textContent = "";
+      const res = await fetch("/api/config");
+      const data = await res.json();
+      renderSettingsFromState(data);
+      document.getElementById("settings-drawer").classList.add("open");
+    }
+
+    function closeSettingsDrawer() {
+      document.getElementById("settings-drawer").classList.remove("open");
+    }
+
+    async function saveSettings() {
+      const errBox = document.getElementById("settings-err");
+      const toastBox = document.getElementById("settings-toast");
+      errBox.style.display = "none";
+      toastBox.style.display = "none";
+
+      const payload = {
+        repo_path: document.getElementById("cfg-repo-path").value.trim(),
+        guidance_path: document.getElementById("cfg-guidance-path").value.trim(),
+        schema_profile: document.getElementById("cfg-schema-profile").value,
+        experience_dirs: document.getElementById("cfg-exp-dirs").value,
+        template_dirs: document.getElementById("cfg-tpl-dirs").value,
+        embedder: {
+          mode: selectedEmbedderMode,
+          fallback_to_fts: document.getElementById("cfg-fallback-fts").checked,
+          local: {
+            model_name: document.getElementById("cfg-local-model").value.trim() || "BAAI/bge-small-zh-v1.5",
+            idle_ttl_seconds: parseInt(document.getElementById("cfg-local-ttl").value, 10) || 300,
+          },
+          api: {
+            base_url: document.getElementById("cfg-api-url").value.trim(),
+            model: document.getElementById("cfg-api-model").value.trim(),
+            api_key_env: document.getElementById("cfg-api-env").value.trim(),
+          },
+        },
+      };
+
+      const res = await fetch("/api/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        errBox.textContent = "保存失败：" + (data.error || "unknown");
+        errBox.style.display = "block";
+        return;
+      }
+      renderSettingsFromState(data);
+      toastBox.textContent = "配置已保存至 config.toml 并热生效！";
+      toastBox.style.display = "block";
+      loadOverview();
+      if (document.getElementById("tab-sync").classList.contains("active")) loadSyncPreview();
+      if (document.getElementById("tab-guidance").classList.contains("active")) loadGuidance();
+    }
+
+    async function unloadEmbedderNow() {
+      const res = await fetch("/api/config/unload-embedder", { method: "POST" });
+      const data = await res.json();
+      const toastBox = document.getElementById("settings-toast");
+      toastBox.textContent = data.unloaded ? "已立即卸载本地 ONNX 模型并释放内存。" : "当前模型处于待机状态，无需卸载。";
+      toastBox.style.display = "block";
+      const cfgRes = await fetch("/api/config");
+      renderSettingsFromState(await cfgRes.json());
+      loadOverview();
     }
 
     async function triggerReindex(force) {
@@ -848,12 +1803,31 @@
       const res = await fetch("/api/reindex?force=" + (force ? "true" : "false"), { method: "POST" });
       const data = await res.json();
       document.getElementById("reindex-feedback").textContent =
-        `索引完成 (${data.latency_ms} ms): total=${data.total_files}, added=${data.added}, updated=${data.updated}, unchanged=${data.unchanged}, removed=${data.removed}`;
+        `完成 (${data.latency_ms} ms)：总计 ${data.total_files}，新增 ${data.added}，更新 ${data.updated}，移除 ${data.removed}`;
+      const cfgRes = await fetch("/api/config");
+      renderSettingsFromState(await cfgRes.json());
       loadOverview();
     }
 
+    document.getElementById("btn-open-settings").addEventListener("click", openSettingsDrawer);
+    document.getElementById("btn-sync-settings-shortcut").addEventListener("click", openSettingsDrawer);
+    document.getElementById("settings-close").addEventListener("click", closeSettingsDrawer);
+    document.getElementById("settings-cancel").addEventListener("click", closeSettingsDrawer);
+    document.getElementById("settings-save").addEventListener("click", saveSettings);
+    document.getElementById("btn-unload-embedder").addEventListener("click", unloadEmbedderNow);
     document.getElementById("btn-reindex-inc").addEventListener("click", () => triggerReindex(false));
     document.getElementById("btn-reindex-force").addEventListener("click", () => triggerReindex(true));
+    document.getElementById("btn-settings-quick-embed").addEventListener("click", () => triggerReindex(true));
+    document.getElementById("settings-drawer").addEventListener("click", (e) => {
+      if (e.target === e.currentTarget) closeSettingsDrawer();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        closeSettingsDrawer();
+        document.getElementById("guidance-modal").classList.remove("open");
+        document.getElementById("doc-modal").classList.remove("open");
+      }
+    });
 
     // Keepalive heartbeat for Edge --app fallback mode so closing the window stops the backend cleanly
     setInterval(() => {

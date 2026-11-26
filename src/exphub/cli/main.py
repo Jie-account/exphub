@@ -10,7 +10,7 @@ from typing import Literal, Optional
 
 import typer
 
-from exphub.adapters import create_default_registry, default_exphub_guidance
+from exphub.adapters import create_default_registry
 from exphub.core.config import (
     EmbedderMode,
     ExpHubConfig,
@@ -23,6 +23,17 @@ from exphub.core.config import (
     load_config,
     normalize_path,
     save_config,
+)
+from exphub.core.guidance import (
+    GuidanceCategory,
+    GuidanceRule,
+    collect_compiled_guidance,
+    init_guidance_book,
+    load_guidance_book,
+    remove_guidance_rule,
+    save_guidance_book,
+    toggle_guidance_rule,
+    upsert_guidance_rule,
 )
 from exphub.core.indexer import reindex_repository
 from exphub.core.linter import resolve_rule_plan, run_lint
@@ -41,6 +52,12 @@ app = typer.Typer(
     help="ExpHub: Local-first personal experience & guidance engine for coding harnesses.",
     no_args_is_help=True,
 )
+guidance_app = typer.Typer(
+    name="guidance",
+    help="Manage centralized personal guidance rules (<repo>/.exphub/guidance.toml).",
+    no_args_is_help=True,
+)
+app.add_typer(guidance_app, name="guidance")
 
 
 def _configure_utf8_io() -> None:
@@ -354,15 +371,157 @@ def template(
         typer.echo(f"  - [{item['severity']}] {item['code']} ({item['rule_id']}): {item['description']}")
 
 
+@guidance_app.command("init")
+def guidance_init(
+    force: bool = typer.Option(False, "--force", "-f", help="Overwrite existing guidance.toml with starter rules."),
+    config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.toml."),
+) -> None:
+    """Initialize starter personal guidance rules at `<repo>/.exphub/guidance.toml`."""
+    _configure_utf8_io()
+    cfg = _load_effective_config(config)
+    g_path, created = init_guidance_book(cfg.resolved_guidance_path(), force=force)
+    if created:
+        typer.secho(f"Created starter guidance store: {g_path}", fg=typer.colors.GREEN)
+    else:
+        typer.secho(f"Guidance store already exists (unchanged): {g_path}", fg=typer.colors.YELLOW)
+
+
+@guidance_app.command("list")
+def guidance_list(
+    harness: Optional[str] = typer.Option(None, "--harness", "-H", help="Filter rules targeting a harness."),
+    show_all: bool = typer.Option(True, "--all/--enabled-only", help="Include disabled rules."),
+    as_json: bool = typer.Option(False, "--json", help="Output structured JSON."),
+    config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.toml."),
+) -> None:
+    """List personal guidance rules stored in guidance.toml."""
+    _configure_utf8_io()
+    cfg = _load_effective_config(config)
+    g_path = cfg.resolved_guidance_path()
+    book = load_guidance_book(g_path)
+
+    filtered = []
+    for rule in sorted(book.rules, key=lambda r: (r.priority, r.id)):
+        if not show_all and not rule.enabled:
+            continue
+        if harness:
+            h_low = harness.strip().lower()
+            if "*" not in rule.targets and h_low not in rule.targets:
+                continue
+        filtered.append(rule)
+
+    if as_json:
+        typer.echo(
+            json.dumps(
+                {
+                    "guidance_path": str(g_path),
+                    "exists": g_path.exists(),
+                    "settings": book.settings.model_dump(),
+                    "rules": [r.model_dump() for r in filtered],
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return
+
+    typer.echo(
+        f"Guidance store: {g_path} ({'exists' if g_path.exists() else 'not initialized'}) | "
+        f"builtin_workflow={book.settings.include_builtin_workflow} | rules={len(filtered)}"
+    )
+    for rule in filtered:
+        state = "ON " if rule.enabled else "OFF"
+        color = typer.colors.GREEN if rule.enabled else typer.colors.BRIGHT_BLACK
+        typer.secho(
+            f"  [{state}] p={rule.priority:<3} {rule.id:<28} [{rule.category:<8}] "
+            f"targets={','.join(rule.targets)} — {rule.title}",
+            fg=color,
+        )
+
+
+@guidance_app.command("add")
+def guidance_add(
+    rule_id: str = typer.Option(..., "--id", help="Unique rule ID, e.g. codex-no-over-defensive."),
+    title: str = typer.Option(..., "--title", help="Concise rule title."),
+    body: str = typer.Option(..., "--body", help="Rule guidance content."),
+    category: GuidanceCategory = typer.Option("rule", "--category", help="rule (always-on) or workflow (on-demand)."),
+    target: list[str] = typer.Option(["*"], "--target", "-t", help="Target harness (repeatable, default '*')."),
+    tag: list[str] = typer.Option([], "--tag", help="Optional tag (repeatable)."),
+    priority: int = typer.Option(50, "--priority", min=0, max=999, help="Sort priority (smaller first)."),
+    config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.toml."),
+) -> None:
+    """Add or update a personal guidance rule in guidance.toml."""
+    _configure_utf8_io()
+    cfg = _load_effective_config(config)
+    g_path = cfg.resolved_guidance_path()
+    book = load_guidance_book(g_path)
+    rule = GuidanceRule(
+        id=rule_id,
+        title=title,
+        body=body,
+        category=category,
+        targets=target,
+        tags=tag,
+        priority=priority,
+        enabled=True,
+    )
+    updated = upsert_guidance_rule(book, rule)
+    save_guidance_book(updated, g_path)
+    typer.secho(f"Saved guidance rule '{rule.id}' -> {g_path}", fg=typer.colors.GREEN)
+
+
+@guidance_app.command("toggle")
+def guidance_toggle(
+    rule_id: str = typer.Argument(..., help="Rule ID to enable/disable."),
+    config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.toml."),
+) -> None:
+    """Toggle a guidance rule's enabled status."""
+    _configure_utf8_io()
+    cfg = _load_effective_config(config)
+    g_path = cfg.resolved_guidance_path()
+    book = load_guidance_book(g_path)
+    try:
+        updated, rule = toggle_guidance_rule(book, rule_id)
+    except KeyError as exc:
+        typer.secho(f"Error: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1)
+    save_guidance_book(updated, g_path)
+    typer.secho(f"Toggled '{rule.id}' -> enabled={rule.enabled}", fg=typer.colors.GREEN)
+
+
+@guidance_app.command("remove")
+def guidance_remove(
+    rule_id: str = typer.Argument(..., help="Rule ID to remove."),
+    config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.toml."),
+) -> None:
+    """Remove a guidance rule from guidance.toml."""
+    _configure_utf8_io()
+    cfg = _load_effective_config(config)
+    g_path = cfg.resolved_guidance_path()
+    book = load_guidance_book(g_path)
+    updated, removed = remove_guidance_rule(book, rule_id)
+    if not removed:
+        typer.secho(f"Error: guidance rule not found: {rule_id}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1)
+    save_guidance_book(updated, g_path)
+    typer.secho(f"Removed guidance rule '{rule_id}' from {g_path}", fg=typer.colors.GREEN)
+
+
 @app.command()
 def sync(
     harness: str = typer.Option("all", "--harness", "-H", help="Target harness adapter: codex, antigravity, or all."),
-    project: Path = typer.Option(Path("."), "--project", "-p", help="Target project directory for compiled rules/skills."),
+    project: Path = typer.Option(Path("."), "--project", "-p", help="Target project directory (when --scope project)."),
+    scope: Literal["project", "user"] = typer.Option(
+        "project",
+        "--scope",
+        "-s",
+        help="Sync scope: 'project' (target --project dir) or 'user' (~/.codex, ~/.gemini/antigravity).",
+    ),
+    tag: list[str] = typer.Option([], "--tag", help="Optional tag filter for guidance rules (repeatable)."),
     apply: bool = typer.Option(False, "--apply", help="Write compiled files to disk (defaults to dry-run preview)."),
     mcp_only: bool = typer.Option(False, "--mcp-only", help="Only print MCP client config snippets."),
     config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.toml."),
 ) -> None:
-    """Compile and sync ExpHub rules/skills and MCP config snippets for coding harnesses."""
+    """Compile and sync ExpHub personal guidance (`guidance.toml`) and MCP configs for harnesses."""
     _configure_utf8_io()
     registry = create_default_registry()
     available = registry.list_names()
@@ -379,18 +538,33 @@ def sync(
         )
         raise typer.Exit(code=1)
 
-    resolved_project = normalize_path(project)
+    cfg = _load_effective_config(config)
     cfg_path = normalize_path(config) if config else default_config_path()
     command = _resolve_exphub_command()
     base_args = ["serve-mcp", "--config", str(cfg_path)]
-    guidance_items = default_exphub_guidance()
+
+    book = load_guidance_book(cfg.resolved_guidance_path())
+    guidance_items = collect_compiled_guidance(book, tags=tag or None)
 
     for name in target_names:
         adapter = registry.get(name)
-        typer.secho(f"=== Harness Adapter: {adapter.name} ===", fg=typer.colors.CYAN, bold=True)
+        if scope == "user":
+            target_dir = (
+                (Path.home() / ".codex").resolve()
+                if adapter.name == "codex"
+                else (
+                    (Path.home() / ".gemini" / "antigravity").resolve()
+                    if adapter.name == "antigravity"
+                    else Path.home().resolve()
+                )
+            )
+        else:
+            target_dir = normalize_path(project)
+
+        typer.secho(f"=== Harness Adapter: {adapter.name} (scope={scope}) ===", fg=typer.colors.CYAN, bold=True)
 
         if not mcp_only:
-            generated_files = adapter.compile_rules(guidance_items, resolved_project)
+            generated_files = adapter.compile_rules(guidance_items, target_dir)
             for gen in generated_files:
                 if apply:
                     gen.target_path.parent.mkdir(parents=True, exist_ok=True)

@@ -37,6 +37,7 @@ class BrokenInternalLinkRule(LintRule):
                             doc_id=doc.doc_id,
                             message=f"Broken internal link: `{link.raw_target}`",
                             detail=f"Resolved target `{link.resolved_rel_path}` does not exist.",
+                            suggestion="核对相对路径层级与文件名拼写；若目标文档已迁移或删除，请更新或移除该链接。",
                         )
                     )
         return findings
@@ -72,6 +73,7 @@ class BrokenExternalPathRule(LintRule):
                             doc_id=doc.doc_id,
                             message=f"Missing external local path: `{link.raw_target}`",
                             detail="Target file outside the repository was not found (or inaccessible) on this machine.",
+                            suggestion="若文件已移动请更新路径；若属跨设备参考路径，可改为仓库内相对路径或在下方关闭此可选检测项。",
                         )
                     )
         return findings
@@ -109,6 +111,9 @@ class OrphanExperienceRule(LintRule):
         findings: list[LintFinding] = []
         for doc in ctx.scoped_documents(("experience",)):
             if doc.rel_path not in linked_targets:
+                parent_dir = doc.rel_path.rsplit("/", 1)[0] if "/" in doc.rel_path else ""
+                file_name = doc.rel_path.rsplit("/", 1)[-1]
+                target_readme = f"{parent_dir}/README.md" if parent_dir else "README.md"
                 findings.append(
                     LintFinding(
                         rule_id=self.rule_id,
@@ -117,6 +122,7 @@ class OrphanExperienceRule(LintRule):
                         doc_id=doc.doc_id,
                         message="Experience entry is not referenced by any README/index page.",
                         detail="Add a link in the root README.md or category README.md to keep navigation in sync.",
+                        suggestion=f"在 `{target_readme}` 或根 `README.md` 补充导航链接：`- [{doc.title}]({file_name})`。",
                     )
                 )
         return findings
@@ -140,6 +146,12 @@ class MissingSummaryRule(LintRule):
         return "Experience entries should include a concise opening summary (or frontmatter summary)."
 
     def check(self, ctx: LintContext, spec: ResolvedRuleSpec) -> list[LintFinding]:
+        zh = ctx.config.schema_profile == "zh-natural"
+        suggestion = (
+            "在一级标题（`# 标题`）下方补充 1~2 句核心结论摘要。"
+            if zh
+            else "在 YAML Frontmatter 补充 `summary` 字段，或在标题下方添加简短摘要段。"
+        )
         return [
             LintFinding(
                 rule_id=self.rule_id,
@@ -148,6 +160,7 @@ class MissingSummaryRule(LintRule):
                 doc_id=doc.doc_id,
                 message="Missing concise opening summary.",
                 detail="Provide a short summary paragraph immediately under `# Title` or set `summary` in frontmatter.",
+                suggestion=suggestion,
             )
             for doc in ctx.scoped_documents(("experience",))
             if not doc.summary.strip()
@@ -172,6 +185,12 @@ class MissingConditionsRule(LintRule):
         return "Experience entries should state applicability conditions or scope boundaries."
 
     def check(self, ctx: LintContext, spec: ResolvedRuleSpec) -> list[LintFinding]:
+        zh = ctx.config.schema_profile == "zh-natural"
+        suggestion = (
+            "补充「`## 适用条件`」小节，说明适用环境、前提或边界。"
+            if zh
+            else "补充「`## Applicability`」小节，或在 Frontmatter 中填写 `conditions` 字段。"
+        )
         return [
             LintFinding(
                 rule_id=self.rule_id,
@@ -180,6 +199,7 @@ class MissingConditionsRule(LintRule):
                 doc_id=doc.doc_id,
                 message="Missing applicability conditions / scope section.",
                 detail="Add a `## 适用条件` / `## Applicability` section or `conditions` frontmatter field.",
+                suggestion=suggestion,
             )
             for doc in ctx.scoped_documents(("experience",))
             if not doc.conditions.strip()
@@ -204,6 +224,12 @@ class MissingSourceRule(LintRule):
         return "Experience entries should provide a locatable source or update timestamp."
 
     def check(self, ctx: LintContext, spec: ResolvedRuleSpec) -> list[LintFinding]:
+        zh = ctx.config.schema_profile == "zh-natural"
+        suggestion = (
+            "在文末补充来源行，例如：`更新：YYYY-MM-DD；来源：对应项目或会话记录`。"
+            if zh
+            else "在文末补充 `Source: ...` 或在 Frontmatter 中填写 `source` / `updated` 字段。"
+        )
         return [
             LintFinding(
                 rule_id=self.rule_id,
@@ -212,6 +238,7 @@ class MissingSourceRule(LintRule):
                 doc_id=doc.doc_id,
                 message="Missing source / update attribution.",
                 detail="Add a footer line like `更新：YYYY-MM-DD；来源：...` / `Source: ...` or `source` frontmatter.",
+                suggestion=suggestion,
             )
             for doc in ctx.scoped_documents(("experience",))
             if not doc.source_line.strip()
@@ -236,6 +263,12 @@ class MissingVerificationStatusRule(LintRule):
         return "Experience entries should clarify whether conclusions are verified or pending verification."
 
     def check(self, ctx: LintContext, spec: ResolvedRuleSpec) -> list[LintFinding]:
+        zh = ctx.config.schema_profile == "zh-natural"
+        suggestion = (
+            "在文中明确注明「已验证」或「待验证」范围，避免后续误用未证实结论。"
+            if zh
+            else "在 Frontmatter 中设置 `status: verified` 或 `status: pending`。"
+        )
         return [
             LintFinding(
                 rule_id=self.rule_id,
@@ -244,6 +277,7 @@ class MissingVerificationStatusRule(LintRule):
                 doc_id=doc.doc_id,
                 message="Verification status is unspecified.",
                 detail="Clarify verified scope vs pending assumptions, or set `status: verified|pending` in frontmatter.",
+                suggestion=suggestion,
             )
             for doc in ctx.scoped_documents(("experience",))
             if doc.verification_status == "unspecified"
@@ -315,6 +349,7 @@ class LexicalDuplicateRule(LintRule):
                             doc_id=primary.doc_id,
                             message=f"Potential duplicate with `{peer.doc_id}` (lexical similarity={sim:.2f}).",
                             detail="Consider merging overlapping entries into a single canonical document.",
+                            suggestion=f"对比 `{primary.doc_id}` 与 `{peer.doc_id}`：若主题重叠请合并为单篇，或在旧条目注明适用差异/被替代关系。",
                         )
                     )
         return findings
@@ -387,6 +422,7 @@ class SemanticDuplicateRule(LintRule):
                             doc_id=primary_id,
                             message=f"Potential semantic duplicate with `{peer_id}` (cosine={sim:.2f}).",
                             detail="Consider consolidating overlapping knowledge into a single entry.",
+                            suggestion=f"对比高语义相似条目 `{primary_id}` 与 `{peer_id}`：合并重复结论，或在旧条目注明适用边界/替代关系。",
                         )
                     )
         return findings

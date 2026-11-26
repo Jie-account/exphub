@@ -3,11 +3,29 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
-from exphub.adapters import create_default_registry, default_exphub_guidance
-from exphub.core.config import ExpHubConfig, default_config_path
+from exphub.adapters import create_default_registry
+from exphub.core.config import (
+    ExpHubConfig,
+    LintRuleOverride,
+    default_config_path,
+    normalize_path,
+    save_config,
+)
+from exphub.core.guidance import (
+    GuidanceRule,
+    collect_compiled_guidance,
+    init_guidance_book,
+    load_guidance_book,
+    remove_guidance_rule,
+    save_guidance_book,
+    toggle_guidance_rule,
+    upsert_guidance_rule,
+)
 from exphub.core.indexer import reindex_repository
 from exphub.core.linter import resolve_rule_plan, run_lint
 from exphub.core.search import HybridSearchEngine
@@ -96,6 +114,33 @@ class DashboardService:
             return None
         return asdict(doc)
 
+    def reveal_file(self, doc_id: str, *, dry_run: bool = False) -> dict[str, Any]:
+        """Reveal a repository file in the OS file explorer with strict repo-containment checks."""
+        if not self.config.repo_path.strip():
+            raise ValueError("repo_path is not configured.")
+        repo_root = self.config.resolved_repo_path()
+        candidate = (repo_root / doc_id).resolve()
+        if not candidate.is_relative_to(repo_root):
+            raise ValueError("Access denied: target path escapes the configured repository.")
+        if not candidate.exists():
+            raise FileNotFoundError(f"File not found: {doc_id}")
+
+        if not dry_run:
+            if sys.platform == "win32":
+                # Passing "/select," and the path as separate args ensures paths with spaces/CJK work cleanly.
+                subprocess.Popen(["explorer.exe", "/select,", str(candidate)])
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", "-R", str(candidate)])
+            else:
+                subprocess.Popen(["xdg-open", str(candidate.parent)])
+
+        return {
+            "revealed": True,
+            "doc_id": doc_id,
+            "path": str(candidate),
+            "parent": str(candidate.parent),
+        }
+
     def get_lint(self, *, reindex_first: bool = False) -> dict[str, Any]:
         reindex_info: dict[str, Any] | None = None
         if reindex_first and self.config.repo_path:
@@ -124,6 +169,164 @@ class DashboardService:
         return {
             "preset": self.config.lint.preset,
             "rules": [asdict(s) for s in specs],
+        }
+
+    def get_config(self) -> dict[str, Any]:
+        """Return current ExpHubConfig together with live runtime and vector-cache metadata."""
+        embedder = self.search_engine.embedder
+        cached_vectors = 0
+        if embedder.is_enabled:
+            cached_vectors = len(
+                self.store.list_embeddings(embedder.provider, embedder.model_name, doc_kinds=None)
+            )
+        repo_path_str = self.config.repo_path.strip()
+        repo_exists = bool(repo_path_str and Path(repo_path_str).expanduser().exists())
+        return {
+            "config_path": str(self.config_path),
+            "guidance_path_resolved": str(self.config.resolved_guidance_path()),
+            "repo_exists": repo_exists,
+            "embedder_loaded": embedder.is_loaded,
+            "embedder_provider": embedder.provider,
+            "embedder_model": embedder.model_name,
+            "cached_vectors": cached_vectors,
+            "total_documents": int(self.store.get_stats().get("total_documents", 0)),
+            "api_key_present": bool(self.config.embedder.api.resolve_api_key()),
+            "config": self.config.model_dump(),
+        }
+
+    def update_config(self, patch: dict[str, Any]) -> dict[str, Any]:
+        """Validate, persist to config.toml, and hot-reload the search engine in place."""
+        merged = self.config.model_dump()
+
+        for scalar_key in ("repo_path", "db_path", "guidance_path", "schema_profile"):
+            if scalar_key in patch and patch[scalar_key] is not None:
+                merged[scalar_key] = str(patch[scalar_key]).strip()
+
+        for list_key in ("experience_dirs", "template_dirs", "ignored_dirs"):
+            if list_key in patch and patch[list_key] is not None:
+                raw_val = patch[list_key]
+                if isinstance(raw_val, str):
+                    items = [s.strip() for s in raw_val.split(",") if s.strip()]
+                else:
+                    items = [str(s).strip() for s in raw_val if str(s).strip()]
+                if items:
+                    merged[list_key] = items
+
+        if isinstance(patch.get("embedder"), dict):
+            emb_patch = patch["embedder"]
+            emb_cur = dict(merged["embedder"])
+            if "mode" in emb_patch:
+                emb_cur["mode"] = str(emb_patch["mode"]).strip()
+            if "fallback_to_fts" in emb_patch:
+                emb_cur["fallback_to_fts"] = bool(emb_patch["fallback_to_fts"])
+            if isinstance(emb_patch.get("local"), dict):
+                local_cur = dict(emb_cur["local"])
+                for k in ("model_name", "cache_dir"):
+                    if k in emb_patch["local"]:
+                        v = emb_patch["local"][k]
+                        local_cur[k] = (str(v).strip() or None) if k == "cache_dir" else str(v).strip()
+                if "idle_ttl_seconds" in emb_patch["local"]:
+                    local_cur["idle_ttl_seconds"] = int(emb_patch["local"]["idle_ttl_seconds"])
+                emb_cur["local"] = local_cur
+            if isinstance(emb_patch.get("api"), dict):
+                api_cur = dict(emb_cur["api"])
+                for k in ("base_url", "model", "api_key_env"):
+                    if k in emb_patch["api"]:
+                        api_cur[k] = str(emb_patch["api"][k]).strip()
+                if "timeout_seconds" in emb_patch["api"]:
+                    api_cur["timeout_seconds"] = float(emb_patch["api"]["timeout_seconds"])
+                emb_cur["api"] = api_cur
+            merged["embedder"] = emb_cur
+
+        if isinstance(patch.get("lint"), dict):
+            lint_patch = patch["lint"]
+            lint_cur = dict(merged["lint"])
+            if "preset" in lint_patch:
+                lint_cur["preset"] = str(lint_patch["preset"]).strip()
+            if isinstance(lint_patch.get("overrides"), dict):
+                lint_cur["overrides"] = lint_patch["overrides"]
+            merged["lint"] = lint_cur
+
+        new_config = ExpHubConfig.model_validate(merged)
+        save_config(new_config, self.config_path)
+
+        old_engine = self.search_engine
+        self.config = new_config
+        if new_config.resolved_db_path() != self.store.db_path:
+            old_engine.close()
+            self.store.close()
+            self.store = ExpHubStore(new_config.resolved_db_path())
+        else:
+            old_engine.close()
+        self.search_engine = HybridSearchEngine(self.config, self.store)
+
+        payload = self.get_config()
+        payload["saved"] = True
+        payload["needs_vector_reindex"] = (
+            self.config.embedder.mode != "none"
+            and payload["total_documents"] > 0
+            and payload["cached_vectors"] == 0
+        )
+        return payload
+
+    def unload_embedder(self) -> dict[str, Any]:
+        """Immediately release local ONNX weights from memory without changing config.toml."""
+        unloaded = self.search_engine.embedder.unload()
+        return {
+            "unloaded": unloaded,
+            "embedder_loaded": self.search_engine.embedder.is_loaded,
+            "embedder_mode": self.config.embedder.mode,
+        }
+
+    def update_lint_config(
+        self,
+        *,
+        preset: str | None = None,
+        rule_id: str | None = None,
+        enabled: bool | None = None,
+        severity: str | None = None,
+    ) -> dict[str, Any]:
+        """Update lint preset or toggle/re-grade an individual lint rule and persist to config.toml."""
+        lint_cfg = self.config.lint.model_copy(deep=True)
+        if preset is not None:
+            lint_cfg = lint_cfg.model_copy(update={"preset": preset})
+
+        if rule_id:
+            matched_custom = False
+            updated_custom = []
+            for cr in lint_cfg.custom_rules:
+                if cr.id == rule_id:
+                    matched_custom = True
+                    updates: dict[str, Any] = {}
+                    if enabled is not None:
+                        updates["enabled"] = bool(enabled)
+                    if severity is not None:
+                        updates["severity"] = severity
+                    updated_custom.append(cr.model_copy(update=updates))
+                else:
+                    updated_custom.append(cr)
+            if matched_custom:
+                lint_cfg = lint_cfg.model_copy(update={"custom_rules": updated_custom})
+            else:
+                overrides = dict(lint_cfg.overrides)
+                current = overrides.get(rule_id) or LintRuleOverride()
+                updates = {}
+                if enabled is not None:
+                    updates["enabled"] = bool(enabled)
+                if severity is not None:
+                    updates["severity"] = severity
+                overrides[rule_id] = current.model_copy(update=updates)
+                lint_cfg = lint_cfg.model_copy(update={"overrides": overrides})
+
+        new_config = ExpHubConfig.model_validate(
+            {**self.config.model_dump(), "lint": lint_cfg.model_dump()}
+        )
+        save_config(new_config, self.config_path)
+        self.config = new_config
+        return {
+            "saved": True,
+            "rules": self.get_rules(),
+            "lint": self.get_lint(reindex_first=False),
         }
 
     def get_graph(self) -> dict[str, Any]:
@@ -210,20 +413,119 @@ class DashboardService:
         )
         return asdict(res)
 
-    def get_sync_preview(self) -> dict[str, Any]:
-        """Return ready-to-copy MCP configs and compiled rule previews for all registered harnesses."""
+    def _guidance_feedback_map(self) -> dict[str, dict[str, int]]:
+        rows = self.store._conn.execute(
+            """
+            SELECT doc_id, outcome, COUNT(*) AS cnt
+            FROM telemetry_events
+            WHERE event_type = 'feedback' AND doc_id IS NOT NULL AND outcome IS NOT NULL
+            GROUP BY doc_id, outcome
+            """
+        ).fetchall()
+        result: dict[str, dict[str, int]] = {}
+        for row in rows:
+            doc_id = str(row["doc_id"])
+            result.setdefault(doc_id, {})[str(row["outcome"])] = int(row["cnt"])
+        return result
+
+    def get_guidance(self) -> dict[str, Any]:
+        g_path = self.config.resolved_guidance_path()
+        exists = g_path.exists()
+        book = load_guidance_book(g_path)
+        fb_map = self._guidance_feedback_map()
+        rules_payload = []
+        for rule in sorted(book.rules, key=lambda r: (r.priority, r.id)):
+            d = rule.model_dump()
+            d["feedback"] = fb_map.get(rule.id, {})
+            rules_payload.append(d)
+        return {
+            "guidance_path": str(g_path),
+            "exists": exists,
+            "settings": book.settings.model_dump(),
+            "rules": rules_payload,
+        }
+
+    def init_guidance(self, *, force: bool = False) -> dict[str, Any]:
+        g_path = self.config.resolved_guidance_path()
+        _, created = init_guidance_book(g_path, force=force)
+        payload = self.get_guidance()
+        payload["created"] = created
+        return payload
+
+    def upsert_guidance(self, raw_rule: dict[str, Any]) -> dict[str, Any]:
+        g_path = self.config.resolved_guidance_path()
+        rule = GuidanceRule.model_validate(raw_rule)
+        book = load_guidance_book(g_path)
+        updated = upsert_guidance_rule(book, rule)
+        save_guidance_book(updated, g_path)
+        return self.get_guidance()
+
+    def toggle_guidance(
+        self,
+        *,
+        rule_id: str | None = None,
+        enabled: bool | None = None,
+        include_builtin_workflow: bool | None = None,
+    ) -> dict[str, Any]:
+        g_path = self.config.resolved_guidance_path()
+        book = load_guidance_book(g_path)
+        if include_builtin_workflow is not None:
+            book = book.model_copy(
+                update={
+                    "settings": book.settings.model_copy(
+                        update={"include_builtin_workflow": bool(include_builtin_workflow)}
+                    )
+                }
+            )
+        if rule_id:
+            book, _ = toggle_guidance_rule(book, rule_id, enabled=enabled)
+        save_guidance_book(book, g_path)
+        return self.get_guidance()
+
+    def delete_guidance(self, rule_id: str) -> dict[str, Any]:
+        g_path = self.config.resolved_guidance_path()
+        book = load_guidance_book(g_path)
+        updated, removed = remove_guidance_rule(book, rule_id)
+        if removed:
+            save_guidance_book(updated, g_path)
+        payload = self.get_guidance()
+        payload["removed"] = removed
+        return payload
+
+    def _resolve_sync_dir(self, adapter_name: str, project_dir: str | None, scope: str) -> Path:
+        if scope == "user":
+            if adapter_name == "codex":
+                return (Path.home() / ".codex").resolve()
+            if adapter_name == "antigravity":
+                return (Path.home() / ".gemini" / "antigravity").resolve()
+            return Path.home().resolve()
+        if project_dir and project_dir.strip():
+            return normalize_path(project_dir.strip())
+        return self.config.resolved_repo_path() if self.config.repo_path else Path.cwd()
+
+    def get_sync_preview(
+        self,
+        *,
+        project_dir: str | None = None,
+        scope: str = "project",
+        tags: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Return ready-to-copy MCP configs and live compiled rule previews from guidance.toml."""
         registry = create_default_registry()
-        guidance = default_exphub_guidance()
+        g_path = self.config.resolved_guidance_path()
+        book = load_guidance_book(g_path)
+        guidance_items = collect_compiled_guidance(book, tags=tags)
         base_args = ["serve-mcp", "--config", str(self.config_path)]
-        repo_dir = self.config.resolved_repo_path() if self.config.repo_path else Path.cwd()
 
         adapters_payload: list[dict[str, Any]] = []
         for name in registry.list_names():
             adapter = registry.get(name)
-            compiled = adapter.compile_rules(guidance, repo_dir)
+            target_dir = self._resolve_sync_dir(adapter.name, project_dir, scope)
+            compiled = adapter.compile_rules(guidance_items, target_dir)
             adapters_payload.append(
                 {
                     "name": adapter.name,
+                    "target_dir": str(target_dir),
                     "mcp_config_text": adapter.format_mcp_config(self.exphub_command, base_args),
                     "compiled_files": [
                         {
@@ -238,11 +540,50 @@ class DashboardService:
 
         return {
             "config_path": str(self.config_path),
+            "guidance_path": str(g_path),
+            "guidance_exists": g_path.exists(),
             "repo_path": self.config.repo_path,
             "db_path": str(self.store.db_path),
             "schema_profile": self.config.schema_profile,
             "lint_preset": self.config.lint.preset,
             "embedder_mode": self.config.embedder.mode,
             "embedder_loaded": self.search_engine.embedder.is_loaded,
+            "scope": scope,
+            "active_guidance_count": len(guidance_items),
             "adapters": adapters_payload,
         }
+
+    def apply_sync(
+        self,
+        *,
+        harnesses: list[str] | None = None,
+        project_dir: str | None = None,
+        scope: str = "project",
+        tags: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Idempotently write compiled managed guidance blocks to disk for selected harnesses."""
+        registry = create_default_registry()
+        available = registry.list_names()
+        selected = available if not harnesses or "all" in harnesses else [h for h in harnesses if h in available]
+        if not selected:
+            raise ValueError(f"No valid harness adapters selected. Available: {', '.join(available)}")
+
+        book = load_guidance_book(self.config.resolved_guidance_path())
+        guidance_items = collect_compiled_guidance(book, tags=tags)
+        written: list[dict[str, str]] = []
+
+        for name in selected:
+            adapter = registry.get(name)
+            target_dir = self._resolve_sync_dir(adapter.name, project_dir, scope)
+            for gen in adapter.compile_rules(guidance_items, target_dir):
+                gen.target_path.parent.mkdir(parents=True, exist_ok=True)
+                gen.target_path.write_text(gen.content, encoding="utf-8")
+                written.append(
+                    {
+                        "harness": adapter.name,
+                        "target_path": str(gen.target_path),
+                        "description": gen.description,
+                    }
+                )
+
+        return {"applied": True, "scope": scope, "written_files": written}

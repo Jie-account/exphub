@@ -47,7 +47,7 @@ class SplashScreen:
         self,
         *,
         title: str = "ExpHub",
-        subtitle: str = "正在启动本地经验与引导引擎...",
+        subtitle: str = "正在启动 ExpHub 本地引擎...",
         enabled: bool = True,
     ) -> None:
         self._title = title

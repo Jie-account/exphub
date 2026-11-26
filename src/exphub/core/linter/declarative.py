@@ -63,6 +63,14 @@ class DeclarativeLintRule(LintRule):
                     detail = f"Required parsed field `{pattern}` is empty."
 
             if violated:
+                if kind == "forbidden_regex":
+                    suggestion = f"请移除或改写匹配禁用模式 `{pattern}` 的文本。"
+                elif kind == "required_regex":
+                    suggestion = f"请补充符合必需格式的内容（模式：`{pattern}`）。"
+                elif kind == "required_section":
+                    suggestion = f"请在文档中补充包含「{pattern}」的 Markdown 标题小节。"
+                else:
+                    suggestion = f"请补全文档必需字段 `{pattern}`。"
                 findings.append(
                     LintFinding(
                         rule_id=self.rule_id,
@@ -71,6 +79,7 @@ class DeclarativeLintRule(LintRule):
                         doc_id=doc.doc_id,
                         message=self._cfg.message,
                         detail=detail,
+                        suggestion=suggestion,
                     )
                 )
 

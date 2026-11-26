@@ -19,6 +19,7 @@ class LintFinding:
     doc_id: str
     message: str
     detail: str = ""
+    suggestion: str = ""
 
 
 @dataclass(frozen=True)

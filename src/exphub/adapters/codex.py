@@ -42,11 +42,26 @@ class CodexAdapter(HarnessAdapter):
     ) -> list[GeneratedFile]:
         target_path = project_dir.resolve() / "AGENTS.md"
         existing = target_path.read_text(encoding="utf-8") if target_path.exists() else None
-        selected = filter_guidance_for_harness(guidance_items, self.name)
+        selected = sorted(
+            filter_guidance_for_harness(guidance_items, self.name),
+            key=lambda item: (item.priority, item.item_id),
+        )
 
-        lines = ["## ExpHub Local Experience Guidance (Managed)", ""]
-        for item in selected:
-            lines.append(f"- **{item.title}** (`{item.item_id}`): {item.body}")
+        rules_part = [item for item in selected if item.category != "workflow"]
+        workflow_part = [item for item in selected if item.category == "workflow"]
+
+        lines = ["## ExpHub Local Experience & Personal Guidance (Managed)"]
+        if rules_part:
+            lines.extend(["", "### Personal Guidance Rules", ""])
+            for item in rules_part:
+                lines.append(f"- **{item.title}** (`{item.item_id}`): {item.body}")
+        if workflow_part:
+            lines.extend(["", "### ExpHub Workflow Directives", ""])
+            for item in workflow_part:
+                lines.append(f"- **{item.title}** (`{item.item_id}`): {item.body}")
+        if not rules_part and not workflow_part:
+            lines.extend(["", "_No active ExpHub guidance items configured for Codex._"])
+
         managed_body = "\n".join(lines)
 
         merged = merge_managed_block(

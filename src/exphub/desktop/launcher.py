@@ -39,7 +39,7 @@ _LOADING_HTML = """<!DOCTYPE html>
 </head>
 <body>
   <div class="title">ExpHub</div>
-  <div class="sub">正在连接本地经验与引导引擎...</div>
+  <div class="sub">正在连接 ExpHub 本地引擎...</div>
 </body>
 </html>
 """
@@ -319,7 +319,7 @@ def launch_desktop_client(
     try:
         if webview_mod is not None:
             win = webview_mod.create_window(
-                "ExpHub · 本地经验与引导客户端",
+                "ExpHub · 本地经验与 Agent 指令工作台",
                 html=_LOADING_HTML,
                 width=1240,
                 height=820,

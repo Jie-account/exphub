@@ -25,6 +25,8 @@ class GuidanceItem:
     title: str
     body: str
     scope: str = "global"
+    category: str = "rule"  # 'rule' (always-on) | 'workflow' (on-demand skill/playbook)
+    priority: int = 50
     target_harnesses: tuple[str, ...] = ()
     tags: tuple[str, ...] = ()
 
@@ -72,7 +74,7 @@ def merge_managed_block(
 
 
 def default_exphub_guidance() -> list[GuidanceItem]:
-    """Baseline progressive-disclosure & post-curation guidance shared across harnesses."""
+    """Baseline progressive-disclosure & post-curation workflow shared across harnesses."""
     return [
         GuidanceItem(
             item_id="exphub-proactive-recall",
@@ -84,6 +86,8 @@ def default_exphub_guidance() -> list[GuidanceItem]:
                 "when the summary matches, and log outcomes with `exphub.record_feedback`."
             ),
             scope="global",
+            category="workflow",
+            priority=5,
         ),
         GuidanceItem(
             item_id="exphub-curation-loop",
@@ -94,6 +98,8 @@ def default_exphub_guidance() -> list[GuidanceItem]:
                 "`exphub.lint_experience_base` after editing to verify links, index sync, and duplicates."
             ),
             scope="global",
+            category="workflow",
+            priority=6,
         ),
     ]
 

@@ -91,12 +91,51 @@ def create_web_app(
             return JSONResponse({"error": "Document not found", "id": entry_id}, status_code=404)
         return JSONResponse(doc)
 
+    async def api_reveal_file(request: Request) -> JSONResponse:
+        payload = await request.json()
+        doc_id = str(payload.get("doc_id", "")).strip()
+        if not doc_id:
+            return JSONResponse({"error": "doc_id is required"}, status_code=400)
+        try:
+            return JSONResponse(service.reveal_file(doc_id))
+        except FileNotFoundError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=404)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
     async def api_lint(request: Request) -> JSONResponse:
         reindex_first = request.query_params.get("reindex", "false").lower() == "true"
         return JSONResponse(service.get_lint(reindex_first=reindex_first))
 
     async def api_rules(_: Request) -> JSONResponse:
         return JSONResponse(service.get_rules())
+
+    async def api_rules_update(request: Request) -> JSONResponse:
+        payload = await request.json()
+        try:
+            return JSONResponse(
+                service.update_lint_config(
+                    preset=payload.get("preset"),
+                    rule_id=payload.get("rule_id"),
+                    enabled=payload.get("enabled"),
+                    severity=payload.get("severity"),
+                )
+            )
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
+    async def api_config_get(_: Request) -> JSONResponse:
+        return JSONResponse(service.get_config())
+
+    async def api_config_update(request: Request) -> JSONResponse:
+        payload = await request.json()
+        try:
+            return JSONResponse(service.update_config(payload))
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
+    async def api_config_unload_embedder(_: Request) -> JSONResponse:
+        return JSONResponse(service.unload_embedder())
 
     async def api_graph(_: Request) -> JSONResponse:
         return JSONResponse(service.get_graph())
@@ -105,8 +144,58 @@ def create_web_app(
         force = request.query_params.get("force", "false").lower() == "true"
         return JSONResponse(service.reindex(force=force))
 
-    async def api_sync_preview(_: Request) -> JSONResponse:
-        return JSONResponse(service.get_sync_preview())
+    async def api_sync_preview(request: Request) -> JSONResponse:
+        project = request.query_params.get("project") or None
+        scope = request.query_params.get("scope", "project")
+        tags_raw = request.query_params.get("tags", "")
+        tags = [t.strip() for t in tags_raw.split(",") if t.strip()] or None
+        return JSONResponse(service.get_sync_preview(project_dir=project, scope=scope, tags=tags))
+
+    async def api_sync_apply(request: Request) -> JSONResponse:
+        payload = await request.json()
+        harnesses = payload.get("harnesses")
+        project = payload.get("project") or None
+        scope = str(payload.get("scope", "project"))
+        tags = payload.get("tags") or None
+        try:
+            return JSONResponse(
+                service.apply_sync(harnesses=harnesses, project_dir=project, scope=scope, tags=tags)
+            )
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
+    async def api_guidance_get(_: Request) -> JSONResponse:
+        return JSONResponse(service.get_guidance())
+
+    async def api_guidance_init(request: Request) -> JSONResponse:
+        force = request.query_params.get("force", "false").lower() == "true"
+        return JSONResponse(service.init_guidance(force=force))
+
+    async def api_guidance_upsert(request: Request) -> JSONResponse:
+        payload = await request.json()
+        try:
+            return JSONResponse(service.upsert_guidance(payload))
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
+    async def api_guidance_toggle(request: Request) -> JSONResponse:
+        payload = await request.json()
+        try:
+            return JSONResponse(
+                service.toggle_guidance(
+                    rule_id=payload.get("id") or None,
+                    enabled=payload.get("enabled"),
+                    include_builtin_workflow=payload.get("include_builtin_workflow"),
+                )
+            )
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
+    async def api_guidance_delete(request: Request) -> JSONResponse:
+        rule_id = request.query_params.get("id", "").strip()
+        if not rule_id:
+            return JSONResponse({"error": "id is required"}, status_code=400)
+        return JSONResponse(service.delete_guidance(rule_id))
 
     async def api_feedback(request: Request) -> JSONResponse:
         payload = await request.json()
@@ -125,11 +214,22 @@ def create_web_app(
         Route("/api/overview", api_overview, methods=["GET"]),
         Route("/api/search", api_search, methods=["GET"]),
         Route("/api/document", api_document, methods=["GET"]),
+        Route("/api/reveal-file", api_reveal_file, methods=["POST"]),
         Route("/api/lint", api_lint, methods=["GET", "POST"]),
         Route("/api/rules", api_rules, methods=["GET"]),
+        Route("/api/rules/update", api_rules_update, methods=["POST"]),
+        Route("/api/config", api_config_get, methods=["GET"]),
+        Route("/api/config", api_config_update, methods=["POST"]),
+        Route("/api/config/unload-embedder", api_config_unload_embedder, methods=["POST"]),
         Route("/api/graph", api_graph, methods=["GET"]),
         Route("/api/reindex", api_reindex, methods=["POST"]),
         Route("/api/sync-preview", api_sync_preview, methods=["GET"]),
+        Route("/api/sync-apply", api_sync_apply, methods=["POST"]),
+        Route("/api/guidance", api_guidance_get, methods=["GET"]),
+        Route("/api/guidance/init", api_guidance_init, methods=["POST"]),
+        Route("/api/guidance/rule", api_guidance_upsert, methods=["POST"]),
+        Route("/api/guidance/rule", api_guidance_delete, methods=["DELETE"]),
+        Route("/api/guidance/toggle", api_guidance_toggle, methods=["POST"]),
         Route("/api/feedback", api_feedback, methods=["POST"]),
     ]
 

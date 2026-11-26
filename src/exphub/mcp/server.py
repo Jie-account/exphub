@@ -64,20 +64,62 @@ def build_dynamic_instructions(
 
 
 class ExpHubRuntime:
-    """Holds reusable SQLite store and lazy embedder across an MCP server session."""
+    """Holds reusable SQLite store and lazy embedder across an MCP server session.
+
+    When initialized from a `config.toml` file, automatically detects file mtime changes
+    so edits made in the Desktop Client (e.g., switching `none` <-> `local` or toggling
+    lint rules) take effect live on the next MCP tool call without restarting the harness.
+    """
 
     def __init__(
         self,
         config: ExpHubConfig,
         *,
+        config_path: Path | None = None,
         embedder: Embedder | None = None,
         default_harness: str | None = None,
     ) -> None:
         self.config = config
+        self.config_path = config_path.expanduser().resolve() if config_path is not None else None
+        self._config_mtime_ns: int | None = self._read_config_mtime()
+        self._custom_embedder = embedder is not None
         self.default_harness = resolve_default_harness(default_harness)
         self.store = ExpHubStore(config.resolved_db_path())
         self.embedder = embedder or create_embedder(config.embedder)
         self.search_engine = HybridSearchEngine(config, self.store, embedder=self.embedder)
+
+    def _read_config_mtime(self) -> int | None:
+        if self.config_path is None:
+            return None
+        try:
+            return self.config_path.stat().st_mtime_ns
+        except OSError:
+            return None
+
+    def reload_if_changed(self) -> bool:
+        """Hot-reload `config.toml` when its mtime changes on disk (< 0.05 ms no-op check)."""
+        current_mtime = self._read_config_mtime()
+        if current_mtime is None or current_mtime == self._config_mtime_ns:
+            return False
+        try:
+            new_config = load_config(self.config_path)
+        except Exception:
+            return False
+
+        self._config_mtime_ns = current_mtime
+        embedder_changed = (not self._custom_embedder) and (new_config.embedder != self.config.embedder)
+        db_changed = new_config.resolved_db_path() != self.store.db_path
+
+        if db_changed:
+            self.store.close()
+            self.store = ExpHubStore(new_config.resolved_db_path())
+        if embedder_changed:
+            self.embedder.close()
+            self.embedder = create_embedder(new_config.embedder)
+
+        self.config = new_config
+        self.search_engine = HybridSearchEngine(self.config, self.store, embedder=self.embedder)
+        return True
 
     def close(self) -> None:
         self.embedder.close()
@@ -92,9 +134,11 @@ def build_mcp_server(
     default_harness: str | None = None,
 ) -> tuple[MCPServer, ExpHubRuntime]:
     """Build and wire an MCPServer instance with metadata-aware instructions and tools."""
+    effective_cfg_path = config_path if config is None else None
     resolved_config = config or load_config(config_path)
     runtime = ExpHubRuntime(
         resolved_config,
+        config_path=effective_cfg_path,
         embedder=embedder,
         default_harness=default_harness,
     )
@@ -121,6 +165,7 @@ def build_mcp_server(
         giving generic advice or searching the web. Full Markdown bodies are omitted to save
         context; call `get_experience_detail` ONLY on entries whose summary matches the task.
         """
+        runtime.reload_if_changed()
         doc_kinds = None if include_all_kinds else ("experience",)
         effective_harness = (harness or "").strip() or runtime.default_harness
         response = runtime.search_engine.search(
@@ -175,6 +220,7 @@ def build_mcp_server(
         Call this before authoring or normalizing experience entries so your output conforms
         to the user's configured style profile and dynamic lint rules.
         """
+        runtime.reload_if_changed()
         return entry_template_as_dict(runtime.config, profile=profile)
 
     @mcp.tool()
@@ -188,6 +234,7 @@ def build_mcp_server(
         Runs an incremental reindex by default so newly created/edited Markdown files are
         checked immediately. Returns structured errors, warnings, info notes, and skipped rules.
         """
+        runtime.reload_if_changed()
         effective_harness = (harness or "").strip() or runtime.default_harness
         if reindex_first and runtime.config.repo_path:
             reindex_repository(runtime.config, runtime.store, embedder=runtime.embedder)
@@ -241,6 +288,7 @@ def build_mcp_server(
     @mcp.tool()
     def get_index_status() -> dict[str, Any]:
         """Inspect ExpHub index counts, metadata categories, embedder state, and default harness."""
+        runtime.reload_if_changed()
         stats = runtime.store.get_stats()
         return {
             "repo_path": runtime.config.repo_path,

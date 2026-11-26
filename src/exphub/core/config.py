@@ -188,6 +188,10 @@ class ExpHubConfig(BaseModel):
         default_factory=lambda: str(default_data_dir() / "index.db"),
         description="Path to the rebuildable SQLite index and telemetry database.",
     )
+    guidance_path: str = Field(
+        default="",
+        description="Optional path to guidance.toml (defaults to <repo_path>/.exphub/guidance.toml).",
+    )
     schema_profile: SchemaProfile = Field(
         default="generic",
         description="Document style profile: 'generic' (Frontmatter-friendly) or 'zh-natural'.",
@@ -214,6 +218,14 @@ class ExpHubConfig(BaseModel):
 
     def resolved_db_path(self) -> Path:
         return normalize_path(self.db_path)
+
+    def resolved_guidance_path(self) -> Path:
+        """Resolve guidance.toml: explicit config > <repo_path>/.exphub/guidance.toml > ~/.exphub/guidance.toml."""
+        if self.guidance_path.strip():
+            return normalize_path(self.guidance_path)
+        if self.repo_path.strip():
+            return self.resolved_repo_path() / ".exphub" / "guidance.toml"
+        return default_data_dir() / "guidance.toml"
 
 
 def default_config_path() -> Path:
@@ -243,6 +255,11 @@ def serialize_config_toml(config: ExpHubConfig) -> str:
         "# ExpHub configuration (Local-First Experience & Guidance Engine)",
         f'repo_path = "{_toml_escape(config.repo_path)}"',
         f'db_path = "{_toml_escape(config.db_path)}"',
+        *(
+            [f'guidance_path = "{_toml_escape(config.guidance_path)}"']
+            if config.guidance_path.strip()
+            else []
+        ),
         f'schema_profile = "{config.schema_profile}"',
         f"experience_dirs = {_toml_list(config.experience_dirs)}",
         f"template_dirs = {_toml_list(config.template_dirs)}",

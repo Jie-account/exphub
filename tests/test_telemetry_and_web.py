@@ -131,6 +131,102 @@ def test_dashboard_service_and_starlette_routes(tmp_path: Path) -> None:
         store.close()
 
 
+def test_dashboard_config_crud_lint_toggle_and_mcp_hot_reload(tmp_path: Path) -> None:
+    import os
+    import time
+
+    from exphub.core.config import load_config, save_config
+    from exphub.mcp.server import build_mcp_server
+
+    cfg, _ = _seed_analytics_repo(tmp_path)
+    cfg_path = tmp_path / "config.toml"
+    save_config(cfg, cfg_path)
+
+    web_app, service, store = create_web_app(config_path=cfg_path)
+    try:
+        route_paths = {route.path for route in web_app.routes}
+        assert {"/api/config", "/api/config/unload-embedder", "/api/rules/update"}.issubset(route_paths)
+
+        initial = service.get_config()
+        assert initial["config"]["embedder"]["mode"] == "none"
+        assert initial["repo_exists"] is True
+
+        # Switch embedder mode none -> local with custom TTL and verify persistence + rebuild
+        updated = service.update_config(
+            {
+                "embedder": {
+                    "mode": "local",
+                    "fallback_to_fts": True,
+                    "local": {"model_name": "BAAI/bge-small-zh-v1.5", "idle_ttl_seconds": 120},
+                }
+            }
+        )
+        assert updated["saved"] is True
+        assert updated["config"]["embedder"]["mode"] == "local"
+        assert updated["config"]["embedder"]["local"]["idle_ttl_seconds"] == 120
+        assert updated["needs_vector_reindex"] is True
+        assert service.search_engine.embedder.provider == "local"
+        assert load_config(cfg_path).embedder.mode == "local"
+
+        unloaded = service.unload_embedder()
+        assert unloaded["embedder_loaded"] is False
+
+        # Toggle an individual lint rule OFF and change severity via UI API
+        lint_res = service.update_lint_config(rule_id="broken-internal-link", enabled=False, severity="info")
+        assert lint_res["saved"] is True
+        reloaded = load_config(cfg_path)
+        assert reloaded.lint.overrides["broken-internal-link"].enabled is False
+        assert reloaded.lint.overrides["broken-internal-link"].severity == "info"
+
+        # Switch preset via UI API
+        preset_res = service.update_lint_config(preset="generic")
+        assert preset_res["rules"]["preset"] == "generic"
+        assert load_config(cfg_path).lint.preset == "generic"
+
+        # Verify reveal_file path-containment security & dry_run resolution
+        assert "/api/reveal-file" in route_paths
+        revealed = service.reveal_file("经验/工程与环境/gradle.md", dry_run=True)
+        assert revealed["revealed"] is True
+        assert revealed["path"].endswith("gradle.md")
+        try:
+            service.reveal_file("../../outside.txt", dry_run=True)
+            raise AssertionError("Expected ValueError for path traversal")
+        except ValueError:
+            pass
+
+        # Verify lint findings include actionable Chinese suggestions
+        bad_doc = Path(cfg.repo_path) / "经验" / "工程与环境" / "incomplete.md"
+        bad_doc.write_text("# 不完整条目\n", encoding="utf-8")
+        lint_report = service.get_lint(reindex_first=True)
+        assert lint_report["findings"]
+        assert all(f.get("suggestion") for f in lint_report["findings"])
+    finally:
+        service.close()
+        store.close()
+
+    # Verify MCP server hot-reloads config.toml changes on disk without restart
+    mcp, runtime = build_mcp_server(config_path=cfg_path)
+    try:
+        tools = {t.name: t for t in mcp._tool_manager.list_tools()}
+        status_before = tools["get_index_status"].fn()
+        assert status_before["embedder_mode"] == "local"
+        assert status_before["lint_preset"] == "generic"
+
+        # Mutate config.toml externally (simulating Desktop Client save) and bump mtime
+        disk_cfg = load_config(cfg_path)
+        disk_cfg.embedder.mode = "none"
+        disk_cfg.lint.preset = "zh-k-rules"
+        save_config(disk_cfg, cfg_path)
+        bumped = time.time() + 2.0
+        os.utime(cfg_path, (bumped, bumped))
+
+        status_after = tools["get_index_status"].fn()
+        assert status_after["embedder_mode"] == "none"
+        assert status_after["lint_preset"] == "zh-k-rules"
+    finally:
+        runtime.close()
+
+
 def test_cli_stats_command(tmp_path: Path) -> None:
     cfg, _ = _seed_analytics_repo(tmp_path)
     cfg_path = tmp_path / "config.toml"

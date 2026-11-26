@@ -1,7 +1,7 @@
 # ExpHub 待做事项与扩展方向清单（Roadmap & Backlog）
 
 > **文档职责**：集中维护 ExpHub 的**已规划待做项**与**可选扩展方向**（单一真相源），便于随个人长期使用与 SRTP 推进按优先级勾选迭代；架构现状见 [architecture.md](architecture.md)，工程评测数据见 [`eval/`](../eval/README.md)，汇报材料仅引用本清单。  
-> **最近更新**：2026-11-25（基于 v0.3.1 + 实验 3 完成状态）
+> **最近更新**：2026-11-26（基于 v0.4.0 个人引导中心与客户端可视化设置完成状态）
 
 ---
 
@@ -26,8 +26,8 @@
 
 ### 2.1 日常长期自用体验增强
 - [ ] **Antigravity 真实挂载与双端实测**：将 `exphub` 正式挂载进 Antigravity 并跑一轮与 Codex 同题对照实测，让遥测看板产出真实的双 Harness（`codex` + `antigravity`）对比数据。
-- [ ] **个人引导规则（Guidance）集中管理源**：新增独立的个人引导配置源（如 `guidance.toml` 或引导目录），将“针对 Codex 避免过度防御性编程”等跨项目纠偏规则集中维护，由 `exphub sync` 按目标 Harness 精准编译分发。
-- [ ] **桌面客户端可视化配置编辑**：在「Harness 与配置」面板支持直接开关动态 Lint 规则、切换 `none / local / api`、调整 `idle_ttl_seconds` 并写回 `config.toml`。
+- [x] **个人引导规则（Guidance）集中管理源**：已完成 v0.4（`<repo>/.exphub/guidance.toml`、`exphub guidance` CLI、`CodexAdapter`/`AntigravityAdapter` 按 `rule`/`workflow` 语义分流编译，以及桌面客户端独立「个人引导」管理与同步预览/写入面板）。
+- [x] **桌面客户端可视化配置编辑**：已完成 v0.4.0（顶栏右上角「⚙ 设置」抽屉支持 `none / local / api` 检索模式切换、模型空闲卸载与即时释放内存、仓库路径与解析风格编辑；「质量体检」页支持就地启停/调级单条检测项与切换预设；MCP Server 自动监听 `config.toml` `mtime` 热生效）。
 - [ ] **经验库文件变动自动监听（Auto-Reindex）**：在 MCP 会话或桌面客户端运行期间监听经验库 `.md` 变动，保存后自动触发增量 `reindex` 与向量更新。
 - [ ] **多语言本地 ONNX 模型对照实验**：测试轻量多语言模型（如 `intfloat/multilingual-e5-small` 等）与 `BAAI/bge-small-zh-v1.5` 的对比，评估中英混排报错与长语义题（如 Q10）的召回提升空间。
 
