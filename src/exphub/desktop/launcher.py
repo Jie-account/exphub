@@ -1,4 +1,4 @@
-"""Desktop client launcher: pywebview native window + Edge --app fallback + single-instance guard."""
+"""Fast, zero-console desktop client launcher with stdlib single-instance guard & parallel boot."""
 
 from __future__ import annotations
 
@@ -11,18 +11,38 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 import webbrowser
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
-import httpx
-import uvicorn
-
-from exphub.core.config import default_config_path, normalize_path
-from exphub.web import create_web_app
+from exphub.desktop.splash import SplashScreen
 
 DesktopBackend = Literal["auto", "webview", "edge"]
+
+_LOADING_HTML = """<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<style>
+  body {
+    margin: 0; height: 100vh; display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    background: #0f172a; color: #e2e8f0;
+    font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+  }
+  .title { font-size: 24px; font-weight: 700; color: #38bdf8; margin-bottom: 10px; }
+  .sub { font-size: 13px; color: #94a3b8; }
+</style>
+</head>
+<body>
+  <div class="title">ExpHub</div>
+  <div class="sub">正在连接本地经验与引导引擎...</div>
+</body>
+</html>
+"""
 
 
 @dataclass(frozen=True)
@@ -34,21 +54,33 @@ class RunningInstance:
     config_path: str
 
 
-def resolve_desktop_config_path(explicit: Path | None = None) -> Path:
-    """Resolve config.toml cleanly for GUI launches from any working directory."""
-    if explicit is not None:
-        return normalize_path(explicit)
+def _normalize_path(path: str | Path) -> Path:
+    return Path(path).expanduser().resolve()
+
+
+def _default_config_path_fast() -> Path:
     env_cfg = os.environ.get("EXPHUB_CONFIG")
     if env_cfg:
-        return normalize_path(env_cfg)
+        return _normalize_path(env_cfg)
+    env_home = os.environ.get("EXPHUB_HOME")
+    base = _normalize_path(env_home) if env_home else (Path.home() / ".exphub").resolve()
+    return base / "config.toml"
+
+
+def resolve_desktop_config_path(explicit: Path | None = None) -> Path:
+    """Resolve config.toml using stdlib only (avoids eager pydantic import on cold start)."""
+    if explicit is not None:
+        return _normalize_path(explicit)
+    env_cfg = os.environ.get("EXPHUB_CONFIG")
+    if env_cfg:
+        return _normalize_path(env_cfg)
     local_cfg = (Path.cwd() / ".exphub" / "config.toml").resolve()
     if local_cfg.exists():
         return local_cfg
-    # Check workspace root relative to package editable install if applicable
-    pkg_root_cfg = (Path(__file__).resolve().parents[3] / ".exphub" / "config.toml")
+    pkg_root_cfg = Path(__file__).resolve().parents[3] / ".exphub" / "config.toml"
     if pkg_root_cfg.exists():
         return pkg_root_cfg
-    return default_config_path()
+    return _default_config_path_fast()
 
 
 def instance_state_path(config_path: Path) -> Path:
@@ -67,7 +99,22 @@ def pick_available_port(host: str = "127.0.0.1", preferred: int = 8766) -> int:
     return preferred
 
 
-def probe_running_instance(state_file: Path, timeout: float = 0.8) -> RunningInstance | None:
+def _http_json_request(
+    method: str,
+    url: str,
+    *,
+    timeout: float = 0.8,
+) -> tuple[int, dict[str, Any]]:
+    """Zero-dependency loopback HTTP helper (replaces ~470 ms `import httpx`)."""
+    data = b"" if method.upper() == "POST" else None
+    req = urllib.request.Request(url, data=data, method=method.upper())
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        raw = resp.read().decode("utf-8", errors="replace")
+        payload = json.loads(raw) if raw.strip() else {}
+        return int(resp.status), payload
+
+
+def probe_running_instance(state_file: Path, timeout: float = 0.6) -> RunningInstance | None:
     """Check whether an existing ExpHub desktop instance is alive and healthy."""
     if not state_file.exists():
         return None
@@ -82,8 +129,8 @@ def probe_running_instance(state_file: Path, timeout: float = 0.8) -> RunningIns
         return None
 
     try:
-        resp = httpx.get(f"{url}/api/health", timeout=timeout)
-        if resp.status_code == 200 and resp.json().get("app") == "exphub":
+        status_code, payload = _http_json_request("GET", f"{url}/api/health", timeout=timeout)
+        if status_code == 200 and payload.get("app") == "exphub":
             return RunningInstance(url=url, port=port, pid=pid, mode=mode, config_path=cfg)
     except Exception:
         pass
@@ -93,8 +140,8 @@ def probe_running_instance(state_file: Path, timeout: float = 0.8) -> RunningIns
 def wake_running_instance(instance: RunningInstance) -> bool:
     """Bring an already-running ExpHub desktop instance to the foreground."""
     try:
-        resp = httpx.post(f"{instance.url}/api/focus", timeout=1.0)
-        if resp.status_code == 200:
+        status_code, _ = _http_json_request("POST", f"{instance.url}/api/focus", timeout=1.0)
+        if status_code == 200:
             if instance.mode == "edge":
                 _open_edge_app_window(instance.url)
             return True
@@ -149,25 +196,27 @@ def _find_edge_or_chrome() -> str | None:
 def _open_edge_app_window(url: str) -> bool:
     browser_exe = _find_edge_or_chrome()
     if browser_exe:
-        subprocess.Popen(
-            [browser_exe, f"--app={url}", "--window-size=1240,820"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
+        kwargs: dict[str, Any] = {
+            "stdout": subprocess.DEVNULL,
+            "stderr": subprocess.DEVNULL,
+        }
+        if sys.platform == "win32":
+            kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+        subprocess.Popen([browser_exe, f"--app={url}", "--window-size=1240,820"], **kwargs)
         return True
     webbrowser.open(url)
     return False
 
 
-def _wait_until_healthy(url: str, timeout_seconds: float = 8.0) -> bool:
+def _wait_until_healthy(url: str, timeout_seconds: float = 12.0) -> bool:
     deadline = time.monotonic() + timeout_seconds
     while time.monotonic() < deadline:
         try:
-            resp = httpx.get(f"{url}/api/health", timeout=0.5)
-            if resp.status_code == 200:
+            status_code, _ = _http_json_request("GET", f"{url}/api/health", timeout=0.4)
+            if status_code == 200:
                 return True
         except Exception:
-            time.sleep(0.1)
+            time.sleep(0.08)
     return False
 
 
@@ -178,34 +227,30 @@ def launch_desktop_client(
     preferred_port: int = 8766,
     backend: DesktopBackend = "auto",
     edge_idle_exit_seconds: float = 18.0,
+    show_splash: bool = True,
 ) -> int:
-    """Launch ExpHub as a single-instance desktop client (pywebview native -> Edge --app fallback)."""
+    """Launch ExpHub with instant splash feedback and parallel HTTP + WebView2 startup."""
     resolved_cfg = resolve_desktop_config_path(config_path)
     state_file = instance_state_path(resolved_cfg)
 
+    # Fast path (~30 ms, stdlib only): wake already-running instance without heavy imports
     existing = probe_running_instance(state_file)
     if existing is not None:
         wake_running_instance(existing)
         return 0
 
-    webview_mod = None
-    if backend in ("auto", "webview"):
-        try:
-            import webview as _webview  # type: ignore[import-not-found]
+    # Lane 1: Pop borderless splash card immediately before any heavy imports
+    splash = SplashScreen(enabled=show_splash)
+    splash.start()
 
-            webview_mod = _webview
-        except ImportError:
-            if backend == "webview":
-                raise RuntimeError(
-                    "pywebview is not installed. Run `uv sync --extra desktop` or use `--backend edge`."
-                )
-
-    effective_mode = "webview" if webview_mod is not None else "edge"
     port = pick_available_port(host=host, preferred=preferred_port)
     url = f"http://{host}:{port}"
 
-    window_ref: dict[str, object] = {}
+    window_ref: dict[str, Any] = {}
+    server_holder: dict[str, Any] = {}
+    server_error: list[BaseException] = []
     last_heartbeat = [time.monotonic()]
+    mode_holder = ["webview" if backend in ("auto", "webview") else "edge"]
 
     def _on_focus() -> None:
         win = window_ref.get("window")
@@ -226,52 +271,96 @@ def launch_desktop_client(
     def _on_heartbeat() -> None:
         last_heartbeat[0] = time.monotonic()
 
-    web_app, service, store = create_web_app(
-        config_path=resolved_cfg,
-        on_focus=_on_focus,
-        on_heartbeat=_on_heartbeat,
-        desktop_mode=effective_mode,
-    )
+    # Lane 2: Import uvicorn + exphub.web and start local HTTP server in parallel
+    def _run_http_server() -> None:
+        try:
+            import uvicorn
 
-    uv_config = uvicorn.Config(web_app, host=host, port=port, log_level="warning")
-    server = uvicorn.Server(uv_config)
-    server.install_signal_handlers = lambda: None  # type: ignore[method-assign]
+            from exphub.web import create_web_app
 
-    server_thread = threading.Thread(target=server.run, name="exphub-desktop-http", daemon=True)
+            web_app, service, store = create_web_app(
+                config_path=resolved_cfg,
+                on_focus=_on_focus,
+                on_heartbeat=_on_heartbeat,
+                desktop_mode=mode_holder[0],
+            )
+            server_holder["service"] = service
+            server_holder["store"] = store
+
+            uv_config = uvicorn.Config(web_app, host=host, port=port, log_level="warning")
+            server = uvicorn.Server(uv_config)
+            server.install_signal_handlers = lambda: None  # type: ignore[method-assign]
+            server_holder["server"] = server
+            server.run()
+        except BaseException as exc:  # pragma: no cover - defensive background thread capture
+            server_error.append(exc)
+
+    server_thread = threading.Thread(target=_run_http_server, name="exphub-desktop-http", daemon=True)
     server_thread.start()
 
-    if not _wait_until_healthy(url):
-        server.should_exit = True
-        service.close()
-        store.close()
-        raise RuntimeError(f"ExpHub local server failed to start on {url}")
+    # Lane 3 (Main thread): Import pywebview in parallel with HTTP server startup
+    webview_mod = None
+    if backend in ("auto", "webview"):
+        try:
+            import webview as _webview  # type: ignore[import-not-found]
 
+            webview_mod = _webview
+        except ImportError:
+            if backend == "webview":
+                splash.close()
+                raise RuntimeError(
+                    "pywebview is not installed. Run `uv sync --extra desktop` or use `--backend edge`."
+                )
+
+    effective_mode = "webview" if webview_mod is not None else "edge"
+    mode_holder[0] = effective_mode
     pid = os.getpid()
-    _write_instance_state(
-        state_file,
-        RunningInstance(
-            url=url,
-            port=port,
-            pid=pid,
-            mode=effective_mode,
-            config_path=str(resolved_cfg),
-        ),
-    )
 
     try:
         if webview_mod is not None:
             win = webview_mod.create_window(
                 "ExpHub · 本地经验与引导客户端",
-                url,
+                html=_LOADING_HTML,
                 width=1240,
                 height=820,
                 min_size=(920, 620),
+                background_color="#0f172a",
             )
             window_ref["window"] = win
-            webview_mod.start()
+
+            def _on_webview_ready() -> None:
+                # Close splash as soon as the native window is alive, then navigate once HTTP is ready
+                splash.close()
+                if _wait_until_healthy(url, timeout_seconds=12.0):
+                    _write_instance_state(
+                        state_file,
+                        RunningInstance(
+                            url=url,
+                            port=port,
+                            pid=pid,
+                            mode=effective_mode,
+                            config_path=str(resolved_cfg),
+                        ),
+                    )
+                    win.load_url(url)
+
+            webview_mod.start(_on_webview_ready)
         else:
+            if not _wait_until_healthy(url, timeout_seconds=12.0):
+                err_msg = f": {server_error[0]}" if server_error else ""
+                raise RuntimeError(f"ExpHub local server failed to start on {url}{err_msg}")
+            _write_instance_state(
+                state_file,
+                RunningInstance(
+                    url=url,
+                    port=port,
+                    pid=pid,
+                    mode=effective_mode,
+                    config_path=str(resolved_cfg),
+                ),
+            )
+            splash.close()
             _open_edge_app_window(url)
-            # Wait until page heartbeat stops after user closes the standalone window
             grace_until = time.monotonic() + max(edge_idle_exit_seconds, 20.0)
             while server_thread.is_alive():
                 time.sleep(1.0)
@@ -279,17 +368,24 @@ def launch_desktop_client(
                 if now > grace_until and (now - last_heartbeat[0]) > edge_idle_exit_seconds:
                     break
     finally:
-        server.should_exit = True
+        splash.close()
+        srv = server_holder.get("server")
+        if srv is not None:
+            srv.should_exit = True
         server_thread.join(timeout=3.0)
         _clear_instance_state(state_file, pid)
-        service.close()
-        store.close()
+        svc = server_holder.get("service")
+        if svc is not None:
+            svc.close()
+        st = server_holder.get("store")
+        if st is not None:
+            st.close()
 
     return 0
 
 
 def main(argv: list[str] | None = None) -> None:
-    """GUI entrypoint (`exphub-app`) invoked directly by desktop/taskbar shortcuts."""
+    """GUI entrypoint (`exphub-app` / `pythonw -m exphub.desktop`)."""
     parser = argparse.ArgumentParser(description="ExpHub Desktop Client")
     parser.add_argument("--config", "-c", type=Path, default=None, help="Path to ExpHub config.toml")
     parser.add_argument("--port", type=int, default=8766, help="Preferred local loopback port")
@@ -299,12 +395,18 @@ def main(argv: list[str] | None = None) -> None:
         default="auto",
         help="Desktop window backend: auto (pywebview -> edge), webview, or edge",
     )
+    parser.add_argument(
+        "--no-splash",
+        action="store_true",
+        help="Disable the borderless startup splash card.",
+    )
     args = parser.parse_args(argv)
     raise SystemExit(
         launch_desktop_client(
             config_path=args.config,
             preferred_port=args.port,
             backend=args.backend,
+            show_splash=not args.no_splash,
         )
     )
 

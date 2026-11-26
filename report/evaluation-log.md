@@ -79,6 +79,38 @@
 
 ---
 
+## 实验 4：Windows 桌面客户端零终端与启动提速工程优化（2026-11-26）
+
+### 4.1 真实使用痛点
+1. **仍经过终端弹窗**：点击桌面/开始菜单/任务栏快捷方式时仍会弹出控制台终端窗口，且终端输出 `<frozen runpy>:128: RuntimeWarning: 'exphub.desktop.launcher' found in sys.modules...` 警告；
+2. **冷启动体感偏慢且缺乏反馈**：点击快捷方式后约 **3.5–4.5 秒** 内无任何界面响应，用户难以判断程序是否已触发启动。
+
+### 4.2 实测根因定位（4 项底层问题）
+通过 PE 子系统头解析、子进程探针与模块级耗时拆解，逐一锁定真实根因：
+1. **`uv 0.8.14` Windows `pythonw.exe` 跳板缺陷**：虽然 `.venv\Scripts\pythonw.exe` 自身为 GUI 子系统（`PE subsystem=2`），但实测其拉起的底层进程 `sys._base_executable` 实际指向 **`Python313\python.exe`（控制台子系统）**，导致点击快捷方式必然弹出黑窗；
+2. **`runpy` 模块预导入冲突**：`desktop/__init__.py` 急切导入 `exphub.desktop.launcher`，以 `-m exphub.desktop.launcher` 执行时触发标准库 `RuntimeWarning`；
+3. **串行重依赖导入拖慢冷启动**：启动器顶层串行导入耗时合计 **1,297.2 ms**（其中仅用于单实例 `/api/health` 探测的 `import httpx` 就占 **469.5 ms**，`import exphub.web` 占 **399.2 ms**），随后再串行等待 Uvicorn 就绪并初始化 `pywebview` / .NET CLR / WebView2；
+4. **Python 3.13 venv 下 `tkinter` 路径缺陷**：初版基于 `tkinter` 的启动卡在当前 venv 报 `_tkinter.TclError: Can't find a usable init.tcl` 而被异常捕获静默跳过（且 `import tkinter` 本身需 384.7 ms）。
+
+### 4.3 优化方案与排障过程
+1. **彻底零终端启动（绕开 `uv` 跳板）**：快捷方式直接指向原生基础 CPython `Python313\pythonw.exe`（`PE subsystem=2`）+ 自动生成的轻量 `.exphub\launch_desktop.pyw` 挂载 `.venv/Lib/site-packages`；同步将桌面、开始菜单与已固定任务栏（`User Pinned\TaskBar`）三处快捷方式一并刷新；
+2. **彻底消除 `RuntimeWarning`**：将 `desktop/__init__.py` 改为 PEP 562 懒导出并新增 `desktop/__main__.py`；
+3. **三路并行冷启动 + 砍掉重依赖**：启动器顶层仅保留标准库，用 `urllib.request` 替代 `httpx`；将「启动卡线程 + 后台 Uvicorn/Web 线程 + 主线程 WebView2 初始化」三路并行，二次点击唤醒已有实例仅走标准库快路径；
+4. **纯 Win32 原生启动卡（`ctypes` + `user32`/`gdi32`）**：放弃 `tkinter`，改用纯 Win32 `CreateWindowExW` 绘制居中暗色无边框启动卡；实测排查并补齐 64 位 Windows `HINSTANCE` 等指针 `argtypes` 签名（修复 `OverflowError`）后，零外部依赖稳定弹出原生窗口。
+
+### 4.4 优化前后量化对比
+
+| 指标 | 优化前（v0.3.1） | 优化后（v0.3.2） | 改善效果 |
+|---|---|---|---|
+| **终端黑窗弹窗** | 每次点击均弹终端（`uv` 跳板拉起 `python.exe`） | **0 弹窗**（直连原生 `pythonw.exe` GUI 子系统） | 彻底消除 |
+| **`runpy` RuntimeWarning** | 每次启动输出警告 | **0 警告**（`rc=0, stderr=''`，单测回归锁定） | 彻底消除 |
+| **启动器冷导入耗时** | **1,297.2 ms**（串行加载 `httpx`/`uvicorn`/`web`） | **296.7 ms**（仅标准库顶层导入） | **提速 4.3×（省 ~1,000 ms）** |
+| **首帧视觉反馈耗时** | 约 **3,500–4,500 ms** 无响应白等 | **59.5 ms** 弹出原生 Win32 启动卡（`hwnd` 实测） | **点击即见反馈** |
+| **启动架构** | 串行：导入 → Uvicorn → WebView2 | **三路并行**：Win32 启动卡 + Uvicorn + WebView2 | 缩短真实开窗等待 |
+| **测试覆盖** | 32 passed | **34 passed**（新增零警告与启动卡回归测试） | 全部通过 |
+
+---
+
 ## 后续计划记录的实验
 
-- **实验 4**：基线（纯文档嵌套库）vs ExpHub（扩容至 100+ 模拟条目）的 Token 消耗、检索轮次与动态规则 Linter 检出率对比（工程数据同样独立沉淀至 `eval/`）。
+- **实验 5**：基线（纯文档嵌套库）vs ExpHub（扩容至 100+ 模拟条目）的 Token 消耗、检索轮次与动态规则 Linter 检出率对比（工程数据同样独立沉淀至 `eval/`）。

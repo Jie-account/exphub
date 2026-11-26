@@ -1,9 +1,10 @@
-"""Tests for ExpHub desktop client icon, single-instance guard, shortcuts, and sync preview."""
+"""Tests for ExpHub desktop client icon, splash, zero-warning entrypoint, single-instance guard & shortcuts."""
 
 from __future__ import annotations
 
 import json
 import struct
+import subprocess
 import sys
 from pathlib import Path
 
@@ -11,8 +12,6 @@ from typer.testing import CliRunner
 
 from exphub.cli.main import app
 from exphub.core.config import ExpHubConfig, LintConfig, save_config
-from exphub.core.indexer import reindex_repository
-from exphub.core.store import ExpHubStore
 from exphub.desktop.icon import generate_exphub_ico
 from exphub.desktop.launcher import (
     RunningInstance,
@@ -21,7 +20,8 @@ from exphub.desktop.launcher import (
     resolve_desktop_config_path,
     wake_running_instance,
 )
-from exphub.desktop.shortcut import install_desktop_shortcuts
+from exphub.desktop.shortcut import install_desktop_shortcuts, resolve_gui_launch_target
+from exphub.desktop.splash import SplashScreen
 from exphub.web import create_web_app
 
 
@@ -33,8 +33,26 @@ def test_generate_exphub_ico_valid_header_and_size(tmp_path: Path) -> None:
     assert (reserved, ico_type, count) == (0, 1, 1)
     width, height = raw[6], raw[7]
     assert (width, height) == (32, 32)
-    # 6 header + 16 entry + 40 DIB + 32*32*4 pixels + 32*4 mask = 4286 bytes
     assert len(raw) == 4286
+
+
+def test_desktop_module_has_zero_runpy_runtime_warning() -> None:
+    """Running `-m exphub.desktop` or `-m exphub.desktop.launcher` must emit zero RuntimeWarning."""
+    for mod in ("exphub.desktop", "exphub.desktop.launcher"):
+        proc = subprocess.run(
+            [sys.executable, "-m", mod, "--help"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+        assert "RuntimeWarning" not in proc.stderr
+
+
+def test_splash_screen_disabled_noop() -> None:
+    splash = SplashScreen(enabled=False)
+    splash.start()
+    splash.close()
 
 
 def test_resolve_desktop_config_path_prefers_explicit_then_local(tmp_path: Path, monkeypatch) -> None:
@@ -66,26 +84,15 @@ def test_single_instance_probe_and_wake(tmp_path: Path, monkeypatch) -> None:
         encoding="utf-8",
     )
 
-    class _FakeResp:
-        def __init__(self, status_code: int, payload: dict):
-            self.status_code = status_code
-            self._payload = payload
-
-        def json(self) -> dict:
-            return self._payload
-
     called: list[str] = []
 
-    def _fake_get(url: str, timeout: float = 1.0):
-        called.append(f"GET {url}")
-        return _FakeResp(200, {"status": "ok", "app": "exphub"})
+    def _fake_http(method: str, url: str, *, timeout: float = 0.8):
+        called.append(f"{method} {url}")
+        if method == "GET":
+            return 200, {"status": "ok", "app": "exphub"}
+        return 200, {"focused": True}
 
-    def _fake_post(url: str, timeout: float = 1.0):
-        called.append(f"POST {url}")
-        return _FakeResp(200, {"focused": True})
-
-    monkeypatch.setattr("exphub.desktop.launcher.httpx.get", _fake_get)
-    monkeypatch.setattr("exphub.desktop.launcher.httpx.post", _fake_post)
+    monkeypatch.setattr("exphub.desktop.launcher._http_json_request", _fake_http)
 
     running = probe_running_instance(state_file)
     assert running == RunningInstance(
@@ -145,6 +152,11 @@ def test_windows_shortcut_creation_in_custom_dir(tmp_path: Path) -> None:
     cfg_path.parent.mkdir(parents=True)
     cfg_path.write_text("", encoding="utf-8")
     out_dir = tmp_path / "shortcuts"
+
+    exe, args = resolve_gui_launch_target(cfg_path)
+    assert exe.name.lower() in ("exphub-app.exe", "pythonw.exe")
+    if exe.name.lower() == "pythonw.exe":
+        assert ("launch_desktop.pyw" in args) or args.startswith("-m exphub.desktop ")
 
     created = install_desktop_shortcuts(
         config_path=cfg_path,
