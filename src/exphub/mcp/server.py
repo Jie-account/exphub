@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from mcp.server.mcpserver import MCPServer
+from mcp.types import ToolAnnotations
 
 from exphub.core.config import ExpHubConfig, load_config
 from exphub.core.embedder import Embedder, create_embedder
@@ -149,7 +150,20 @@ def build_mcp_server(
         instructions=dynamic_instructions,
     )
 
-    @mcp.tool()
+    _READ_ONLY_LOCAL = ToolAnnotations(
+        read_only_hint=True,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    )
+    _FEEDBACK_WRITE = ToolAnnotations(
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=False,
+        open_world_hint=False,
+    )
+
+    @mcp.tool(annotations=_READ_ONLY_LOCAL)
     def search_experiences(
         query: str,
         category: str | None = None,
@@ -184,7 +198,7 @@ def build_mcp_server(
             "hits": [asdict(hit) for hit in response.hits],
         }
 
-    @mcp.tool()
+    @mcp.tool(annotations=_READ_ONLY_LOCAL)
     def get_experience_detail(entry_id: str, harness: str | None = None) -> dict[str, Any]:
         """Expand the full Markdown content of a specific experience entry by doc_id/rel_path."""
         doc = runtime.store.get_document(entry_id)
@@ -211,7 +225,7 @@ def build_mcp_server(
             "content": doc.content,
         }
 
-    @mcp.tool()
+    @mcp.tool(annotations=_READ_ONLY_LOCAL)
     def get_entry_template(
         profile: Literal["generic", "zh-natural"] | None = None,
     ) -> dict[str, Any]:
@@ -223,7 +237,7 @@ def build_mcp_server(
         runtime.reload_if_changed()
         return entry_template_as_dict(runtime.config, profile=profile)
 
-    @mcp.tool()
+    @mcp.tool(annotations=_READ_ONLY_LOCAL)
     def lint_experience_base(
         target_path: str | None = None,
         reindex_first: bool = True,
@@ -259,7 +273,7 @@ def build_mcp_server(
             "findings": [asdict(f) for f in report.findings],
         }
 
-    @mcp.tool()
+    @mcp.tool(annotations=_FEEDBACK_WRITE)
     def record_feedback(
         entry_id: str,
         outcome: str,
@@ -285,7 +299,7 @@ def build_mcp_server(
             "harness": effective_harness,
         }
 
-    @mcp.tool()
+    @mcp.tool(annotations=_READ_ONLY_LOCAL)
     def get_index_status() -> dict[str, Any]:
         """Inspect ExpHub index counts, metadata categories, embedder state, and default harness."""
         runtime.reload_if_changed()

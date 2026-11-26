@@ -497,7 +497,7 @@ class DashboardService:
             if adapter_name == "codex":
                 return (Path.home() / ".codex").resolve()
             if adapter_name == "antigravity":
-                return (Path.home() / ".gemini" / "antigravity").resolve()
+                return (Path.home() / ".gemini" / "config").resolve()
             return Path.home().resolve()
         if project_dir and project_dir.strip():
             return normalize_path(project_dir.strip())

@@ -13,7 +13,7 @@
 - [ ] **GitHub Release 打包与发布流程**：补齐 `.whl` / 可执行发行包构建脚本与发布说明（关联：[architecture.md#5](architecture.md)）。
 
 ### 1.2 工程评测与数据补齐（沉淀至 `eval/`）
-- [ ] **实验 4：100+ 规模模拟扩容与基线对比评测**：构造 100+ 条目模拟仓库，在 `eval/` 中量化对比基线（纯文档嵌套库）vs ExpHub 的 Token 消耗、文件读取轮次、扩容后召回延迟/准确率及动态规则 Linter 检出率。
+- [ ] **实验 6：100+ 规模模拟扩容与基线对比评测**：构造 100+ 条目模拟仓库，在 `eval/` 中量化对比基线（纯文档嵌套库）vs ExpHub 的 Token 消耗、文件读取轮次、扩容后召回延迟/准确率及动态规则 Linter 检出率。
 - [ ] **`api` 模式对比实测（可选）**：接入兼容 OpenAI 协议的 Embedding API，补齐 `none` vs `local` vs `api` 三档在同查询集下的召回与延迟对比。
 - [ ] **多 Harness 适配与长期自用统计回填**：记录新增项目或切换 Codex / Antigravity 的配置同步耗时与出错率，并汇总真实使用周期内的总召回次数、有效采纳率与修订闭环次数。
 
@@ -25,7 +25,7 @@
 ## 二、可选扩展方向（长期自用增强与工程打磨）
 
 ### 2.1 日常长期自用体验增强
-- [ ] **Antigravity 真实挂载与双端实测**：将 `exphub` 正式挂载进 Antigravity 并跑一轮与 Codex 同题对照实测，让遥测看板产出真实的双 Harness（`codex` + `antigravity`）对比数据。
+- [x] **Antigravity 真实挂载与双端实测**：已完成（对齐官方全局目录 `~/.gemini/config/`、补齐 MCP `ToolAnnotations(read_only_hint=True)`、完成 Codex × Antigravity 同题盲测双端 `hybrid(local)` 完整闭环，详见 `report/evaluation-log.md` 实验 5）。
 - [x] **个人引导规则（Guidance）集中管理源**：已完成 v0.4（`<repo>/.exphub/guidance.toml`、`exphub guidance` CLI、`CodexAdapter`/`AntigravityAdapter` 按 `rule`/`workflow` 语义分流编译，以及桌面客户端独立「个人引导」管理与同步预览/写入面板）。
 - [x] **桌面客户端可视化配置编辑**：已完成 v0.4.0（顶栏右上角「⚙ 设置」抽屉支持 `none / local / api` 检索模式切换、模型空闲卸载与即时释放内存、仓库路径与解析风格编辑；「质量体检」页支持就地启停/调级单条检测项与切换预设；MCP Server 自动监听 `config.toml` `mtime` 热生效）。
 - [ ] **经验库文件变动自动监听（Auto-Reindex）**：在 MCP 会话或桌面客户端运行期间监听经验库 `.md` 变动，保存后自动触发增量 `reindex` 与向量更新。

@@ -111,6 +111,44 @@
 
 ---
 
+## 实验 5：多 Harness（Codex × Antigravity）同题双端盲测与 `ToolAnnotations × 规则同步` 消融实测（2026-11-26）
+
+### 5.1 实验目的与背景
+验证 ExpHub v0.4 提出的「**单一指令真相源（`guidance.toml`）→ 多端原生编译（`AGENTS.md` / `rules/` + `SKILL.md`）+ 统一本地 MCP（`local` 混合检索）**」架构在 **Codex** 与 **Antigravity** 两大主力编程客户端上的真实跨端复用能力与盲测主动触发效果。
+
+### 5.2 实验设计
+- **挂载方式（零项目仓库污染）**：
+  - **Codex**：`~/.codex/config.toml`（`--default-harness codex`）+ 幂等同步 `~/.codex/AGENTS.md` 受管区块（完整保留手写 13 行个人偏好）；
+  - **Antigravity**：`~/.gemini/config/mcp_config.json`（`--default-harness antigravity`）+ 自动语义分流同步 `~/.gemini/config/rules/exphub-guidance.md`（行为准则，自动隔离 Codex 专属规则）与 `~/.gemini/config/skills/exphub/SKILL.md`（执行技能）。
+- **测试对象**：从「零命中（待激活）」列表中挑选未曾测过的真实条目 `经验/工程与环境/PowerShell修改注册表时怎样保留已有配置.md`。
+- **同题盲测 Prompt**（全程不提及 ExpHub、经验库或个人笔记）：
+  > 「在 Windows 上写 PowerShell 脚本往注册表追加新配置项时，怎么避免把原本已经有的键值冲掉或覆盖掉？请给出稳妥做法。」
+
+### 5.3 Codex 三组控制变量消融结果（`codex exec --sandbox read-only`，模型 `gpt-6.2-sol`）
+
+| 实验分组 | ExpHub 调用链 | 外部联网搜索 | Token 消耗 | 是否命中经验库独有要点（`reg.exe export` 备份 + 写后回读） |
+|---|---|---|---|---|
+| **A. 无 `ToolAnnotations` + 未同步 `AGENTS.md`** | 0 次（被只读审批策略拦截：`MCP tool call requires approval`） | 4 次（`github.fetch` + 3×`web_run`） | 36,851 | ❌ 遗漏 |
+| **B. 补齐 `readOnlyHint=True`，未同步 `AGENTS.md`** | 工具可免审批调用（单测 `get_index_status` 返回 32），但盲测未主动优先调用 | 3 次（`web_run`） | 21,335 | ❌ 遗漏 |
+| **C. `readOnlyHint=True` + 同步用户级 `AGENTS.md`** | **`search` (`hybrid(local)`) → `detail_read` → `feedback (adopted)` 全闭环** | 1 次（仅核对微软文档） | **21,218 (-42.4%)** | ✅ **完整命中并引用原文** |
+
+> **关键工程发现**：为只读 MCP 工具补齐标准 `ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)` 消除了非交互/只读沙箱中的审批摩擦；与用户级 `AGENTS.md` 受管区块协同后，将外部盲搜压降至 1 次、Token 消耗降低 **42.4%**，并稳定召回个人验证过的工程细节。
+
+### 5.4 Codex vs Antigravity 同题双端实测对照（SQLite 真实遥测 ID 36–41）
+
+| 对比维度 | Codex（`harness="codex"`） | Antigravity（`harness="antigravity"`） |
+|---|---|---|
+| **规则/技能载体** | `~/.codex/AGENTS.md`（单文件受管区块） | `~/.gemini/config/rules/exphub-guidance.md` + `skills/exphub/SKILL.md`（语义双载体） |
+| **盲测主动触发** | ✅ 主动调用 `search_experiences` | ✅ 主动调用 `search_experiences` |
+| **检索引擎与冷加载耗时** | `hybrid(local)` · **2,654.99 ms**（含冷启动加载 ONNX） | `hybrid(local)` · **2,318.08 ms**（含冷启动加载 ONNX） |
+| **Top-1 命中条目** | `PowerShell修改注册表时怎样保留已有配置.md` | `PowerShell修改注册表时怎样保留已有配置.md` |
+| **渐进展开（`detail_read`）** | 仅展开 **1 篇**（`found`） | 仅展开 **1 篇**（`found`） |
+| **主动反馈闭环（`feedback`）** | `adopted`（ID 38） | `adopted`（ID 41） |
+
+- 实测后 `exphub stats` 实时汇总：**41 条事件**（`codex: 26`, `cli: 9`, `antigravity: 3`, `mcp: 3`），经验活跃覆盖率提升至 **10/19（52.6%）**，反馈采纳率达 **85.7%**。
+
+---
+
 ## 后续计划记录的实验
 
-- **实验 5**：基线（纯文档嵌套库）vs ExpHub（扩容至 100+ 模拟条目）的 Token 消耗、检索轮次与动态规则 Linter 检出率对比（工程数据同样独立沉淀至 `eval/`）。
+- **实验 6**：基线（纯文档嵌套库）vs ExpHub（扩容至 100+ 模拟条目）的 Token 消耗、检索轮次与动态规则 Linter 检出率对比（工程数据同样独立沉淀至 `eval/`）。

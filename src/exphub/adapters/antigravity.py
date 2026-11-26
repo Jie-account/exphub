@@ -29,14 +29,28 @@ class AntigravityAdapter(HarnessAdapter):
 
     def detect(self, project_dir: Path) -> bool:
         root = project_dir.resolve()
-        return (root / ".agent").exists() or (root / ".gemini").exists()
+        return (
+            (root / ".agent").exists()
+            or (root / ".agents").exists()
+            or (root / ".gemini").exists()
+        )
+
+    @staticmethod
+    def _customization_root(target_dir: Path) -> Path:
+        """Resolve customization root: `~/.gemini/config` directly uses `rules/` & `skills/`; projects use `.agent/`."""
+        root = target_dir.resolve()
+        if root.name in (".agent", ".agents") or (root.parent.name == ".gemini" and root.name == "config"):
+            return root
+        return root / ".agent"
 
     def compile_rules(
         self,
         guidance_items: list[GuidanceItem],
         project_dir: Path,
     ) -> list[GeneratedFile]:
-        root = project_dir.resolve()
+        base_dir = self._customization_root(project_dir)
+        is_direct_root = base_dir == project_dir.resolve()
+        prefix_label = "" if is_direct_root else ".agent/"
         selected = sorted(
             filter_guidance_for_harness(guidance_items, self.name),
             key=lambda item: (item.priority, item.item_id),
@@ -46,8 +60,8 @@ class AntigravityAdapter(HarnessAdapter):
 
         generated: list[GeneratedFile] = []
 
-        # 1. On-demand Skill: ExpHub MCP usage & curation workflow (.agent/skills/exphub/SKILL.md)
-        skill_path = root / ".agent" / "skills" / "exphub" / "SKILL.md"
+        # 1. On-demand Skill: ExpHub MCP usage & curation workflow
+        skill_path = base_dir / "skills" / "exphub" / "SKILL.md"
         existing_skill = skill_path.read_text(encoding="utf-8") if skill_path.exists() else None
         skill_lines = ["## ExpHub Progressive-Disclosure Workflow", ""]
         if workflow_items:
@@ -67,13 +81,13 @@ class AntigravityAdapter(HarnessAdapter):
             GeneratedFile(
                 target_path=skill_path,
                 content=merge_managed_block(existing_skill, "\n".join(skill_lines), header_if_new=skill_header),
-                description="On-demand Antigravity skill (.agent/skills/exphub/SKILL.md)",
+                description=f"On-demand Antigravity skill ({prefix_label}skills/exphub/SKILL.md)",
             )
         )
 
-        # 2. Always-on Rules: personal guidance & style constraints (.agent/rules/exphub-guidance.md)
+        # 2. Always-on Rules: personal guidance & style constraints
         if always_on_rules:
-            rules_path = root / ".agent" / "rules" / "exphub-guidance.md"
+            rules_path = base_dir / "rules" / "exphub-guidance.md"
             existing_rules = rules_path.read_text(encoding="utf-8") if rules_path.exists() else None
             rule_lines = ["## Personal Guidance Rules (Managed by ExpHub)", ""]
             for item in always_on_rules:
@@ -90,7 +104,7 @@ class AntigravityAdapter(HarnessAdapter):
                 GeneratedFile(
                     target_path=rules_path,
                     content=merge_managed_block(existing_rules, "\n".join(rule_lines), header_if_new=rules_header),
-                    description="Always-on Antigravity personal rules (.agent/rules/exphub-guidance.md)",
+                    description=f"Always-on Antigravity personal rules ({prefix_label}rules/exphub-guidance.md)",
                 )
             )
 

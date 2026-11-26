@@ -85,6 +85,12 @@ def test_antigravity_splits_rules_and_skill_and_isolates_codex_rules(tmp_path: P
     assert "codex-no-over-defensive" not in by_name["exphub-guidance.md"].content
     assert "codex-no-over-defensive" not in by_name["SKILL.md"].content
 
+    # User-level Antigravity root (~/.gemini/config) writes directly to rules/ and skills/ without nested .agent/
+    user_agy_root = tmp_path / ".gemini" / "config"
+    user_agy_files = agy.compile_rules(items, user_agy_root)
+    user_paths = {f.target_path.relative_to(user_agy_root).as_posix() for f in user_agy_files}
+    assert user_paths == {"skills/exphub/SKILL.md", "rules/exphub-guidance.md"}
+
     # Codex receives codex-only rule + global rules + workflows in AGENTS.md
     codex = CodexAdapter()
     codex_file = codex.compile_rules(items, tmp_path / "proj")[0]

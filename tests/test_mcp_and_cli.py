@@ -83,8 +83,15 @@ def test_mcp_progressive_disclosure_tools(tmp_path: Path) -> None:
             "get_index_status",
         }.issubset(tools.keys())
 
-        # Validate MCP JSON schema generation for the main search tool
+        # Validate MCP JSON schema generation and standard ToolAnnotations (readOnlyHint)
         assert "query" in tools["search_experiences"].parameters.get("properties", {})
+        for ro_name in ("search_experiences", "get_experience_detail", "get_entry_template", "lint_experience_base", "get_index_status"):
+            if ro_name in tools:
+                assert tools[ro_name].annotations is not None
+                assert tools[ro_name].annotations.read_only_hint is True
+                assert tools[ro_name].annotations.destructive_hint is False
+        assert tools["record_feedback"].annotations is not None
+        assert tools["record_feedback"].annotations.read_only_hint is False
 
         # 1. Search returns progressive summary cards without dumping full body content
         structured = tools["search_experiences"].fn(query="WindowsApps 6000", harness="codex")

@@ -23,9 +23,9 @@
 - **配套实测结论**：同义跨措辞召回 Top-1 提升 +22.2 pp（总体 Top-3 达 **94.4%**），冷路径零模型开销（44.88 MiB），热加载峰值 204.46 MiB → 闲置自动回落至 **97.23 MiB**（释放 **67.2%** 增量工作集），温态单次查询均耗时 **7.77 ms**、卸载后重载仅 **493.71 ms**。
 - **引用依据**：[`local` 模式资源生命周期与降级设计](../docs/architecture.md#4-local-模式资源生命周期与降级设计)、[召回对比摘要](../eval/results/retrieval-none-vs-local.md)、[内存生命周期实测摘要](../eval/results/memory-lifecycle-local.md)
 
-### 4. 面向多 Harness 的高可扩展 Adapter 架构
-- **讲什么**：通过 `HarnessAdapter` 统一抽象层解耦经验源与具体客户端，首期落地 `CodexAdapter` 与 `AntigravityAdapter`，并演示新增一个 Harness/角色所需的极低改动成本。
-- **引用依据**：[`HarnessAdapter` 插件化扩展层](../docs/architecture.md#31-harnessadapter-插件化扩展层面向多角色扩展)
+### 4. 面向多 Harness 的高可扩展 Adapter 架构与双端真实闭环实证
+- **讲什么**：通过 `HarnessAdapter` 统一抽象层解耦单一指令源（`guidance.toml`）与具体客户端载体：`CodexAdapter` 幂等编译为 `AGENTS.md`，`AntigravityAdapter` 按语义自动分流为 `rules/exphub-guidance.md`（常驻准则，严格隔离 Codex 专属规则）+ `skills/exphub/SKILL.md`（按需技能）。在 Codex 真实三组消融实验中发现并修复了只读 MCP 缺少标准 `ToolAnnotations(readOnlyHint=True)` 导致的审批拦截问题，实证「`ToolAnnotations` × 规则同步」协同可将盲测 Token 消耗降低 **42.4%**；随后在 Codex 与 Antigravity 双端同题盲测中均实现 `search (hybrid/local) → detail_read (1 篇) → feedback (adopted)` 完整闭环。
+- **引用依据**：[`HarnessAdapter` 插件化扩展层](../docs/architecture.md#31-harnessadapter-插件化扩展层面向多角色扩展)、[实验 5：多 Harness 双端盲测与消融实测](evaluation-log.md#实验-5多-harnesscodex--antigravity同题双端盲测与-toolannotations--规则同步消融实测2026-11-26)
 
 ### 5. 可配置动态规则 Linter 引擎与可观测闭环（三大 SPI 扩展架构）
 - **讲什么**：不把校验硬编码为固定规则（如 K1~K4），而是与 `Embedder`、`HarnessAdapter` 一起构成对称的三大 SPI 扩展架构——内置原子规则可自由开关/调参，支持声明式配置动态增删自定义规则（K1~K4 作为可选 Preset 落地），并结合跨 Harness 召回遥测形成“沉淀 → 校验 → 召回 → 反馈 → 修订”闭环。

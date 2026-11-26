@@ -82,7 +82,7 @@
 | **上下文开销** | 单次定位相关经验的平均 Token 消耗与文件读取轮次 | 待测 | 待测 | 待补充 |
 | **规模鲁棒性** | 经验库扩容至 100+ 条目时的召回延迟与准确率变化 | 待测 | 待测 | 待补充 |
 | **维护质量** | K1~K4 违规项（断链/漏索引/缺来源/语义重复）检出率 | 待测（人工/纯 Agent 漏检率） | 待测 | 待补充 |
-| **多 Harness 适配** | 新增项目或切换 Codex / Antigravity 的配置同步耗时与出错率 | 待测 | 待测 | 待补充 |
+| **多 Harness 适配** | 新增项目或切换 Codex / Antigravity 的配置同步耗时与出错率 | 需手动跨目录复制维护 `AGENTS.md` / `SKILL.md` 与 MCP 配置，易漏项且规则串味 | 命令行 `exphub sync --scope user --apply` 一键毫秒级幂等编译分发（0 错、自动隔离 Codex 专属规则），Codex + Antigravity 同题盲测均达成 `search (hybrid/local) → detail_read (1篇) → feedback (adopted)` 100% 闭环 | 详见 [实验 5](evaluation-log.md#实验-5多-harnesscodex--antigravity同题双端盲测与-toolannotations--规则同步消融实测2026-11-26) |
 | **Embedding 策略与资源管理** | `none (纯 FTS5)` vs `local (按需加载+闲置释放)` vs `api` 的召回率、冷/热延迟、峰值内存与闲置释放后内存 | 不适用（基线无向量检索） | `none` Top-3 77.8% (1.38ms)；`local` Top-3 **94.4%** (温查询 7.77ms)，峰值 204.46 MiB → 闲置释放至 **97.23 MiB**（回收 67.2%）；`api` 待测 | 同义跨措辞 Top-1 +22.2pp，且冷路径零加载、闲置自动回落内存（详见 [eval/results](../eval/README.md)） |
 | **长期自用反馈** | 实际使用周期内的总召回次数、有效采纳率、修订闭环次数 | 无量化记录 | 待测 | 待补充 |
 
@@ -101,3 +101,4 @@
 | 2026-11-25 | v0.3.1 原生桌面客户端与快捷方式 | 基于 `pywebview`（自动降级 Edge `--app`）+ 无黑框 Windows GUI 入口封装独立桌面客户端（`exphub desktop` / `exphub-app`），新增「Harness 与配置」第 5 面板、单实例唤醒防重复打开、关闭窗口自动停服、纯 Python `.ico` 图标与 `exphub shortcut` 一键生成桌面/开始菜单快捷方式（可固定到任务栏）；32 项单测全过。 |
 | 2026-11-26 | v0.3.2 桌面端零终端与启动提速优化 | 根治 `uv` Windows `pythonw` 跳板弹终端与 `runpy` RuntimeWarning，改用原生基础 `pythonw.exe` + `.pyw` 引导并自动刷新桌面/开始菜单/任务栏快捷方式；以标准库 `urllib.request` 替代 `httpx`（冷导入 1,297ms→296.7ms，提速 4.3×）、三路并行启动并引入纯 Win32 `ctypes` 启动卡（59.5ms 弹出）；34 项单测全过，过程与数据记入 [实测日志](evaluation-log.md)。 |
 | 2026-11-26 | v0.4.0 Agent 指令中心、客户端重构与配置热重载 | 新增单一真相源 `<repo>/.exphub/guidance.toml`、`exphub guidance` CLI、`CodexAdapter`（`AGENTS.md`）与 `AntigravityAdapter`（`.agent/rules/exphub-guidance.md` 行为准则 + `.agent/skills/exphub/SKILL.md` 执行技能）按语义分流编译；重构桌面客户端为 6 标签专业工作台（运行总览/经验检索/知识图谱/质量体检/Agent 指令/接入与同步）+ 右上角「⚙ 设置」抽屉（支持 `none/local/api` 切换、即时卸载模型、就地启停质检项），体检报告新增中文修复建议、资源管理器文件定位、修复提示词复制与结果浮窗，并为 MCP Server 新增 `config.toml` `mtime` 自动热重载；39 项单测全过。 |
+| 2026-11-26 | v0.4.1 双端真实挂载与 `ToolAnnotations` 消融实测 | 将 Antigravity 用户级全局路径对齐官方文档 `~/.gemini/config/`（直接落盘 `rules/` 与 `skills/`）并完成全局 MCP 挂载；为只读 MCP 工具补齐标准 `ToolAnnotations(read_only_hint=True)` 根治 Codex 只读审批拦截；完成 Codex 三组消融与 Codex × Antigravity 同题双端盲测（双端均实现 `hybrid(local)` 首位命中 → 1 篇展开 → `adopted` 反馈闭环），数据记入 [实验 5](evaluation-log.md)。 |

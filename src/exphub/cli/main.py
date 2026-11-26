@@ -514,7 +514,7 @@ def sync(
         "project",
         "--scope",
         "-s",
-        help="Sync scope: 'project' (target --project dir) or 'user' (~/.codex, ~/.gemini/antigravity).",
+        help="Sync scope: 'project' (target --project dir) or 'user' (~/.codex, ~/.gemini/config).",
     ),
     tag: list[str] = typer.Option([], "--tag", help="Optional tag filter for guidance rules (repeatable)."),
     apply: bool = typer.Option(False, "--apply", help="Write compiled files to disk (defaults to dry-run preview)."),
@@ -553,7 +553,7 @@ def sync(
                 (Path.home() / ".codex").resolve()
                 if adapter.name == "codex"
                 else (
-                    (Path.home() / ".gemini" / "antigravity").resolve()
+                    (Path.home() / ".gemini" / "config").resolve()
                     if adapter.name == "antigravity"
                     else Path.home().resolve()
                 )
