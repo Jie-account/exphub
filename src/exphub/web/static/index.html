@@ -476,7 +476,7 @@
         <button data-tab="classify" id="nav-tab-classify">文档分类</button>
         <button data-tab="lint">质量体检</button>
         <button data-tab="guidance">Agent 指令</button>
-        <button data-tab="sync">接入与同步</button>
+        <button data-tab="sync">MCP 接入</button>
       </nav>
       <button class="icon-btn" id="btn-open-settings" title="管理检索模式、模型卸载与仓库路径 (config.toml)">
         <span>⚙</span><span>设置</span>
@@ -730,7 +730,7 @@
       </div>
     </section>
 
-    <!-- Tab 5: Agent Instructions (Guidance) -->
+    <!-- Tab 5: Agent Instructions & Multi-Harness Sync -->
     <section id="tab-guidance" class="tab">
       <div class="card" style="margin-bottom:16px;">
         <h2>
@@ -769,17 +769,11 @@
         <div id="guidance-toast" class="mono" style="color:var(--green);margin-bottom:8px;"></div>
         <div id="guidance-list"></div>
       </div>
-    </section>
 
-    <!-- Tab 6: Integrations & Sync -->
-    <section id="tab-sync" class="tab">
-      <div class="card" style="margin-bottom:16px;">
+      <div class="card">
         <h2>
           <span>多端指令分发与同步</span>
-          <div style="display:flex;gap:8px;align-items:center;">
-            <span class="pill" id="sync-active-count"></span>
-            <button class="btn secondary" id="btn-sync-settings-shortcut" style="padding:5px 10px;font-size:12px;">⚙ 引擎与路径设置</button>
-          </div>
+          <span class="pill" id="sync-active-count"></span>
         </h2>
         <div class="sub-hint">按目标客户端原生规范编译受管指令区块（仅更新 EXPHUB:START/END 区域，绝不覆盖手写内容）。</div>
         <div class="search-bar" style="margin-bottom:10px;flex-wrap:wrap;">
@@ -793,6 +787,16 @@
         </div>
         <div id="sync-apply-status" class="mono" style="color:var(--green);margin-bottom:10px;"></div>
         <div id="sync-compiled-preview"></div>
+      </div>
+    </section>
+
+    <!-- Tab 6: MCP Integration -->
+    <section id="tab-sync" class="tab">
+      <div class="card" style="margin-bottom:16px;">
+        <h2>
+          <span>MCP 接入配置</span>
+        </h2>
+        <div class="sub-hint" style="margin-bottom:0;">复制下方对应客户端的 MCP 配置片段粘贴到客户端配置文件并重启生效；后续在「设置」或「质量体检」中调整配置会自动热同步。</div>
       </div>
 
       <div id="mcp-copy-toast" class="mono" style="color:var(--green);margin-bottom:10px;"></div>
@@ -2241,11 +2245,12 @@
       document.getElementById("doc-modal").classList.remove("open");
     });
 
-    // Agent Instructions (Guidance)
+    // Agent Instructions (Guidance) + Multi-Harness Sync
     async function loadGuidance() {
       const res = await fetch("/api/guidance");
       guidanceData = await res.json();
       renderGuidance();
+      loadSyncPreview();
     }
 
     function renderGuidance() {
@@ -2371,6 +2376,7 @@
       document.getElementById("guidance-modal").classList.remove("open");
       document.getElementById("guidance-toast").textContent = `已保存指令 ${payload.id} 至 guidance.toml`;
       renderGuidance();
+      loadSyncPreview();
     }
 
     async function toggleRule(ruleId) {
@@ -2382,6 +2388,7 @@
       guidanceData = await res.json();
       document.getElementById("guidance-toast").textContent = `已切换指令 ${ruleId} 启停状态`;
       renderGuidance();
+      loadSyncPreview();
     }
 
     async function deleteRule(ruleId) {
@@ -2390,6 +2397,7 @@
       guidanceData = await res.json();
       document.getElementById("guidance-toast").textContent = `已删除指令 ${ruleId}`;
       renderGuidance();
+      loadSyncPreview();
     }
 
     document.getElementById("btn-guidance-add").addEventListener("click", () => openGuidanceModal(null));
@@ -2398,6 +2406,7 @@
       guidanceData = await res.json();
       document.getElementById("guidance-toast").textContent = `已生成默认指令集：${guidanceData.guidance_path}`;
       renderGuidance();
+      loadSyncPreview();
     });
     document.getElementById("g-builtin-toggle").addEventListener("change", async (e) => {
       const res = await fetch("/api/guidance/toggle", {
@@ -2408,6 +2417,7 @@
       guidanceData = await res.json();
       document.getElementById("guidance-toast").textContent = "已更新内置检索与沉淀技能开关。";
       renderGuidance();
+      loadSyncPreview();
     });
     document.getElementById("g-filter-target").addEventListener("change", renderGuidance);
     document.getElementById("g-filter-cat").addEventListener("change", renderGuidance);
@@ -3347,7 +3357,6 @@
       renderClassifications();
     });
     document.getElementById("btn-open-settings").addEventListener("click", openSettingsDrawer);
-    document.getElementById("btn-sync-settings-shortcut").addEventListener("click", openSettingsDrawer);
     document.getElementById("settings-close").addEventListener("click", closeSettingsDrawer);
     document.getElementById("settings-cancel").addEventListener("click", closeSettingsDrawer);
     document.getElementById("settings-save").addEventListener("click", saveSettings);
