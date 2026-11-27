@@ -16,11 +16,12 @@ from exphub.core.config import (
     ExpHubConfig,
     LintConfig,
     LintPreset,
-    SchemaProfile,
     default_config_path,
     default_data_dir,
+    default_repo_config_path,
     detect_repository_layout,
     load_config,
+    load_repo_config_raw,
     normalize_path,
     save_config,
 )
@@ -126,20 +127,14 @@ def init(
         "--no-template-categories",
         help="Disable subfolder-based categories even when template_root is configured.",
     ),
-    profile: Optional[SchemaProfile] = typer.Option(
-        None,
-        "--profile",
-        "-p",
-        help="Optional schema profile override: generic or zh-natural (auto-detected if omitted).",
-    ),
     lint_preset: Optional[LintPreset] = typer.Option(
         None,
         "--lint-preset",
-        help="Optional lint preset override: generic, zh-k-rules, or none (auto-detected if omitted).",
+        help="Optional legacy lint preset: none (default, all rules OFF), generic, or zh-k-rules.",
     ),
     config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.toml."),
 ) -> None:
-    """Initialize ExpHub configuration with automatic repository layout detection."""
+    """Initialize ExpHub configuration (inherits `<repo>/.exphub/repo.toml` automatically when present)."""
     _configure_utf8_io()
     resolved_repo = normalize_path(repo)
     if not resolved_repo.exists() or not resolved_repo.is_dir():
@@ -147,49 +142,69 @@ def init(
         raise typer.Exit(code=1)
 
     detected = detect_repository_layout(resolved_repo)
+    existing_repo_raw = load_repo_config_raw(resolved_repo)
     db_path = normalize_path(db) if db else (default_data_dir() / "index.db")
 
-    if experience_root is not None:
-        final_exp_root = experience_root.strip()
-        final_exp_dirs: list[str] = []
-    elif experience_dir is not None:
-        final_exp_root = ""
-        final_exp_dirs = [d.strip().replace("\\", "/").strip("/") or "." for d in experience_dir if d.strip()]
-    else:
-        final_exp_root = detected.experience_root
-        final_exp_dirs = detected.experience_dirs
+    has_explicit_override = any(
+        x is not None
+        for x in (experience_root, experience_dir, template_root, template_dir, lint_preset)
+    ) or no_experience_categories or no_template_categories
 
-    if template_root is not None:
-        final_tpl_root = template_root.strip()
-        final_tpl_dirs: list[str] = []
-    elif template_dir is not None:
-        final_tpl_root = ""
-        final_tpl_dirs = [d.strip().replace("\\", "/").strip("/") for d in template_dir if d.strip()]
+    if existing_repo_raw is not None and not has_explicit_override:
+        # Seamless clone-and-use on a new machine: inherit portable `.exphub/repo.toml` intact
+        base_fields = {
+            "repo_path": str(resolved_repo),
+            "db_path": str(db_path),
+            **{k: v for k, v in existing_repo_raw.items() if k != "repo_path" and k != "db_path"},
+        }
+        cfg = ExpHubConfig.model_validate(base_fields)
+        cfg.embedder.mode = mode
+        saved_path = save_config(cfg, config)
     else:
-        final_tpl_root = detected.template_root
-        final_tpl_dirs = detected.template_dirs
+        if experience_root is not None:
+            final_exp_root = experience_root.strip()
+            final_exp_dirs: list[str] = []
+        elif experience_dir is not None:
+            final_exp_root = ""
+            final_exp_dirs = [d.strip().replace("\\", "/").strip("/") or "." for d in experience_dir if d.strip()]
+        else:
+            final_exp_root = detected.experience_root
+            final_exp_dirs = detected.experience_dirs
 
-    cfg = ExpHubConfig(
-        repo_path=str(resolved_repo),
-        db_path=str(db_path),
-        schema_profile=profile or detected.schema_profile,
-        experience_root=final_exp_root,
-        template_root=final_tpl_root,
-        experience_categories_enabled=not no_experience_categories,
-        template_categories_enabled=not no_template_categories,
-        experience_dirs=final_exp_dirs,
-        template_dirs=final_tpl_dirs,
-        meta_files=detected.meta_files,
-        lint=LintConfig(preset=lint_preset or detected.lint_preset),
-    )
-    cfg.embedder.mode = mode
-    saved_path = save_config(cfg, config)
+        if template_root is not None:
+            final_tpl_root = template_root.strip()
+            final_tpl_dirs: list[str] = []
+        elif template_dir is not None:
+            final_tpl_root = ""
+            final_tpl_dirs = [d.strip().replace("\\", "/").strip("/") for d in template_dir if d.strip()]
+        else:
+            final_tpl_root = detected.template_root
+            final_tpl_dirs = detected.template_dirs
+
+        cfg = ExpHubConfig(
+            repo_path=str(resolved_repo),
+            db_path=str(db_path),
+            experience_root=final_exp_root,
+            template_root=final_tpl_root,
+            experience_categories_enabled=not no_experience_categories,
+            template_categories_enabled=not no_template_categories,
+            experience_dirs=final_exp_dirs,
+            template_dirs=final_tpl_dirs,
+            meta_files=detected.meta_files,
+            lint=LintConfig(preset=lint_preset or "none"),
+        )
+        cfg.embedder.mode = mode
+        saved_path = save_config(cfg, config)
+
+    specs, _ = resolve_rule_plan(cfg)
+    active_lint_cnt = sum(1 for s in specs if s.enabled)
+    repo_cfg_file = default_repo_config_path(resolved_repo)
 
     typer.secho(f"Initialized ExpHub config: {saved_path}", fg=typer.colors.GREEN)
-    typer.echo(f"  repo_path       : {cfg.repo_path}")
+    typer.echo(f"  repo_path       : {cfg.repo_path} ({detected.reason})")
+    typer.echo(f"  repo_config     : {repo_cfg_file} ({'active' if repo_cfg_file.exists() else 'local-only'})")
     typer.echo(f"  db_path         : {cfg.db_path}")
-    typer.echo(f"  schema_profile  : {cfg.schema_profile} ({detected.reason})")
-    typer.echo(f"  lint.preset     : {cfg.lint.preset}")
+    typer.echo(f"  lint rules      : {active_lint_cnt} / {len(specs)} enabled")
     typer.echo(f"  experience_root : {cfg.experience_root or '(none)'} (categories={cfg.effective_experience_categories_enabled()})")
     typer.echo(f"  template_root   : {cfg.template_root or '(none)'} (categories={cfg.effective_template_categories_enabled()})")
     typer.echo(f"  experience_dirs : {cfg.experience_dirs}")
@@ -344,6 +359,8 @@ def lint(
                 {
                     "passed": report.passed,
                     "preset": report.preset,
+                    "active_rule_count": report.active_rule_count,
+                    "total_rule_count": report.total_rule_count,
                     "total_documents_checked": report.total_documents_checked,
                     "error_count": report.error_count,
                     "warning_count": report.warning_count,
@@ -357,14 +374,23 @@ def lint(
             )
         )
     else:
-        status_color = typer.colors.GREEN if report.passed else typer.colors.RED
-        typer.secho(
-            f"Lint {'PASSED' if report.passed else 'FAILED'} in {report.latency_ms} ms "
-            f"(preset={report.preset}, checked={report.total_documents_checked}, "
-            f"errors={report.error_count}, warnings={report.warning_count}, info={report.info_count})",
-            fg=status_color,
-            bold=True,
-        )
+        if report.active_rule_count == 0:
+            typer.secho(
+                f"Lint IDLE in {report.latency_ms} ms "
+                f"(active_rules=0/{report.total_rule_count}, checked={report.total_documents_checked}) — "
+                "enable rules in `.exphub/repo.toml`, `config.toml`, or Desktop UI.",
+                fg=typer.colors.YELLOW,
+                bold=True,
+            )
+        else:
+            status_color = typer.colors.GREEN if report.passed else typer.colors.RED
+            typer.secho(
+                f"Lint {'PASSED' if report.passed else 'FAILED'} in {report.latency_ms} ms "
+                f"(active_rules={report.active_rule_count}/{report.total_rule_count}, checked={report.total_documents_checked}, "
+                f"errors={report.error_count}, warnings={report.warning_count}, info={report.info_count})",
+                fg=status_color,
+                bold=True,
+            )
         for rule_id, reason in report.skipped_rules.items():
             typer.secho(f"  [SKIP] {rule_id}: {reason}", fg=typer.colors.BRIGHT_BLACK)
         for finding in report.findings:
@@ -374,7 +400,7 @@ def lint(
                 else (typer.colors.YELLOW if finding.severity == "warning" else typer.colors.CYAN)
             )
             typer.secho(
-                f"  [{finding.severity.upper()}][{finding.code}] {finding.doc_id}: {finding.message}",
+                f"  [{finding.severity.upper()}][{finding.rule_id}] {finding.doc_id}: {finding.message}",
                 fg=color,
             )
             if finding.detail:
@@ -393,12 +419,15 @@ def rules(
     _configure_utf8_io()
     cfg = _load_effective_config(config)
     specs, _ = resolve_rule_plan(cfg)
+    active_cnt = sum(1 for s in specs if s.enabled)
 
     if as_json:
         typer.echo(
             json.dumps(
                 {
                     "preset": cfg.lint.preset,
+                    "active_rule_count": active_cnt,
+                    "total_rule_count": len(specs),
                     "rules": [asdict(s) for s in specs],
                 },
                 ensure_ascii=False,
@@ -407,14 +436,14 @@ def rules(
         )
         return
 
-    typer.echo(f"Lint preset: {cfg.lint.preset} (total rules={len(specs)})")
+    typer.echo(f"Lint rules: {active_cnt} / {len(specs)} enabled (preset={cfg.lint.preset})")
     for spec in specs:
         state = "ON " if spec.enabled else "OFF"
         color = typer.colors.GREEN if spec.enabled else typer.colors.BRIGHT_BLACK
         thresh = f" threshold={spec.threshold}" if spec.threshold is not None else ""
         typer.secho(
-            f"  [{state}] {spec.rule_id:<28} code={spec.code:<8} sev={spec.severity:<7} "
-            f"src={spec.source:<16}{thresh}",
+            f"  [{state}] {spec.rule_id:<30} sev={spec.severity:<7} "
+            f"src={spec.source:<12}{thresh}",
             fg=color,
         )
         typer.echo(f"        {spec.description}")
@@ -422,25 +451,35 @@ def rules(
 
 @app.command()
 def template(
-    profile: Optional[SchemaProfile] = typer.Option(None, "--profile", "-p", help="Override profile: generic or zh-natural."),
     as_json: bool = typer.Option(False, "--json", help="Output JSON guidance payload."),
     config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.toml."),
 ) -> None:
-    """Print the compliant Markdown entry template and active lint rules for this repository."""
+    """Print the unified Markdown entry template (or `.exphub/entry-template.md`) and active lint rules."""
     _configure_utf8_io()
     cfg = _load_effective_config(config)
     if as_json:
-        typer.echo(json.dumps(entry_template_as_dict(cfg, profile=profile), ensure_ascii=False, indent=2))
+        typer.echo(json.dumps(entry_template_as_dict(cfg), ensure_ascii=False, indent=2))
         return
 
-    guidance = render_entry_template(cfg, profile=profile)
-    typer.secho(f"Profile: {guidance.profile} | lint.preset={guidance.lint_preset}", fg=typer.colors.CYAN, bold=True)
-    typer.echo(f"Experience dirs: {guidance.experience_dirs}")
+    guidance = render_entry_template(cfg)
+    typer.secho(
+        f"Template source: {guidance.template_source} | active_lint_rules={guidance.active_rule_count}",
+        fg=typer.colors.CYAN,
+        bold=True,
+    )
+    if guidance.experience_root:
+        typer.echo(
+            f"Experience root: {guidance.experience_root}/ (categories={guidance.experience_categories_enabled})"
+        )
+    else:
+        typer.echo(f"Experience dirs: {guidance.experience_dirs}")
     typer.echo("")
     typer.echo(guidance.template_markdown.rstrip())
     typer.echo("\nActive lint rules:")
+    if not guidance.active_rules:
+        typer.echo("  (none enabled — configure rules in `.exphub/repo.toml`, `config.toml`, or Desktop UI)")
     for item in guidance.active_rules:
-        typer.echo(f"  - [{item['severity']}] {item['code']} ({item['rule_id']}): {item['description']}")
+        typer.echo(f"  - [{item['severity']}] {item['rule_id']}: {item['description']}")
 
 
 @guidance_app.command("init")
@@ -663,11 +702,17 @@ def status(
     _configure_utf8_io()
     cfg_path = normalize_path(config) if config else default_config_path()
     cfg = _load_effective_config(config)
+    specs, _ = resolve_rule_plan(cfg)
+    active_lint_cnt = sum(1 for s in specs if s.enabled)
+    repo_cfg_status = "(not configured)"
+    if cfg.repo_path.strip():
+        rc = default_repo_config_path(cfg.resolved_repo_path())
+        repo_cfg_status = f"{rc} ({'active' if rc.exists() else 'local-only'})"
 
     typer.echo(f"Config path     : {cfg_path} ({'exists' if cfg_path.exists() else 'default/not saved'})")
+    typer.echo(f"Repo config     : {repo_cfg_status}")
     typer.echo(f"Repo path       : {cfg.repo_path or '(not configured)'}")
     typer.echo(f"DB path         : {cfg.db_path}")
-    typer.echo(f"Schema profile  : {cfg.schema_profile}")
     typer.echo(
         f"Experience dirs : experience_root={cfg.clean_experience_root() or '(none)'} "
         f"(categories={cfg.effective_experience_categories_enabled()}) | aux={cfg.experience_dirs}"
@@ -676,7 +721,7 @@ def status(
         f"Template dirs   : template_root={cfg.clean_template_root() or '(none)'} "
         f"(categories={cfg.effective_template_categories_enabled()}) | aux={cfg.template_dirs}"
     )
-    typer.echo(f"Lint preset     : {cfg.lint.preset} (custom_rules={len(cfg.lint.custom_rules)})")
+    typer.echo(f"Lint rules      : {active_lint_cnt} / {len(specs)} enabled (custom_rules={len(cfg.lint.custom_rules)})")
     typer.echo(f"Embedder mode   : {cfg.embedder.mode}")
 
     db_file = cfg.resolved_db_path()

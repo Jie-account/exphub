@@ -14,7 +14,6 @@ class LintFinding:
     """Single deterministic or semantic lint finding on a repository document."""
 
     rule_id: str
-    code: str
     severity: LintSeverity
     doc_id: str
     message: str
@@ -24,15 +23,23 @@ class LintFinding:
 
 @dataclass(frozen=True)
 class ResolvedRuleSpec:
-    """Resolved execution parameters for a rule after applying preset + overrides + custom rules."""
+    """Resolved execution parameters for any lint rule (unified kind-driven schema)."""
 
     rule_id: str
-    code: str
     severity: LintSeverity
     enabled: bool
-    source: str  # 'preset' | 'override' | 'custom' | 'builtin-disabled'
+    source: str  # 'enabled' | 'disabled' | 'custom' | 'preset' | 'override'
     description: str
+    kind: str = ""
+    pattern: str = ""
+    applies_to: list[str] = field(default_factory=list)
     threshold: float | None = None
+    is_custom: bool = False
+    has_threshold: bool = False
+    custom_kind: str = ""
+    custom_pattern: str = ""
+    custom_applies_to: list[str] = field(default_factory=list)
+    custom_message: str = ""
 
 
 @dataclass
@@ -67,11 +74,6 @@ class LintRule(ABC):
 
     @property
     @abstractmethod
-    def default_code(self) -> str:
-        """Default display code (overridable via config), e.g. 'LINK-1'."""
-
-    @property
-    @abstractmethod
     def default_severity(self) -> LintSeverity:
         """Default severity when enabled."""
 
@@ -83,6 +85,19 @@ class LintRule(ABC):
     @property
     def default_threshold(self) -> float | None:
         return None
+
+    @property
+    def rule_kind(self) -> str:
+        """Check kind identifier (declarative kinds or engine check kind)."""
+        return self.rule_id.replace("-", "_")
+
+    @property
+    def default_pattern(self) -> str:
+        return ""
+
+    @property
+    def default_applies_to(self) -> tuple[str, ...]:
+        return ()
 
     @abstractmethod
     def check(self, ctx: LintContext, spec: ResolvedRuleSpec) -> list[LintFinding]:

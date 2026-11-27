@@ -1,4 +1,4 @@
-"""Configuration management for ExpHub with layout auto-detection and dynamic lint rules."""
+"""Configuration management for ExpHub with optional portable repo.toml and explicit lint rules."""
 
 from __future__ import annotations
 
@@ -6,12 +6,11 @@ import os
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 EmbedderMode = Literal["none", "local", "api"]
-SchemaProfile = Literal["generic", "zh-natural"]
 LintSeverity = Literal["error", "warning", "info"]
 LintPreset = Literal["generic", "zh-k-rules", "none"]
 CustomRuleKind = Literal["forbidden_regex", "required_regex", "required_section", "required_field"]
@@ -27,19 +26,33 @@ DEFAULT_META_FILES: tuple[str, ...] = (
 )
 _ZH_META_CANDIDATES: tuple[str, ...] = ("来源与维护.md", "新项目复用.md")
 
+_REPO_CONFIG_KEYS: tuple[str, ...] = (
+    "experience_root",
+    "template_root",
+    "experience_categories_enabled",
+    "template_categories_enabled",
+    "experience_dirs",
+    "template_dirs",
+    "meta_files",
+    "ignored_dirs",
+    "lint",
+)
+
 
 @dataclass(frozen=True)
 class DetectedRepoLayout:
-    """Repository directory layout and recommended schema/lint profile inferred on init."""
+    """Repository directory layout inferred on init/onboarding (or loaded from `.exphub/repo.toml`)."""
 
     experience_root: str
     template_root: str
     experience_dirs: list[str]
     template_dirs: list[str]
     meta_files: list[str]
-    schema_profile: SchemaProfile
-    lint_preset: LintPreset
     reason: str
+    has_repo_config: bool = False
+    experience_categories_enabled: bool = True
+    template_categories_enabled: bool = True
+    active_lint_rules: int = 0
 
 
 def normalize_rel_dir(raw: str) -> str:
@@ -69,9 +82,46 @@ def to_posix_relpath(file_path: Path, root: Path) -> str:
     return file_path.resolve().relative_to(root.resolve()).as_posix()
 
 
+def default_repo_config_path(repo_root: Path) -> Path:
+    """Return the portable repository-level configuration path `<repo>/.exphub/repo.toml`."""
+    return normalize_path(repo_root) / ".exphub" / "repo.toml"
+
+
+def load_repo_config_raw(repo_root: Path) -> dict[str, Any] | None:
+    """Load raw TOML dict from `<repo>/.exphub/repo.toml` if present."""
+    path = default_repo_config_path(repo_root)
+    if not path.exists() or not path.is_file():
+        return None
+    raw = tomllib.loads(path.read_text(encoding="utf-8-sig"))
+    return raw if isinstance(raw, dict) else None
+
+
 def detect_repository_layout(repo_root: Path) -> DetectedRepoLayout:
-    """Auto-detect canonical roots or auxiliary dirs, root meta files, and schema profile."""
+    """Detect repository layout, preferring portable `<repo>/.exphub/repo.toml` when present."""
     root = normalize_path(repo_root)
+
+    repo_raw = load_repo_config_raw(root)
+    if repo_raw is not None:
+        temp_cfg = ExpHubConfig.model_validate(
+            {k: v for k, v in repo_raw.items() if k in _REPO_CONFIG_KEYS}
+        )
+        from exphub.core.linter import resolve_rule_plan
+
+        specs, _ = resolve_rule_plan(temp_cfg)
+        active_cnt = sum(1 for s in specs if s.enabled)
+        return DetectedRepoLayout(
+            experience_root=temp_cfg.clean_experience_root(),
+            template_root=temp_cfg.clean_template_root(),
+            experience_dirs=list(temp_cfg.experience_dirs),
+            template_dirs=list(temp_cfg.template_dirs),
+            meta_files=list(temp_cfg.meta_files),
+            reason="Detected portable repository config (`.exphub/repo.toml`).",
+            has_repo_config=True,
+            experience_categories_enabled=temp_cfg.experience_categories_enabled,
+            template_categories_enabled=temp_cfg.template_categories_enabled,
+            active_lint_rules=active_cnt,
+        )
+
     existing_dirs = {p.name for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")}
     existing_root_files = {p.name for p in root.iterdir() if p.is_file()}
 
@@ -84,18 +134,6 @@ def detect_repository_layout(repo_root: Path) -> DetectedRepoLayout:
         if zh_meta in existing_root_files and zh_meta not in detected_meta:
             detected_meta.append(zh_meta)
 
-    if "经验" in existing_dirs:
-        return DetectedRepoLayout(
-            experience_root="经验",
-            template_root=template_root,
-            experience_dirs=[],
-            template_dirs=template_dirs,
-            meta_files=detected_meta,
-            schema_profile="zh-natural",
-            lint_preset="zh-k-rules",
-            reason="Detected Chinese canonical experience directory (`经验/`).",
-        )
-
     matched_exp = [name for name in _KNOWN_EXPERIENCE_DIRS if name in existing_dirs]
     if len(matched_exp) == 1:
         return DetectedRepoLayout(
@@ -104,9 +142,7 @@ def detect_repository_layout(repo_root: Path) -> DetectedRepoLayout:
             experience_dirs=[],
             template_dirs=template_dirs,
             meta_files=detected_meta,
-            schema_profile="generic",
-            lint_preset="generic",
-            reason=f"Detected standard canonical experience directory (`{matched_exp[0]}/`).",
+            reason=f"Detected canonical experience directory (`{matched_exp[0]}/`).",
         )
     if len(matched_exp) > 1:
         return DetectedRepoLayout(
@@ -115,8 +151,6 @@ def detect_repository_layout(repo_root: Path) -> DetectedRepoLayout:
             experience_dirs=matched_exp,
             template_dirs=template_dirs,
             meta_files=detected_meta,
-            schema_profile="generic",
-            lint_preset="generic",
             reason=f"Detected multiple experience directories ({', '.join(matched_exp)}); configured as auxiliary tagging dirs.",
         )
 
@@ -126,8 +160,6 @@ def detect_repository_layout(repo_root: Path) -> DetectedRepoLayout:
         experience_dirs=[],
         template_dirs=template_dirs,
         meta_files=detected_meta,
-        schema_profile="generic",
-        lint_preset="generic",
         reason="No conventional subfolder found; unmatched Markdown files are marked 'unclassified' for guided or Agent classification.",
     )
 
@@ -187,19 +219,21 @@ class EmbedderConfig(BaseModel):
 
 
 class LintRuleOverride(BaseModel):
-    """Dynamic per-rule override allowing users to enable/disable or tune any built-in rule."""
+    """Per-rule configuration allowing users to explicitly enable/disable or tune any rule."""
 
     enabled: bool | None = None
     severity: LintSeverity | None = None
-    code: str | None = None
     threshold: float | None = Field(default=None, gt=0.0, le=1.0)
+    description: str | None = None
+    kind: CustomRuleKind | None = None
+    pattern: str | None = None
+    applies_to: list[str] | None = None
 
 
 class CustomLintRuleConfig(BaseModel):
-    """Declarative user-defined lint rule added or removed freely via config.toml."""
+    """Declarative user-defined lint rule added or removed freely via repo.toml (or config.toml)."""
 
     id: str
-    code: str = ""
     severity: LintSeverity = "warning"
     enabled: bool = True
     applies_to: list[str] = Field(default_factory=lambda: ["experience"])
@@ -209,20 +243,38 @@ class CustomLintRuleConfig(BaseModel):
 
 
 class LintConfig(BaseModel):
-    """Configurable dynamic lint engine settings."""
+    """Configurable dynamic lint engine settings (all built-in rules default OFF)."""
 
     preset: LintPreset = Field(
-        default="generic",
-        description="Base preset: 'generic', 'zh-k-rules', or 'none' (fully manual).",
+        default="none",
+        description="Legacy base preset (defaults to 'none' so users explicitly choose every active rule).",
     )
     overrides: dict[str, LintRuleOverride] = Field(
         default_factory=dict,
-        description="Per-rule overrides keyed by built-in rule id.",
+        description="Explicit per-rule settings (also accepted from TOML `[lint.rules.<id>]`).",
+    )
+    removed_rules: list[str] = Field(
+        default_factory=list,
+        description="Built-in rule IDs deleted/hidden by the user for this repository.",
     )
     custom_rules: list[CustomLintRuleConfig] = Field(
         default_factory=list,
         description="Dynamically added declarative custom rules.",
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _merge_rules_alias(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "rules" in data:
+            merged = dict(data)
+            rules_dict = merged.pop("rules")
+            overrides_dict = dict(merged.get("overrides") or {})
+            if isinstance(rules_dict, dict):
+                # `[lint.rules.*]` takes precedence over legacy `[lint.overrides.*]` on collision
+                combined = {**overrides_dict, **rules_dict}
+                merged["overrides"] = combined
+            return merged
+        return data
 
 
 class WatcherConfig(BaseModel):
@@ -247,7 +299,7 @@ class WatcherConfig(BaseModel):
 
 
 class ExpHubConfig(BaseModel):
-    """Top-level configuration for ExpHub."""
+    """Top-level configuration for ExpHub (legacy unknown fields such as schema_profile are safely ignored)."""
 
     repo_path: str = Field(
         default="",
@@ -260,10 +312,6 @@ class ExpHubConfig(BaseModel):
     guidance_path: str = Field(
         default="",
         description="Optional path to guidance.toml (defaults to <repo_path>/.exphub/guidance.toml).",
-    )
-    schema_profile: SchemaProfile = Field(
-        default="generic",
-        description="Document style profile: 'generic' (Frontmatter-friendly) or 'zh-natural'.",
     )
     experience_root: str = Field(
         default="",
@@ -351,6 +399,14 @@ class ExpHubConfig(BaseModel):
         """Resolve `<repo_path>/.exphub/classification.toml`."""
         return self.resolved_repo_path() / ".exphub" / "classification.toml"
 
+    def resolved_repo_config_path(self) -> Path:
+        """Resolve `<repo_path>/.exphub/repo.toml`."""
+        return default_repo_config_path(self.resolved_repo_path())
+
+    def resolved_entry_template_path(self) -> Path:
+        """Resolve optional custom entry template `<repo_path>/.exphub/entry-template.md`."""
+        return self.resolved_repo_path() / ".exphub" / "entry-template.md"
+
 
 def default_config_path() -> Path:
     env_cfg = os.environ.get("EXPHUB_CONFIG")
@@ -373,18 +429,72 @@ def _toml_key(key: str) -> str:
     return f'"{_toml_escape(key)}"'
 
 
-def serialize_config_toml(config: ExpHubConfig) -> str:
-    """Serialize ExpHubConfig into clean, human-editable TOML."""
+def _serialize_lint_section(lint: LintConfig) -> list[str]:
+    """Serialize lint config cleanly (`[lint.rules.<id>]` when preset=='none', legacy format otherwise)."""
+    lines: list[str] = []
+    use_legacy_preset = lint.preset != "none"
+
+    if use_legacy_preset:
+        lines.extend(["", "[lint]", f'preset = "{lint.preset}"'])
+    elif lint.overrides or lint.removed_rules or lint.custom_rules:
+        lines.extend(["", "[lint]"])
+
+    if lint.removed_rules:
+        lines.append(f"removed_rules = {_toml_list(sorted(set(lint.removed_rules)))}")
+
+    table_prefix = "lint.overrides" if use_legacy_preset else "lint.rules"
+    for rule_id, override in sorted(lint.overrides.items()):
+        # Under explicit mode (`preset == "none"`), skip redundant empty/off-only records
+        if (
+            not use_legacy_preset
+            and override.enabled is not True
+            and override.severity is None
+            and override.threshold is None
+            and override.description is None
+            and override.kind is None
+            and override.pattern is None
+            and override.applies_to is None
+        ):
+            continue
+        lines.append("")
+        lines.append(f"[{table_prefix}.{_toml_key(rule_id)}]")
+        if override.enabled is not None:
+            lines.append(f"enabled = {'true' if override.enabled else 'false'}")
+        if override.severity is not None:
+            lines.append(f'severity = "{override.severity}"')
+        if override.threshold is not None:
+            lines.append(f"threshold = {override.threshold}")
+        if override.description is not None:
+            lines.append(f'description = "{_toml_escape(override.description)}"')
+        if override.kind is not None:
+            lines.append(f'kind = "{override.kind}"')
+        if override.pattern is not None:
+            lines.append(f'pattern = "{_toml_escape(override.pattern)}"')
+        if override.applies_to is not None:
+            lines.append(f"applies_to = {_toml_list(override.applies_to)}")
+
+    for rule in lint.custom_rules:
+        lines.extend(
+            [
+                "",
+                "[[lint.custom_rules]]",
+                f'id = "{_toml_escape(rule.id)}"',
+                f'severity = "{rule.severity}"',
+                f"enabled = {'true' if rule.enabled else 'false'}",
+                f"applies_to = {_toml_list(rule.applies_to)}",
+                f'kind = "{rule.kind}"',
+                f'pattern = "{_toml_escape(rule.pattern)}"',
+                f'message = "{_toml_escape(rule.message)}"',
+            ]
+        )
+
+    return lines
+
+
+def serialize_repo_config_toml(config: ExpHubConfig) -> str:
+    """Serialize portable, Git-trackable repository settings for `<repo>/.exphub/repo.toml`."""
     lines = [
-        "# ExpHub configuration (Local-First Experience & Guidance Engine)",
-        f'repo_path = "{_toml_escape(config.repo_path)}"',
-        f'db_path = "{_toml_escape(config.db_path)}"',
-        *(
-            [f'guidance_path = "{_toml_escape(config.guidance_path)}"']
-            if config.guidance_path.strip()
-            else []
-        ),
-        f'schema_profile = "{config.schema_profile}"',
+        "# ExpHub Portable Repository Config (Git-trackable; zero machine-specific paths)",
         f'experience_root = "{_toml_escape(config.clean_experience_root())}"',
         f'template_root = "{_toml_escape(config.clean_template_root())}"',
         f"experience_categories_enabled = {'true' if config.experience_categories_enabled else 'false'}",
@@ -393,15 +503,54 @@ def serialize_config_toml(config: ExpHubConfig) -> str:
         f"template_dirs = {_toml_list(config.template_dirs)}",
         f"meta_files = {_toml_list(config.meta_files)}",
         f"ignored_dirs = {_toml_list(config.ignored_dirs)}",
-        "",
-        "[embedder]",
-        f'mode = "{config.embedder.mode}"',
-        f"fallback_to_fts = {'true' if config.embedder.fallback_to_fts else 'false'}",
-        "",
-        "[embedder.local]",
-        f'model_name = "{_toml_escape(config.embedder.local.model_name)}"',
-        f"idle_ttl_seconds = {config.embedder.local.idle_ttl_seconds}",
     ]
+    lines.extend(_serialize_lint_section(config.lint))
+    lines.append("")
+    return "\n".join(lines)
+
+
+def serialize_config_toml(config: ExpHubConfig, *, include_repo_fields: bool = True) -> str:
+    """Serialize ExpHubConfig into clean, human-editable local TOML."""
+    lines = ["# ExpHub configuration (Local-First Experience & Guidance Engine)"]
+    if not include_repo_fields:
+        lines.append("# Repository layout & lint rules are synced from `<repo_path>/.exphub/repo.toml`.")
+    lines.extend(
+        [
+            f'repo_path = "{_toml_escape(config.repo_path)}"',
+            f'db_path = "{_toml_escape(config.db_path)}"',
+            *(
+                [f'guidance_path = "{_toml_escape(config.guidance_path)}"']
+                if config.guidance_path.strip()
+                else []
+            ),
+        ]
+    )
+    if include_repo_fields:
+        lines.extend(
+            [
+                f'experience_root = "{_toml_escape(config.clean_experience_root())}"',
+                f'template_root = "{_toml_escape(config.clean_template_root())}"',
+                f"experience_categories_enabled = {'true' if config.experience_categories_enabled else 'false'}",
+                f"template_categories_enabled = {'true' if config.template_categories_enabled else 'false'}",
+                f"experience_dirs = {_toml_list(config.experience_dirs)}",
+                f"template_dirs = {_toml_list(config.template_dirs)}",
+                f"meta_files = {_toml_list(config.meta_files)}",
+                f"ignored_dirs = {_toml_list(config.ignored_dirs)}",
+            ]
+        )
+
+    lines.extend(
+        [
+            "",
+            "[embedder]",
+            f'mode = "{config.embedder.mode}"',
+            f"fallback_to_fts = {'true' if config.embedder.fallback_to_fts else 'false'}",
+            "",
+            "[embedder.local]",
+            f'model_name = "{_toml_escape(config.embedder.local.model_name)}"',
+            f"idle_ttl_seconds = {config.embedder.local.idle_ttl_seconds}",
+        ]
+    )
     if config.embedder.local.cache_dir:
         lines.append(f'cache_dir = "{_toml_escape(config.embedder.local.cache_dir)}"')
     lines.extend(
@@ -417,56 +566,85 @@ def serialize_config_toml(config: ExpHubConfig) -> str:
             f"enabled = {'true' if config.watcher.enabled else 'false'}",
             f"poll_interval_seconds = {config.watcher.poll_interval_seconds}",
             f"debounce_seconds = {config.watcher.debounce_seconds}",
-            "",
-            "[lint]",
-            f'preset = "{config.lint.preset}"',
         ]
     )
 
-    for rule_id, override in sorted(config.lint.overrides.items()):
-        lines.append("")
-        lines.append(f"[lint.overrides.{_toml_key(rule_id)}]")
-        if override.enabled is not None:
-            lines.append(f"enabled = {'true' if override.enabled else 'false'}")
-        if override.severity is not None:
-            lines.append(f'severity = "{override.severity}"')
-        if override.code is not None:
-            lines.append(f'code = "{_toml_escape(override.code)}"')
-        if override.threshold is not None:
-            lines.append(f"threshold = {override.threshold}")
-
-    for rule in config.lint.custom_rules:
-        lines.extend(
-            [
-                "",
-                "[[lint.custom_rules]]",
-                f'id = "{_toml_escape(rule.id)}"',
-                f'code = "{_toml_escape(rule.code)}"',
-                f'severity = "{rule.severity}"',
-                f"enabled = {'true' if rule.enabled else 'false'}",
-                f"applies_to = {_toml_list(rule.applies_to)}",
-                f'kind = "{rule.kind}"',
-                f'pattern = "{_toml_escape(rule.pattern)}"',
-                f'message = "{_toml_escape(rule.message)}"',
-            ]
-        )
+    if include_repo_fields:
+        lines.extend(_serialize_lint_section(config.lint))
 
     lines.append("")
     return "\n".join(lines)
 
 
+def save_repo_config(config: ExpHubConfig) -> Path:
+    """Persist portable repository layout and lint rules to `<repo>/.exphub/repo.toml`."""
+    target = config.resolved_repo_config_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(serialize_repo_config_toml(config), encoding="utf-8")
+    return target
+
+
+def _has_explicit_repo_settings(config: ExpHubConfig) -> bool:
+    """Return True when the repo defines directory rules, custom meta files, or any lint configuration."""
+    if config.clean_experience_root() or config.clean_template_root():
+        return True
+    if config.experience_dirs or config.template_dirs:
+        return True
+    if config.meta_files != list(DEFAULT_META_FILES):
+        return True
+    if (
+        config.lint.preset != "none"
+        or config.lint.overrides
+        or config.lint.removed_rules
+        or config.lint.custom_rules
+    ):
+        return True
+    return False
+
+
 def save_config(config: ExpHubConfig, config_path: Path | None = None) -> Path:
-    """Persist configuration to disk using UTF-8 encoding."""
+    """Persist configuration using the fixed two-bucket model with lazy `.exphub/repo.toml` creation.
+
+    - Machine settings (`repo_path`, `db_path`, `embedder`, `watcher`) always live in `config_path`.
+    - Repository settings (directory rules & `[lint]`) live in `<repo>/.exphub/repo.toml`, created
+      lazily once any directory rule or lint rule is configured (zero-intrusion on unconfigured repos).
+    """
     target = normalize_path(config_path) if config_path else default_config_path()
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(serialize_config_toml(config), encoding="utf-8")
+
+    repo_cfg_path: Path | None = None
+    if config.repo_path.strip():
+        candidate = config.resolved_repo_path()
+        if candidate.exists() and candidate.is_dir():
+            repo_cfg_path = default_repo_config_path(candidate)
+
+    if repo_cfg_path is not None and (repo_cfg_path.exists() or _has_explicit_repo_settings(config)):
+        save_repo_config(config)
+        target.write_text(serialize_config_toml(config, include_repo_fields=False), encoding="utf-8")
+        return target
+
+    target.write_text(serialize_config_toml(config, include_repo_fields=True), encoding="utf-8")
     return target
 
 
 def load_config(config_path: Path | None = None) -> ExpHubConfig:
-    """Load ExpHubConfig from TOML, or return defaults if no file exists yet."""
+    """Load ExpHubConfig from local TOML, overlaying `<repo>/.exphub/repo.toml` when present."""
     target = normalize_path(config_path) if config_path else default_config_path()
     if not target.exists():
         return ExpHubConfig()
-    raw = tomllib.loads(target.read_text(encoding="utf-8"))
-    return ExpHubConfig.model_validate(raw)
+    raw = tomllib.loads(target.read_text(encoding="utf-8-sig"))
+    if not isinstance(raw, dict):
+        return ExpHubConfig()
+
+    merged = dict(raw)
+    repo_str = str(merged.get("repo_path", "")).strip()
+    if repo_str:
+        repo_root = normalize_path(repo_str)
+        if repo_root.exists() and repo_root.is_dir():
+            repo_raw = load_repo_config_raw(repo_root)
+            if repo_raw is not None:
+                for key in _REPO_CONFIG_KEYS:
+                    if key in repo_raw:
+                        merged[key] = repo_raw[key]
+
+    return ExpHubConfig.model_validate(merged)

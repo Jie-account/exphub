@@ -122,8 +122,40 @@ def create_web_app(
                     rule_id=payload.get("rule_id"),
                     enabled=payload.get("enabled"),
                     severity=payload.get("severity"),
+                    description=payload.get("description"),
+                    threshold=payload.get("threshold"),
                 )
             )
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
+    async def api_rules_custom_upsert(request: Request) -> JSONResponse:
+        payload = await request.json()
+        try:
+            return JSONResponse(service.upsert_custom_lint_rule(payload))
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
+    async def api_rules_save(request: Request) -> JSONResponse:
+        payload = await request.json()
+        try:
+            return JSONResponse(service.save_lint_rule(payload))
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
+    async def api_rules_delete(request: Request) -> JSONResponse:
+        rule_id = request.query_params.get("id", "").strip()
+        if not rule_id:
+            return JSONResponse({"error": "id is required"}, status_code=400)
+        try:
+            return JSONResponse(service.delete_lint_rule(rule_id))
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
+    async def api_rules_restore(request: Request) -> JSONResponse:
+        payload = await request.json() if (await request.body()) else {}
+        try:
+            return JSONResponse(service.restore_removed_lint_rules(rule_id=payload.get("rule_id")))
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
 
@@ -139,6 +171,14 @@ def create_web_app(
 
     async def api_config_unload_embedder(_: Request) -> JSONResponse:
         return JSONResponse(service.unload_embedder())
+
+    async def api_config_open_folder(request: Request) -> JSONResponse:
+        payload = await request.json() if (await request.body()) else {}
+        scope = str(payload.get("scope", "")).strip()
+        try:
+            return JSONResponse(service.open_config_folder(scope))
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
 
     async def api_probe_repo(request: Request) -> JSONResponse:
         repo_path = request.query_params.get("path", "").strip()
@@ -167,6 +207,7 @@ def create_web_app(
                     experience_categories_enabled=payload.get("experience_categories_enabled"),
                     template_categories_enabled=payload.get("template_categories_enabled"),
                     use_form_dirs=bool(payload.get("use_form_dirs", False)),
+                    watcher_enabled=payload.get("watcher_enabled"),
                 )
             )
         except Exception as exc:
@@ -267,10 +308,15 @@ def create_web_app(
         Route("/api/reveal-file", api_reveal_file, methods=["POST"]),
         Route("/api/lint", api_lint, methods=["GET", "POST"]),
         Route("/api/rules", api_rules, methods=["GET"]),
+        Route("/api/rules", api_rules_delete, methods=["DELETE"]),
         Route("/api/rules/update", api_rules_update, methods=["POST"]),
+        Route("/api/rules/custom", api_rules_custom_upsert, methods=["POST"]),
+        Route("/api/rules/save", api_rules_save, methods=["POST"]),
+        Route("/api/rules/restore", api_rules_restore, methods=["POST"]),
         Route("/api/config", api_config_get, methods=["GET"]),
         Route("/api/config", api_config_update, methods=["POST"]),
         Route("/api/config/unload-embedder", api_config_unload_embedder, methods=["POST"]),
+        Route("/api/config/open-folder", api_config_open_folder, methods=["POST"]),
         Route("/api/probe-repo", api_probe_repo, methods=["GET"]),
         Route("/api/onboard", api_onboard, methods=["POST"]),
         Route("/api/classifications", api_classifications_get, methods=["GET"]),

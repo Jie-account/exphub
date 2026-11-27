@@ -71,7 +71,7 @@ def test_tokenize_for_fts_mixed_cjk_and_ascii() -> None:
 def test_parser_extracts_fields_and_links(tmp_path: Path) -> None:
     repo = _create_sample_repo(tmp_path)
     layout = detect_repository_layout(repo)
-    assert layout.schema_profile == "zh-natural"
+    assert layout.has_repo_config is False
     assert layout.experience_root == "经验"
     assert layout.template_root == "复用材料"
     assert layout.experience_dirs == []
@@ -79,7 +79,6 @@ def test_parser_extracts_fields_and_links(tmp_path: Path) -> None:
     cfg = ExpHubConfig(
         repo_path=str(repo),
         db_path=str(tmp_path / "index.db"),
-        schema_profile=layout.schema_profile,
         experience_root=layout.experience_root,
         template_root=layout.template_root,
         experience_dirs=layout.experience_dirs,
@@ -219,7 +218,7 @@ def test_detect_repository_layout_generic_and_flat(tmp_path: Path) -> None:
     (en_repo / "notes").mkdir(parents=True)
     (en_repo / "templates").mkdir(parents=True)
     en_layout = detect_repository_layout(en_repo)
-    assert en_layout.schema_profile == "generic"
+    assert en_layout.has_repo_config is False
     assert en_layout.experience_root == "notes"
     assert en_layout.template_root == "templates"
     assert en_layout.experience_dirs == []
@@ -238,7 +237,7 @@ def test_detect_repository_layout_generic_and_flat(tmp_path: Path) -> None:
     flat_repo.mkdir()
     (flat_repo / "docker-networking.md").write_text("# Docker DNS Fix\n\nUse host DNS.\n", encoding="utf-8")
     flat_layout = detect_repository_layout(flat_repo)
-    assert flat_layout.schema_profile == "generic"
+    assert flat_layout.has_repo_config is False
     assert flat_layout.experience_root == ""
     assert flat_layout.experience_dirs == []
     assert flat_layout.template_root == ""
@@ -417,7 +416,6 @@ Source: Payment service incident #42.
     cfg = ExpHubConfig(
         repo_path=str(repo),
         db_path=str(tmp_path / "index.db"),
-        schema_profile=layout.schema_profile,
         experience_root=layout.experience_root,
         experience_dirs=layout.experience_dirs,
         template_root=layout.template_root,

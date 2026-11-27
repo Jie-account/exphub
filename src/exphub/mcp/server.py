@@ -13,14 +13,14 @@ from mcp.types import ToolAnnotations
 
 from exphub import __version__
 from exphub.core.classification import find_stale_classifications, load_classification_manifest
-from exphub.core.config import ExpHubConfig, load_config
+from exphub.core.config import ExpHubConfig, default_repo_config_path, load_config
 from exphub.core.embedder import Embedder, create_embedder
 from exphub.core.indexer import (
     apply_document_classifications,
     ensure_index_populated,
     reindex_repository,
 )
-from exphub.core.linter import run_lint
+from exphub.core.linter import resolve_rule_plan, run_lint
 from exphub.core.parser import extract_headings, inspect_document_classification
 from exphub.core.search import DEFAULT_SEARCH_KINDS, HybridSearchEngine
 from exphub.core.store import ExpHubStore
@@ -104,7 +104,7 @@ class ExpHubRuntime:
     ) -> None:
         self.config = config
         self.config_path = config_path.expanduser().resolve() if config_path is not None else None
-        self._config_mtime_ns: int | None = self._read_config_mtime()
+        self._config_mtime_sig: tuple[int | None, int | None] = self._read_config_mtime_sig()
         self._custom_embedder = embedder is not None
         self._last_fingerprint: RepoFingerprint | None = None
         self.default_harness = resolve_default_harness(default_harness)
@@ -114,27 +114,43 @@ class ExpHubRuntime:
         self.embedder = embedder or create_embedder(config.embedder)
         self.search_engine = HybridSearchEngine(config, self.store, embedder=self.embedder)
 
-    def _read_config_mtime(self) -> int | None:
-        if self.config_path is None:
-            return None
-        try:
-            return self.config_path.stat().st_mtime_ns
-        except OSError:
-            return None
+    def _read_config_mtime_sig(self) -> tuple[int | None, int | None]:
+        local_mtime: int | None = None
+        repo_mtime: int | None = None
+        if self.config_path is not None:
+            try:
+                local_mtime = self.config_path.stat().st_mtime_ns
+            except OSError:
+                local_mtime = None
+        if self.config.repo_path.strip():
+            try:
+                repo_cfg = default_repo_config_path(self.config.resolved_repo_path())
+                if repo_cfg.exists():
+                    repo_mtime = repo_cfg.stat().st_mtime_ns
+            except OSError:
+                repo_mtime = None
+        return (local_mtime, repo_mtime)
 
     def reload_if_changed(self) -> bool:
-        """Hot-reload `config.toml` when its mtime changes on disk (< 0.05 ms no-op check)."""
-        current_mtime = self._read_config_mtime()
-        if current_mtime is None or current_mtime == self._config_mtime_ns:
+        """Hot-reload `config.toml` or `<repo>/.exphub/repo.toml` when either mtime changes (< 0.05 ms)."""
+        if self.config_path is None:
+            return False
+        current_sig = self._read_config_mtime_sig()
+        if current_sig == self._config_mtime_sig:
             return False
         try:
             new_config = load_config(self.config_path)
         except Exception:
             return False
 
-        self._config_mtime_ns = current_mtime
+        self.config = new_config
+        self._config_mtime_sig = self._read_config_mtime_sig()
         self._last_fingerprint = None
-        embedder_changed = (not self._custom_embedder) and (new_config.embedder != self.config.embedder)
+        embedder_changed = (not self._custom_embedder) and (
+            new_config.embedder.mode != self.embedder.provider
+            or (new_config.embedder.mode == "local" and new_config.embedder.local.model_name != self.embedder.model_name)
+            or (new_config.embedder.mode == "api" and new_config.embedder.api.model != self.embedder.model_name)
+        )
         db_changed = new_config.resolved_db_path() != self.store.db_path
 
         if db_changed:
@@ -144,7 +160,6 @@ class ExpHubRuntime:
             self.embedder.close()
             self.embedder = create_embedder(new_config.embedder)
 
-        self.config = new_config
         self.search_engine = HybridSearchEngine(self.config, self.store, embedder=self.embedder)
         return True
 
@@ -375,16 +390,14 @@ def build_mcp_server(
         }
 
     @mcp.tool(annotations=_READ_ONLY_LOCAL)
-    def get_entry_template(
-        profile: Literal["generic", "zh-natural"] | None = None,
-    ) -> dict[str, Any]:
-        """Return the repository's compliant Markdown entry template and currently active lint rules.
+    def get_entry_template() -> dict[str, Any]:
+        """Return the repository's unified Markdown entry template (or `.exphub/entry-template.md`) and active lint rules.
 
         Call this before authoring or normalizing experience entries so your output conforms
-        to the user's configured style profile and dynamic lint rules.
+        to the repository's placement rules and user-enabled lint checks.
         """
         runtime.reload_if_changed()
-        return entry_template_as_dict(runtime.config, profile=profile)
+        return entry_template_as_dict(runtime.config)
 
     @mcp.tool(annotations=_READ_ONLY_LOCAL)
     def lint_experience_base(
@@ -392,7 +405,7 @@ def build_mcp_server(
         reindex_first: bool = True,
         harness: str | None = None,
     ) -> dict[str, Any]:
-        """Validate the experience repository against all active dynamic lint rules.
+        """Validate the experience repository against all user-enabled lint rules.
 
         Runs an incremental reindex by default so newly created/edited Markdown files are
         checked immediately. Returns structured errors, warnings, info notes, and skipped rules.
@@ -407,12 +420,18 @@ def build_mcp_server(
             harness=effective_harness,
             event_type="lint",
             doc_id=target_path,
-            outcome="passed" if report.passed else f"errors={report.error_count}",
+            outcome=(
+                "disabled"
+                if report.active_rule_count == 0
+                else ("passed" if report.passed else f"errors={report.error_count}")
+            ),
             latency_ms=report.latency_ms,
         )
         return {
             "passed": report.passed,
             "preset": report.preset,
+            "active_rule_count": report.active_rule_count,
+            "total_rule_count": report.total_rule_count,
             "total_documents_checked": report.total_documents_checked,
             "error_count": report.error_count,
             "warning_count": report.warning_count,
@@ -454,10 +473,17 @@ def build_mcp_server(
         runtime.reload_if_changed()
         runtime.ensure_fresh()
         stats = runtime.store.get_stats()
+        specs, _ = resolve_rule_plan(runtime.config)
+        active_rules_cnt = sum(1 for s in specs if s.enabled)
         stale_count = 0
+        repo_cfg_active = False
+        repo_cfg_path = ""
         if runtime.config.repo_path.strip():
             repo_root = runtime.config.resolved_repo_path()
             if repo_root.exists():
+                cfg_file = default_repo_config_path(repo_root)
+                repo_cfg_active = cfg_file.exists()
+                repo_cfg_path = str(cfg_file)
                 overrides = load_classification_manifest(repo_root)
                 if overrides:
                     existing = {d.rel_path for d in runtime.store.list_documents()}
@@ -465,9 +491,12 @@ def build_mcp_server(
         return {
             "server_version": __version__,
             "repo_path": runtime.config.repo_path,
+            "repo_config_active": repo_cfg_active,
+            "repo_config_path": repo_cfg_path,
             "db_path": str(runtime.store.db_path),
-            "schema_profile": runtime.config.schema_profile,
             "lint_preset": runtime.config.lint.preset,
+            "active_lint_rules": active_rules_cnt,
+            "total_lint_rules": len(specs),
             "experience_root": runtime.config.clean_experience_root(),
             "template_root": runtime.config.clean_template_root(),
             "experience_categories_enabled": runtime.config.effective_experience_categories_enabled(),

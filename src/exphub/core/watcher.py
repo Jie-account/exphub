@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from exphub.core.classification import default_classification_path
-from exphub.core.config import ExpHubConfig
+from exphub.core.config import ExpHubConfig, default_repo_config_path
 from exphub.core.embedder import NoneEmbedder
 from exphub.core.indexer import ReindexResult, reindex_repository
 from exphub.core.store import ExpHubStore
@@ -30,6 +30,7 @@ class RepoFingerprint:
     md_files: dict[str, tuple[int, int]]
     classification_sig: tuple[int, int] | None
     guidance_sig: tuple[int, int] | None
+    repo_config_sig: tuple[int, int] | None = None
 
 
 def _stat_file(path: Path) -> tuple[int, int] | None:
@@ -72,10 +73,12 @@ def capture_repo_fingerprint(repo_root: Path, config: ExpHubConfig) -> RepoFinge
 
     cls_sig = _stat_file(default_classification_path(resolved_root))
     guidance_sig = _stat_file(config.resolved_guidance_path()) if config.repo_path.strip() else None
+    repo_cfg_sig = _stat_file(default_repo_config_path(resolved_root))
     return RepoFingerprint(
         md_files=md_files,
         classification_sig=cls_sig,
         guidance_sig=guidance_sig,
+        repo_config_sig=repo_cfg_sig,
     )
 
 
@@ -135,9 +138,11 @@ class RepoWatcher:
         self,
         get_config: Callable[[], ExpHubConfig],
         run_cold_sync: Callable[[], ReindexResult | None],
+        on_repo_config_change: Callable[[], None] | None = None,
     ) -> None:
         self._get_config = get_config
         self._run_cold_sync = run_cold_sync
+        self._on_repo_config_change = on_repo_config_change
         self._state_lock = threading.RLock()
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
@@ -235,11 +240,20 @@ class RepoWatcher:
             or current.classification_sig != prev_baseline.classification_sig
         )
         guidance_changed = current.guidance_sig != prev_baseline.guidance_sig
+        repo_config_changed = current.repo_config_sig != prev_baseline.repo_config_sig
 
         added = 0
         updated = 0
         removed = 0
-        if md_or_cls_changed:
+        if repo_config_changed and self._on_repo_config_change is not None:
+            try:
+                self._on_repo_config_change()
+            except Exception:
+                with self._state_lock:
+                    self._baseline = prev_baseline
+                return False
+
+        if md_or_cls_changed or repo_config_changed:
             try:
                 res = self._run_cold_sync()
                 if res is not None:
@@ -252,7 +266,7 @@ class RepoWatcher:
                     self._baseline = prev_baseline
                 return False
 
-        if added > 0 or updated > 0 or removed > 0 or guidance_changed:
+        if added > 0 or updated > 0 or removed > 0 or guidance_changed or repo_config_changed:
             with self._state_lock:
                 self._sync_revision += 1
                 self._last_change = {
@@ -262,6 +276,7 @@ class RepoWatcher:
                     "updated": updated,
                     "removed": removed,
                     "guidance_changed": guidance_changed,
+                    "repo_config_changed": repo_config_changed,
                 }
             return True
         return False

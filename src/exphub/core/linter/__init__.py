@@ -10,6 +10,7 @@ from exphub.core.linter.base import (
 from exphub.core.linter.engine import (
     LintReport,
     create_default_rule_registry,
+    list_removed_builtin_rules,
     resolve_rule_plan,
     run_lint,
 )
@@ -22,6 +23,7 @@ __all__ = [
     "ResolvedRuleSpec",
     "RuleRegistry",
     "create_default_rule_registry",
+    "list_removed_builtin_rules",
     "resolve_rule_plan",
     "run_lint",
 ]

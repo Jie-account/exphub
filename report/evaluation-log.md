@@ -1,6 +1,6 @@
 # ExpHub 阶段性实测与迭代实验日志
 
-> 本文件用于持续记录 ExpHub 在真实个人经验库（`E:\workspace\项目经验库`）与目标客户端（Codex / Antigravity）上的阶段性实测数据、问题定位及改进前后的对照结果，作为 SRTP 结项汇报与答辩的核心实证依据。
+> 本文件用于持续记录 ExpHub 在真实个人经验库（历史快照路径 `E:\workspace\项目经验库`，v0.5.0 起已规范化迁移为 `E:\workspace\project-experience-library`）与目标客户端（Codex / Antigravity）上的阶段性实测数据、问题定位及改进前后的对照结果，作为 SRTP 结项汇报与答辩的核心实证依据。
 
 ---
 

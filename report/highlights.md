@@ -27,9 +27,9 @@
 - **讲什么**：通过 `HarnessAdapter` 统一抽象层解耦单一指令源（`guidance.toml`）与具体客户端载体：`CodexAdapter` 幂等编译为 `AGENTS.md`，`AntigravityAdapter` 按语义自动分流为 `rules/exphub-guidance.md`（常驻准则，严格隔离 Codex 专属规则）+ `skills/exphub/SKILL.md`（按需技能）。在 Codex 真实三组消融实验中发现并修复了只读 MCP 缺少标准 `ToolAnnotations(readOnlyHint=True)` 导致的审批拦截问题，实证「`ToolAnnotations` × 规则同步」协同可将盲测 Token 消耗降低 **42.4%**；随后在 Codex 与 Antigravity 双端同题盲测中均实现 `search (hybrid/local) → detail_read (1 篇) → feedback (adopted)` 完整闭环。
 - **引用依据**：[`HarnessAdapter` 插件化扩展层与个人指令中心](../docs/architecture.md#31-harnessadapter-插件化扩展层与个人指令中心)、[实验 5：多 Harness 双端盲测与消融实测](evaluation-log.md#实验-5多-harnesscodex--antigravity同题双端盲测与-toolannotations--规则同步消融实测2026-11-26)
 
-### 5. 可配置动态规则 Linter 引擎与可观测闭环（三大 SPI 扩展架构）
-- **讲什么**：不把校验硬编码为固定规则（如 K1~K4），而是与 `Embedder`、`HarnessAdapter` 一起构成对称的三大 SPI 扩展架构——内置 **12 条原子规则**（含词法/语义查重、唯一集中目录单层嵌套校验 `ROOT-1`、未分类/失效清单检测 `CLS-1`/`CLS-2`）可在桌面端就地开关与调级，支持声明式配置动态增删自定义规则（K1~K4 作为可选 Preset 落地），并结合跨 Harness 召回遥测形成“沉淀 → 校验 → 召回 → 反馈 → 修订”闭环。
-- **引用依据**：[基线与目标对比分析](baseline-vs-target.md)、[可配置动态规则 Linter 引擎](../docs/architecture.md#35-可配置动态规则-linter-引擎lintrule-spi--声明式配置)
+### 5. 统一检查方式 Linter 引擎与跨机即用两层配置（三大 SPI 扩展架构）
+- **讲什么**：不把校验硬编码为固定规则（如 K1~K4），而是与 `Embedder`、`HarnessAdapter` 一起构成对称的三大 SPI 扩展架构——采用**固定两层配置模型**（本机 `config.toml` 与随库 `<repo>/.exphub/repo.toml` 解耦，换机拉取仓库即自动继承目录与质检规则，平铺仓库按需创建零侵入）；质检默认全关（避免零配置噪音），精简为 8 条核心检测项并静默兼容旧规则，彻底去除「内置/自定义」二分与冗余规则编码，全部通过「检查方式（`kind`）」驱动同一单页编辑/新建表单（并配合中英兼容统一模板与跨 Harness 遥测），形成“沉淀 → 校验 → 召回 → 反馈 → 修订”完整闭环。
+- **引用依据**：[基线与目标对比分析](baseline-vs-target.md)、[固定两层配置与可重建存储](../docs/architecture.md#33-固定两层配置与可重建-sqlite-存储跨机拉取即用)、[统一检查方式 Linter 引擎](../docs/architecture.md#35-统一检查方式-linter-引擎lintrule-spi--按-kind-驱动单页管理)
 
 ### 6. 通用 Markdown 兼容、零侵入双轨分类与 Agent 协同打标闭环
 - **讲什么**：不把系统绑定在某一个人的目录习惯上——创新性区分**唯一集中目录**（`experience_root`/`template_root`，配置后默认开启 1 层子目录 `category`、直属文件为 `root`、禁止目录外乱打标）与**辅助打标目录**（`*_dirs`，多路径自动打标且不开假分类）；未匹配文档显式落入 `unclassified`（首日低权重可搜且跳过误报），通过仓库内 `<repo>/.exphub/classification.toml` + MCP `list_documents`/`classify_documents` + 桌面端「文档分类」管理台形成零污染原 Markdown 的批量整理闭环；经 **6 类不同形态模拟仓库 + 9 项对抗性边界测试**验证，支持 Windows UTF-8 BOM / GBK / 含中文空格路径容错。

@@ -63,14 +63,13 @@ def test_dynamic_presets_overrides_and_custom_rules_roundtrip(tmp_path: Path) ->
         lint=LintConfig(
             preset="zh-k-rules",
             overrides={
-                # Dynamically disable one built-in rule and tune another
+                # Dynamically disable one built-in rule and tune another (legacy `code` ignored cleanly)
                 "missing-verification-status": LintRuleOverride(enabled=False),
-                "orphan-experience": LintRuleOverride(severity="error", code="CUSTOM-IDX"),
+                "orphan-experience": LintRuleOverride(severity="error", description="自定义孤儿经验说明"),
             },
             custom_rules=[
                 CustomLintRuleConfig(
                     id="no-user-home-path",
-                    code="PRIV-1",
                     severity="error",
                     applies_to=["experience"],
                     kind="forbidden_regex",
@@ -85,7 +84,7 @@ def test_dynamic_presets_overrides_and_custom_rules_roundtrip(tmp_path: Path) ->
     reloaded = load_config(cfg_path)
     assert reloaded.lint.preset == "zh-k-rules"
     assert reloaded.lint.overrides["missing-verification-status"].enabled is False
-    assert reloaded.lint.overrides["orphan-experience"].code == "CUSTOM-IDX"
+    assert reloaded.lint.overrides["orphan-experience"].description == "自定义孤儿经验说明"
     assert len(reloaded.lint.custom_rules) == 1
     assert reloaded.lint.custom_rules[0].id == "no-user-home-path"
 
@@ -95,15 +94,12 @@ def test_dynamic_presets_overrides_and_custom_rules_roundtrip(tmp_path: Path) ->
 
     assert report.passed is False
     rule_ids = {f.rule_id for f in report.findings}
-    codes = {f.code for f in report.findings}
 
     # Built-in broken link + overridden orphan + lexical duplicate + custom regex all fired
     assert "broken-internal-link" in rule_ids
     assert "orphan-experience" in rule_ids
-    assert "CUSTOM-IDX" in codes
     assert "lexical-duplicate" in rule_ids
     assert "no-user-home-path" in rule_ids
-    assert "PRIV-1" in codes
     # Dynamically disabled rule must NOT fire
     assert "missing-verification-status" not in rule_ids
     # Semantic duplicate gracefully skipped in mode=none
@@ -154,16 +150,18 @@ def test_semantic_duplicate_fires_when_cached_vectors_exist(tmp_path: Path) -> N
     assert any(f.rule_id == "semantic-duplicate" for f in report.findings)
 
 
-def test_entry_template_reflects_profile_and_dynamic_rules() -> None:
+def test_entry_template_unified_bilingual_and_custom_repo_override(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    (repo / "experiences").mkdir(parents=True)
     cfg = ExpHubConfig(
-        schema_profile="generic",
-        experience_dirs=["notes"],
+        repo_path=str(repo),
+        experience_root="experiences",
+        experience_dirs=[],
         lint=LintConfig(
-            preset="generic",
+            overrides={"broken-internal-link": LintRuleOverride(enabled=True, severity="error")},
             custom_rules=[
                 CustomLintRuleConfig(
                     id="require-rollback",
-                    code="OPS-1",
                     severity="warning",
                     kind="required_section",
                     pattern="Rollback",
@@ -173,13 +171,90 @@ def test_entry_template_reflects_profile_and_dynamic_rules() -> None:
         ),
     )
     guidance = render_entry_template(cfg)
-    assert guidance.profile == "generic"
-    assert "---" in guidance.template_markdown
+    assert guidance.template_source == "builtin"
+    assert guidance.active_rule_count == 2
+    assert "Applicability" in guidance.template_markdown
+    assert "来源与适用条件" in guidance.template_markdown
+    assert "---" not in guidance.template_markdown
     active_ids = {r["rule_id"] for r in guidance.active_rules}
-    assert "require-rollback" in active_ids
+    assert active_ids == {"broken-internal-link", "require-rollback"}
 
-    zh_guidance = render_entry_template(cfg, profile="zh-natural")
-    assert "## 来源与适用条件" in zh_guidance.template_markdown
+    # Optional repo-level `.exphub/entry-template.md` cleanly overrides the built-in template
+    custom_tpl = repo / ".exphub" / "entry-template.md"
+    custom_tpl.parent.mkdir(parents=True, exist_ok=True)
+    custom_tpl.write_text("# Custom Team ADR\n\n## Context\n\n## Decision\n", encoding="utf-8")
+    custom_guidance = render_entry_template(cfg)
+    assert custom_guidance.template_source == "repo-custom"
+    assert "# Custom Team ADR" in custom_guidance.template_markdown
+
+
+def test_default_lint_config_starts_all_rules_off(tmp_path: Path) -> None:
+    repo = _build_lint_repo(tmp_path)
+    cfg = ExpHubConfig(
+        repo_path=str(repo),
+        db_path=str(tmp_path / "default_off.db"),
+        experience_dirs=["经验"],
+    )
+    assert cfg.lint.preset == "none"
+    specs, _ = resolve_rule_plan(cfg)
+    rule_ids = {s.rule_id for s in specs}
+    # Curated 8 default built-in rules (Chinese descriptions); retired 4 stay hidden on fresh repos
+    assert len(specs) == 8
+    assert all(not s.enabled for s in specs)
+    assert all(any("\u4e00" <= ch <= "\u9fff" for ch in s.description) for s in specs)
+    for retired in (
+        "broken-external-path",
+        "orphan-experience",
+        "missing-verification-status",
+        "unclassified-documents",
+    ):
+        assert retired not in rule_ids
+
+    with ExpHubStore(cfg.resolved_db_path()) as store:
+        reindex_repository(cfg, store)
+        report = run_lint(cfg, store)
+    assert report.active_rule_count == 0
+    assert report.total_rule_count == 8
+    assert report.findings == []
+
+
+def test_builtin_rule_edit_remove_restore_and_compat_rules_preservation(tmp_path: Path) -> None:
+    from exphub.core.linter import list_removed_builtin_rules
+
+    repo = _build_lint_repo(tmp_path)
+    cfg = ExpHubConfig(
+        repo_path=str(repo),
+        db_path=str(tmp_path / "compat.db"),
+        experience_dirs=["经验"],
+        lint=LintConfig(
+            preset="none",
+            removed_rules=["missing-summary"],
+            overrides={
+                "broken-internal-link": LintRuleOverride(
+                    enabled=True,
+                    severity="warning",
+                    description="自定义内部链接检查说明",
+                ),
+                # Legacy/personal retired rules still execute seamlessly when explicitly configured
+                "orphan-experience": LintRuleOverride(enabled=True, severity="info"),
+                "broken-external-path": LintRuleOverride(enabled=True, severity="info"),
+            },
+        ),
+    )
+    specs, _ = resolve_rule_plan(cfg)
+    spec_by_id = {s.rule_id: s for s in specs}
+    assert "missing-summary" not in spec_by_id
+    assert "orphan-experience" in spec_by_id
+    assert "broken-external-path" in spec_by_id
+    assert spec_by_id["broken-internal-link"].description == "自定义内部链接检查说明"
+    assert [r["rule_id"] for r in list_removed_builtin_rules(cfg)] == ["missing-summary"]
+
+    with ExpHubStore(cfg.resolved_db_path()) as store:
+        reindex_repository(cfg, store)
+        report = run_lint(cfg, store)
+    assert report.active_rule_count == 3
+    assert any(f.rule_id == "broken-internal-link" for f in report.findings)
+    assert any(f.rule_id == "orphan-experience" for f in report.findings)
 
 
 def test_broken_external_path_rule_optional_in_zh_k_rules(tmp_path: Path) -> None:
@@ -201,7 +276,7 @@ def test_broken_external_path_rule_optional_in_zh_k_rules(tmp_path: Path) -> Non
         report = run_lint(cfg, store)
 
     assert report.passed is True
-    assert any(f.rule_id == "broken-external-path" and f.code == "K2-EXT" for f in report.findings)
+    assert any(f.rule_id == "broken-external-path" for f in report.findings)
 
 
 def test_unclassified_and_stale_classification_lint_rules(tmp_path: Path) -> None:

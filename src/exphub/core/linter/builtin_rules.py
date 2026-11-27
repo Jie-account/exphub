@@ -14,16 +14,12 @@ class BrokenInternalLinkRule(LintRule):
         return "broken-internal-link"
 
     @property
-    def default_code(self) -> str:
-        return "LINK-1"
-
-    @property
     def default_severity(self) -> str:  # type: ignore[override]
         return "error"
 
     @property
     def description(self) -> str:
-        return "Internal Markdown links must resolve to existing files in the repository."
+        return "检查文档中的仓库内相对链接是否指向真实存在的文件。"
 
     def check(self, ctx: LintContext, spec: ResolvedRuleSpec) -> list[LintFinding]:
         findings: list[LintFinding] = []
@@ -33,11 +29,10 @@ class BrokenInternalLinkRule(LintRule):
                     findings.append(
                         LintFinding(
                             rule_id=self.rule_id,
-                            code=spec.code,
                             severity=spec.severity,
                             doc_id=doc.doc_id,
-                            message=f"Broken internal link: `{link.raw_target}`",
-                            detail=f"Resolved target `{link.resolved_rel_path}` does not exist.",
+                            message=f"仓库内链接失效：`{link.raw_target}`",
+                            detail=f"解析后的目标文件 `{link.resolved_rel_path}` 不存在。",
                             suggestion="核对相对路径层级与文件名拼写；若目标文档已迁移或删除，请更新或移除该链接。",
                         )
                     )
@@ -50,16 +45,12 @@ class BrokenExternalPathRule(LintRule):
         return "broken-external-path"
 
     @property
-    def default_code(self) -> str:
-        return "LINK-2"
-
-    @property
     def default_severity(self) -> str:  # type: ignore[override]
         return "info"
 
     @property
     def description(self) -> str:
-        return "Local absolute file links pointing outside the repo should exist on the current machine (optional)."
+        return "检查文档中指向仓库外的本机绝对路径文件是否存在。"
 
     def check(self, ctx: LintContext, spec: ResolvedRuleSpec) -> list[LintFinding]:
         findings: list[LintFinding] = []
@@ -69,12 +60,11 @@ class BrokenExternalPathRule(LintRule):
                     findings.append(
                         LintFinding(
                             rule_id=self.rule_id,
-                            code=spec.code,
                             severity=spec.severity,
                             doc_id=doc.doc_id,
-                            message=f"Missing external local path: `{link.raw_target}`",
-                            detail="Target file outside the repository was not found (or inaccessible) on this machine.",
-                            suggestion="若文件已移动请更新路径；若属跨设备参考路径，可改为仓库内相对路径或在下方关闭此可选检测项。",
+                            message=f"外部本机路径不存在：`{link.raw_target}`",
+                            detail="目标文件位于仓库外，在当前机器上未找到或无法访问。",
+                            suggestion="若文件已移动请更新路径；若属跨设备参考路径，可改为仓库内相对路径或在下方关闭此检测项。",
                         )
                     )
         return findings
@@ -86,16 +76,12 @@ class OrphanExperienceRule(LintRule):
         return "orphan-experience"
 
     @property
-    def default_code(self) -> str:
-        return "IDX-1"
-
-    @property
     def default_severity(self) -> str:  # type: ignore[override]
         return "warning"
 
     @property
     def description(self) -> str:
-        return "Each experience entry should be linked from at least one index (README/index) page."
+        return "检查每篇经验文档是否已被至少一个 README / index 索引页引用。"
 
     def check(self, ctx: LintContext, spec: ResolvedRuleSpec) -> list[LintFinding]:
         index_docs = [
@@ -104,7 +90,7 @@ class OrphanExperienceRule(LintRule):
             if doc.doc_kind == "meta" and is_navigation_file(doc.rel_path)
         ]
         if not index_docs:
-            ctx.skipped_rules[self.rule_id] = "No index/README documents present in repository."
+            ctx.skipped_rules[self.rule_id] = "仓库中不存在 README / index 索引文档，已跳过。"
             return []
 
         linked_targets: set[str] = set()
@@ -122,11 +108,10 @@ class OrphanExperienceRule(LintRule):
                 findings.append(
                     LintFinding(
                         rule_id=self.rule_id,
-                        code=spec.code,
                         severity=spec.severity,
                         doc_id=doc.doc_id,
-                        message="Experience entry is not referenced by any README/index page.",
-                        detail="Add a link in the root README.md or category README.md to keep navigation in sync.",
+                        message="该经验文档未被任何 README / index 索引页引用。",
+                        detail="建议在根目录或对应分类目录的 README.md 中补充导航链接。",
                         suggestion=f"在 `{target_readme}` 或根 `README.md` 补充导航链接：`- [{doc.title}]({file_name})`。",
                     )
                 )
@@ -139,8 +124,16 @@ class MissingSummaryRule(LintRule):
         return "missing-summary"
 
     @property
-    def default_code(self) -> str:
-        return "META-1"
+    def rule_kind(self) -> str:
+        return "required_field"
+
+    @property
+    def default_pattern(self) -> str:
+        return "summary"
+
+    @property
+    def default_applies_to(self) -> tuple[str, ...]:
+        return ("experience",)
 
     @property
     def default_severity(self) -> str:  # type: ignore[override]
@@ -148,23 +141,17 @@ class MissingSummaryRule(LintRule):
 
     @property
     def description(self) -> str:
-        return "Experience entries should include a concise opening summary (or frontmatter summary)."
+        return "检查经验文档是否包含首段核心摘要。"
 
     def check(self, ctx: LintContext, spec: ResolvedRuleSpec) -> list[LintFinding]:
-        zh = ctx.config.schema_profile == "zh-natural"
-        suggestion = (
-            "在一级标题（`# 标题`）下方补充 1~2 句核心结论摘要。"
-            if zh
-            else "在 YAML Frontmatter 补充 `summary` 字段，或在标题下方添加简短摘要段。"
-        )
+        suggestion = "在一级标题（`# 标题`）下方补充 1~2 句核心结论摘要（或在 Frontmatter 中填写 `summary` 字段）。"
         return [
             LintFinding(
                 rule_id=self.rule_id,
-                code=spec.code,
                 severity=spec.severity,
                 doc_id=doc.doc_id,
-                message="Missing concise opening summary.",
-                detail="Provide a short summary paragraph immediately under `# Title` or set `summary` in frontmatter.",
+                message="缺少首段核心摘要。",
+                detail="未在一级标题下方找到摘要段落，也未在 Frontmatter 中声明 `summary`。",
                 suggestion=suggestion,
             )
             for doc in ctx.scoped_documents(("experience",))
@@ -178,8 +165,16 @@ class MissingConditionsRule(LintRule):
         return "missing-conditions"
 
     @property
-    def default_code(self) -> str:
-        return "META-2"
+    def rule_kind(self) -> str:
+        return "required_field"
+
+    @property
+    def default_pattern(self) -> str:
+        return "conditions"
+
+    @property
+    def default_applies_to(self) -> tuple[str, ...]:
+        return ("experience",)
 
     @property
     def default_severity(self) -> str:  # type: ignore[override]
@@ -187,23 +182,20 @@ class MissingConditionsRule(LintRule):
 
     @property
     def description(self) -> str:
-        return "Experience entries should state applicability conditions or scope boundaries."
+        return "检查经验文档是否写明适用条件、前提或生效边界。"
 
     def check(self, ctx: LintContext, spec: ResolvedRuleSpec) -> list[LintFinding]:
-        zh = ctx.config.schema_profile == "zh-natural"
         suggestion = (
-            "补充「`## 适用条件`」小节，说明适用环境、前提或边界。"
-            if zh
-            else "补充「`## Applicability`」小节，或在 Frontmatter 中填写 `conditions` 字段。"
+            "补充「`## 适用条件`」/「`## Applicability`」小节（或在 Frontmatter 中填写 `conditions` 字段），"
+            "说明适用环境、前提或边界。"
         )
         return [
             LintFinding(
                 rule_id=self.rule_id,
-                code=spec.code,
                 severity=spec.severity,
                 doc_id=doc.doc_id,
-                message="Missing applicability conditions / scope section.",
-                detail="Add a `## 适用条件` / `## Applicability` section or `conditions` frontmatter field.",
+                message="缺少适用条件或边界说明。",
+                detail="未找到 `## 适用条件` / `## Applicability` 小节或 Frontmatter `conditions` 字段。",
                 suggestion=suggestion,
             )
             for doc in ctx.scoped_documents(("experience",))
@@ -217,8 +209,16 @@ class MissingSourceRule(LintRule):
         return "missing-source"
 
     @property
-    def default_code(self) -> str:
-        return "META-3"
+    def rule_kind(self) -> str:
+        return "required_field"
+
+    @property
+    def default_pattern(self) -> str:
+        return "source_line"
+
+    @property
+    def default_applies_to(self) -> tuple[str, ...]:
+        return ("experience",)
 
     @property
     def default_severity(self) -> str:  # type: ignore[override]
@@ -226,23 +226,20 @@ class MissingSourceRule(LintRule):
 
     @property
     def description(self) -> str:
-        return "Experience entries should provide a locatable source or update timestamp."
+        return "检查经验文档是否包含可定位的来源或更新时间标注。"
 
     def check(self, ctx: LintContext, spec: ResolvedRuleSpec) -> list[LintFinding]:
-        zh = ctx.config.schema_profile == "zh-natural"
         suggestion = (
-            "在文末补充来源行，例如：`更新：YYYY-MM-DD；来源：对应项目或会话记录`。"
-            if zh
-            else "在文末补充 `Source: ...` 或在 Frontmatter 中填写 `source` / `updated` 字段。"
+            "在文末补充来源行（如 `更新：YYYY-MM-DD；来源：...` 或 `Source: ...`），"
+            "或在 Frontmatter 中填写 `source` / `updated` 字段。"
         )
         return [
             LintFinding(
                 rule_id=self.rule_id,
-                code=spec.code,
                 severity=spec.severity,
                 doc_id=doc.doc_id,
-                message="Missing source / update attribution.",
-                detail="Add a footer line like `更新：YYYY-MM-DD；来源：...` / `Source: ...` or `source` frontmatter.",
+                message="缺少来源或更新时间标注。",
+                detail="建议在文末补充 `更新：YYYY-MM-DD；来源：...` / `Source: ...` 或 Frontmatter `source` 字段。",
                 suggestion=suggestion,
             )
             for doc in ctx.scoped_documents(("experience",))
@@ -256,32 +253,25 @@ class MissingVerificationStatusRule(LintRule):
         return "missing-verification-status"
 
     @property
-    def default_code(self) -> str:
-        return "META-4"
-
-    @property
     def default_severity(self) -> str:  # type: ignore[override]
         return "info"
 
     @property
     def description(self) -> str:
-        return "Experience entries should clarify whether conclusions are verified or pending verification."
+        return "检查经验文档是否明确区分「已验证」与「待验证」结论。"
 
     def check(self, ctx: LintContext, spec: ResolvedRuleSpec) -> list[LintFinding]:
-        zh = ctx.config.schema_profile == "zh-natural"
         suggestion = (
-            "在文中明确注明「已验证」或「待验证」范围，避免后续误用未证实结论。"
-            if zh
-            else "在 Frontmatter 中设置 `status: verified` 或 `status: pending`。"
+            "在文中明确注明「已验证」/「待验证」范围（或在 Frontmatter 中设置 `status: verified|pending`），"
+            "避免后续误用未证实结论。"
         )
         return [
             LintFinding(
                 rule_id=self.rule_id,
-                code=spec.code,
                 severity=spec.severity,
                 doc_id=doc.doc_id,
-                message="Verification status is unspecified.",
-                detail="Clarify verified scope vs pending assumptions, or set `status: verified|pending` in frontmatter.",
+                message="未明确标注验证状态（已验证 / 待验证）。",
+                detail="建议说明哪些结论已实际验证、哪些仍为待验证假设，或在 Frontmatter 中设置 `status`。",
                 suggestion=suggestion,
             )
             for doc in ctx.scoped_documents(("experience",))
@@ -302,10 +292,6 @@ class LexicalDuplicateRule(LintRule):
         return "lexical-duplicate"
 
     @property
-    def default_code(self) -> str:
-        return "DUP-1"
-
-    @property
     def default_severity(self) -> str:  # type: ignore[override]
         return "warning"
 
@@ -315,7 +301,7 @@ class LexicalDuplicateRule(LintRule):
 
     @property
     def description(self) -> str:
-        return "Detect experience entries with highly overlapping titles and summaries (works without embeddings)."
+        return "通过标题与摘要的文本重叠度检测疑似重复经验。"
 
     def check(self, ctx: LintContext, spec: ResolvedRuleSpec) -> list[LintFinding]:
         threshold = spec.threshold if spec.threshold is not None else self.default_threshold
@@ -349,11 +335,10 @@ class LexicalDuplicateRule(LintRule):
                     findings.append(
                         LintFinding(
                             rule_id=self.rule_id,
-                            code=spec.code,
                             severity=spec.severity,
                             doc_id=primary.doc_id,
-                            message=f"Potential duplicate with `{peer.doc_id}` (lexical similarity={sim:.2f}).",
-                            detail="Consider merging overlapping entries into a single canonical document.",
+                            message=f"与 `{peer.doc_id}` 高度相似（词法相似度={sim:.2f}）。",
+                            detail="建议核对两篇文档内容是否重复，可合并为单一权威条目。",
                             suggestion=f"对比 `{primary.doc_id}` 与 `{peer.doc_id}`：若主题重叠请合并为单篇，或在旧条目注明适用差异/被替代关系。",
                         )
                     )
@@ -368,10 +353,6 @@ class SemanticDuplicateRule(LintRule):
         return "semantic-duplicate"
 
     @property
-    def default_code(self) -> str:
-        return "DUP-2"
-
-    @property
     def default_severity(self) -> str:  # type: ignore[override]
         return "warning"
 
@@ -381,12 +362,12 @@ class SemanticDuplicateRule(LintRule):
 
     @property
     def description(self) -> str:
-        return "Detect semantically duplicate experience entries using cached embedding vectors."
+        return "通过本地缓存向量的余弦相似度检测语义重复经验。"
 
     def check(self, ctx: LintContext, spec: ResolvedRuleSpec) -> list[LintFinding]:
         mode = ctx.config.embedder.mode
         if mode == "none":
-            ctx.skipped_rules[self.rule_id] = "Embedder mode is 'none'; semantic duplicate check skipped."
+            ctx.skipped_rules[self.rule_id] = "当前检索模式为纯词法 (none)，已跳过语义查重。"
             return []
 
         model_name = (
@@ -397,7 +378,7 @@ class SemanticDuplicateRule(LintRule):
         records = ctx.store.list_embeddings(mode, model_name, doc_kinds=("experience",))
         if len(records) < 2:
             ctx.skipped_rules[self.rule_id] = (
-                f"Fewer than 2 cached embeddings for {mode}:{model_name}; run `exphub reindex`."
+                f"当前模型 {mode}:{model_name} 缓存向量不足 2 条，请先执行全量索引补建向量。"
             )
             return []
 
@@ -422,11 +403,10 @@ class SemanticDuplicateRule(LintRule):
                     findings.append(
                         LintFinding(
                             rule_id=self.rule_id,
-                            code=spec.code,
                             severity=spec.severity,
                             doc_id=primary_id,
-                            message=f"Potential semantic duplicate with `{peer_id}` (cosine={sim:.2f}).",
-                            detail="Consider consolidating overlapping knowledge into a single entry.",
+                            message=f"与 `{peer_id}` 语义高度相近（余弦相似度={sim:.2f}）。",
+                            detail="建议核对两篇经验是否表达同一结论并适度合并。",
                             suggestion=f"对比高语义相似条目 `{primary_id}` 与 `{peer_id}`：合并重复结论，或在旧条目注明适用边界/替代关系。",
                         )
                     )
@@ -441,26 +421,21 @@ class UnclassifiedDocumentsRule(LintRule):
         return "unclassified-documents"
 
     @property
-    def default_code(self) -> str:
-        return "CLS-1"
-
-    @property
     def default_severity(self) -> str:  # type: ignore[override]
         return "info"
 
     @property
     def description(self) -> str:
-        return "Flag documents that did not match any convention or classification override."
+        return "检查尚未匹配目录规则或分类清单的待分类文档。"
 
     def check(self, ctx: LintContext, spec: ResolvedRuleSpec) -> list[LintFinding]:
         return [
             LintFinding(
                 rule_id=self.rule_id,
-                code=spec.code,
                 severity=spec.severity,
                 doc_id=doc.doc_id,
-                message="Document is currently unclassified (`doc_kind=unclassified`).",
-                detail="Unclassified files remain searchable with lower weight and skip experience-only lint rules.",
+                message="该文档当前处于待分类状态（unclassified）。",
+                detail="待分类文档仍可检索，但权重较低且不参与仅针对经验正文的质检项。",
                 suggestion="可在桌面端「文档分类」页手动归类，或让 Agent 调用 `list_documents(doc_kind='unclassified')` 与 `classify_documents` 批量打标。",
             )
             for doc in ctx.scoped_documents(("unclassified",))
@@ -475,16 +450,12 @@ class StaleClassificationEntriesRule(LintRule):
         return "stale-classification-entries"
 
     @property
-    def default_code(self) -> str:
-        return "CLS-2"
-
-    @property
     def default_severity(self) -> str:  # type: ignore[override]
         return "info"
 
     @property
     def description(self) -> str:
-        return "Detect stale paths in .exphub/classification.toml pointing to deleted or renamed files."
+        return "检查 .exphub/classification.toml 中指向已删除或重命名文件的失效记录。"
 
     def check(self, ctx: LintContext, spec: ResolvedRuleSpec) -> list[LintFinding]:
         if not ctx.config.repo_path.strip():
@@ -505,11 +476,10 @@ class StaleClassificationEntriesRule(LintRule):
             findings.append(
                 LintFinding(
                     rule_id=self.rule_id,
-                    code=spec.code,
                     severity=spec.severity,
                     doc_id=entry.doc_id,
-                    message=f"Stale classification entry in `.exphub/classification.toml` (kind={entry.kind}).",
-                    detail="Target Markdown file no longer exists in the repository (renamed or deleted).",
+                    message=f"分类清单 `.exphub/classification.toml` 中存在失效路径（kind={entry.kind}）。",
+                    detail="目标 Markdown 文件在仓库中已不存在（可能已被删除或重命名）。",
                     suggestion="可在桌面端「文档分类」页一键清理失效条目，或调用 `classify_documents(remove_doc_ids=[...])` 移除。",
                 )
             )
@@ -524,22 +494,18 @@ class CanonicalRootStructureRule(LintRule):
         return "canonical-root-structure"
 
     @property
-    def default_code(self) -> str:
-        return "ROOT-1"
-
-    @property
     def default_severity(self) -> str:  # type: ignore[override]
         return "warning"
 
     @property
     def description(self) -> str:
-        return "Enforce max 1 subfolder level and exclusive kind containment for configured canonical root directories."
+        return "检查唯一经验/模板目录是否满足最多 1 层子目录且文档类型不冲突。"
 
     def check(self, ctx: LintContext, spec: ResolvedRuleSpec) -> list[LintFinding]:
         exp_root = ctx.config.clean_experience_root()
         tpl_root = ctx.config.clean_template_root()
         if not exp_root and not tpl_root:
-            ctx.skipped_rules[self.rule_id] = "No canonical experience_root or template_root configured."
+            ctx.skipped_rules[self.rule_id] = "未配置唯一经验目录或唯一模板目录，已跳过。"
             return []
 
         findings: list[LintFinding] = []
@@ -554,11 +520,10 @@ class CanonicalRootStructureRule(LintRule):
                     findings.append(
                         LintFinding(
                             rule_id=self.rule_id,
-                            code=spec.code,
                             severity=spec.severity,
                             doc_id=doc.doc_id,
-                            message=f"Nested {len(exp_sub) - 1} levels under canonical experience_root `{exp_root}/` (max 1 subfolder allowed).",
-                            detail=f"Current path `{doc.rel_path}` exceeds the 1-level category folder rule.",
+                            message=f"唯一经验目录 `{exp_root}/` 下嵌套了 {len(exp_sub) - 1} 层子目录（最多允许 1 层）。",
+                            detail=f"当前路径 `{doc.rel_path}` 超出单层分类目录约束。",
                             suggestion=f"唯一经验目录 `{exp_root}/` 下仅允许最多嵌套 1 层分类文件夹，请将文件扁平化至 `{exp_root}/{exp_sub[0]}/{exp_sub[-1]}` 或 `{exp_root}/{exp_sub[-1]}`。",
                         )
                     )
@@ -566,11 +531,10 @@ class CanonicalRootStructureRule(LintRule):
                     findings.append(
                         LintFinding(
                             rule_id=self.rule_id,
-                            code=spec.code,
                             severity=spec.severity,
                             doc_id=doc.doc_id,
-                            message=f"Frontmatter `kind: {fm_kind}` conflicts with canonical experience_root `{exp_root}/`.",
-                            detail="Canonical experience_root may only hold experience entries (aside from README/index navigation pages).",
+                            message=f"Frontmatter 中的 `kind: {fm_kind}` 与唯一经验目录 `{exp_root}/` 冲突。",
+                            detail="唯一经验目录内（除 README/index 索引页外）只能存放经验文档。",
                             suggestion=f"请将该文档移出 `{exp_root}/`，或移除其顶部冲突的 `kind: {fm_kind}` 声明。",
                         )
                     )
@@ -579,11 +543,10 @@ class CanonicalRootStructureRule(LintRule):
                     findings.append(
                         LintFinding(
                             rule_id=self.rule_id,
-                            code=spec.code,
                             severity=spec.severity,
                             doc_id=doc.doc_id,
-                            message=f"Nested {len(tpl_sub) - 1} levels under canonical template_root `{tpl_root}/` (max 1 subfolder allowed).",
-                            detail=f"Current path `{doc.rel_path}` exceeds the 1-level category folder rule.",
+                            message=f"唯一模板目录 `{tpl_root}/` 下嵌套了 {len(tpl_sub) - 1} 层子目录（最多允许 1 层）。",
+                            detail=f"当前路径 `{doc.rel_path}` 超出单层分类目录约束。",
                             suggestion=f"唯一模板目录 `{tpl_root}/` 下仅允许最多嵌套 1 层分类文件夹，请将文件扁平化至 `{tpl_root}/{tpl_sub[0]}/{tpl_sub[-1]}` 或 `{tpl_root}/{tpl_sub[-1]}`。",
                         )
                     )
@@ -591,11 +554,10 @@ class CanonicalRootStructureRule(LintRule):
                     findings.append(
                         LintFinding(
                             rule_id=self.rule_id,
-                            code=spec.code,
                             severity=spec.severity,
                             doc_id=doc.doc_id,
-                            message=f"Frontmatter `kind: {fm_kind}` conflicts with canonical template_root `{tpl_root}/`.",
-                            detail="Canonical template_root may only hold reusable templates (aside from README/index navigation pages).",
+                            message=f"Frontmatter 中的 `kind: {fm_kind}` 与唯一模板目录 `{tpl_root}/` 冲突。",
+                            detail="唯一模板目录内（除 README/index 索引页外）只能存放复用模板。",
                             suggestion=f"请将该文档移出 `{tpl_root}/`，或移除其顶部冲突的 `kind: {fm_kind}` 声明。",
                         )
                     )
@@ -604,11 +566,10 @@ class CanonicalRootStructureRule(LintRule):
                     findings.append(
                         LintFinding(
                             rule_id=self.rule_id,
-                            code=spec.code,
                             severity=spec.severity,
                             doc_id=doc.doc_id,
-                            message=f"Experience document lies outside configured canonical experience_root `{exp_root}/`.",
-                            detail="When experience_root is configured, all experience entries must be placed inside it.",
+                            message=f"经验文档位于唯一经验目录 `{exp_root}/` 之外。",
+                            detail="配置唯一经验目录后，所有经验文档应统一存放在该目录下。",
                             suggestion=f"请将该文件移入 `{exp_root}/`（或其下 1 层分类目录），或在设置中取消唯一经验目录限制。",
                         )
                     )
@@ -616,30 +577,45 @@ class CanonicalRootStructureRule(LintRule):
                     findings.append(
                         LintFinding(
                             rule_id=self.rule_id,
-                            code=spec.code,
                             severity=spec.severity,
                             doc_id=doc.doc_id,
-                            message=f"Template document lies outside configured canonical template_root `{tpl_root}/`.",
-                            detail="When template_root is configured, all reusable templates must be placed inside it.",
+                            message=f"复用模板位于唯一模板目录 `{tpl_root}/` 之外。",
+                            detail="配置唯一模板目录后，所有复用模板应统一存放在该目录下。",
                             suggestion=f"请将该文件移入 `{tpl_root}/`（或其下 1 层分类目录），或在设置中取消唯一模板目录限制。",
                         )
                     )
         return findings
 
 
-def builtin_rules() -> list[LintRule]:
-    """Return all built-in atomic lint rules."""
+def default_builtin_rules() -> list[LintRule]:
+    """Return the 8 curated core built-in lint rules shown to fresh repositories (default OFF)."""
     return [
         BrokenInternalLinkRule(),
-        BrokenExternalPathRule(),
-        OrphanExperienceRule(),
+        CanonicalRootStructureRule(),
+        StaleClassificationEntriesRule(),
         MissingSummaryRule(),
         MissingConditionsRule(),
         MissingSourceRule(),
-        MissingVerificationStatusRule(),
         LexicalDuplicateRule(),
         SemanticDuplicateRule(),
-        CanonicalRootStructureRule(),
-        UnclassifiedDocumentsRule(),
-        StaleClassificationEntriesRule(),
     ]
+
+
+def compat_builtin_rules() -> list[LintRule]:
+    """Return legacy/optional built-in rules kept only for backward compatibility when explicitly configured."""
+    return [
+        BrokenExternalPathRule(),
+        OrphanExperienceRule(),
+        MissingVerificationStatusRule(),
+        UnclassifiedDocumentsRule(),
+    ]
+
+
+def all_builtin_rules() -> list[LintRule]:
+    """Return all built-in + compatibility rules for registry execution."""
+    return [*default_builtin_rules(), *compat_builtin_rules()]
+
+
+def builtin_rules() -> list[LintRule]:
+    """Return the curated built-in rules (alias for default_builtin_rules)."""
+    return default_builtin_rules()

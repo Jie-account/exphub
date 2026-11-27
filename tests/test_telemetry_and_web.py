@@ -319,3 +319,180 @@ def test_cli_stats_command(tmp_path: Path) -> None:
     data = json.loads(res_json.output)
     assert data["harness_filter"] == "codex"
     assert data["total_events"] == 4
+
+
+def test_portable_repo_config_clone_onboard_and_mcp_hot_reload(tmp_path: Path) -> None:
+    import os
+    import time
+
+    from exphub.core.config import LintRuleOverride, default_repo_config_path, load_config, save_config
+    from exphub.mcp.server import build_mcp_server
+
+    # 1. Zero-intrusion on an unconfigured flat repo with no dir rules & no lint enabled
+    flat_repo = tmp_path / "flat-notes"
+    flat_repo.mkdir()
+    (flat_repo / "note.md").write_text("# Quick Note\n\nBody.\n", encoding="utf-8")
+    flat_cfg_path = tmp_path / "flat_machine" / "config.toml"
+    _, flat_svc, flat_store = create_web_app(
+        config=ExpHubConfig(repo_path="", db_path=str(tmp_path / "flat_machine" / "index.db")),
+        config_path=flat_cfg_path,
+    )
+    try:
+        flat_res = flat_svc.onboard_repository(str(flat_repo), embedder_mode="none")
+        assert flat_res["initialized"] is True
+        assert not default_repo_config_path(flat_repo).exists()
+        assert flat_svc.get_lint()["active_rule_count"] == 0
+        assert flat_svc.get_lint()["total_rule_count"] == 8
+    finally:
+        flat_svc.close()
+        flat_store.close()
+
+    # 2. Machine A: structured repo -> fixed two-bucket model automatically writes `<repo>/.exphub/repo.toml`
+    repo = tmp_path / "project-experience-library"
+    (repo / "experiences" / "infra").mkdir(parents=True)
+    (repo / "templates").mkdir(parents=True)
+    (repo / "experiences" / "infra" / "fix.md").write_text(
+        "# DNS Fix\n\nFlush cache.\n\nSee [Broken](missing.md).\n",
+        encoding="utf-8",
+    )
+    (repo / "templates" / "tpl.md").write_text("# Reusable Template\n\nBody.\n", encoding="utf-8")
+
+    cfg_a_path = tmp_path / "machine_a" / "config.toml"
+    db_a_path = tmp_path / "machine_a" / "index.db"
+    cfg_a = ExpHubConfig(repo_path="", db_path=str(db_a_path))
+    web_app_a, svc_a, store_a = create_web_app(config=cfg_a, config_path=cfg_a_path)
+    try:
+        route_paths = {route.path for route in web_app_a.routes}
+        assert {"/api/rules/custom", "/api/rules/save", "/api/rules/restore", "/api/config/open-folder"}.issubset(route_paths)
+
+        onboard_a = svc_a.onboard_repository(str(repo), embedder_mode="none", watcher_enabled=False)
+        assert onboard_a["initialized"] is True
+        assert svc_a.get_lint()["active_rule_count"] == 0
+        assert svc_a.get_lint()["total_rule_count"] == 8
+        assert load_config(cfg_a_path).watcher.enabled is False
+
+        repo_toml = default_repo_config_path(repo)
+        assert repo_toml.exists()  # auto-created because experience_root/template_root were detected
+        assert "experience_root" not in cfg_a_path.read_text(encoding="utf-8")  # local config stays lean
+
+        # Verify open_config_folder dry_run for both machine & project buckets
+        opened_m = svc_a.open_config_folder("machine", dry_run=True)
+        assert opened_m["opened"] is True and opened_m["path"].endswith("config.toml")
+        opened_p = svc_a.open_config_folder("project", dry_run=True)
+        assert opened_p["opened"] is True and opened_p["path"].endswith("repo.toml")
+
+        # Unified save_lint_rule handles editing engine rules, declarative field rules, and new rules identically
+        svc_a.save_lint_rule(
+            {
+                "id": "broken-internal-link",
+                "kind": "broken_internal_link",
+                "enabled": True,
+                "severity": "error",
+                "description": "内部链接不可失效",
+            }
+        )
+        svc_a.update_lint_config(rule_id="missing-conditions", enabled=True, severity="warning")
+        # Editing `missing-summary` applies_to to include template actually enforces it on templates!
+        svc_a.save_lint_rule(
+            {
+                "id": "missing-summary",
+                "kind": "required_field",
+                "enabled": True,
+                "severity": "info",
+                "applies_to": "experience, template",
+                "pattern": "summary",
+                "description": "经验与模板均需写摘要",
+            }
+        )
+        # Creating a brand-new declarative rule via unified save_lint_rule
+        svc_a.save_lint_rule(
+            {
+                "id": "forbid-todo",
+                "kind": "forbidden_regex",
+                "severity": "info",
+                "enabled": True,
+                "applies_to": "experience",
+                "pattern": "FIXME_TOKEN",
+                "description": "Do not leave FIXME_TOKEN in experiences.",
+            }
+        )
+        # Deleting and re-adding an engine rule seamlessly via unified save_lint_rule
+        del_eng = svc_a.delete_lint_rule("lexical-duplicate")
+        assert all(r["rule_id"] != "lexical-duplicate" for r in del_eng["rules"]["rules"])
+        readded = svc_a.save_lint_rule(
+            {
+                "kind": "lexical_duplicate",
+                "enabled": False,
+                "severity": "warning",
+                "threshold": 0.7,
+                "description": "词法查重",
+            }
+        )
+        assert any(r["rule_id"] == "lexical-duplicate" and r["threshold"] == 0.7 for r in readded["rules"]["rules"])
+
+        # Delete `missing-summary` so remaining active rules match expectations
+        svc_a.delete_lint_rule("missing-summary")
+        restored = svc_a.restore_removed_lint_rules()
+        assert restored["rules"]["removed_builtin_rules"] == []
+        assert any(r["rule_id"] == "missing-summary" and r["enabled"] is False for r in restored["rules"]["rules"])
+
+        repo_toml_text = repo_toml.read_text(encoding="utf-8")
+        assert "[lint.rules.broken-internal-link]" in repo_toml_text
+        assert "[lint.rules.missing-conditions]" in repo_toml_text
+        assert 'id = "forbid-todo"' in repo_toml_text
+        assert "code =" not in repo_toml_text
+        assert "repo_path" not in repo_toml_text
+        lint_a = svc_a.get_lint()
+        assert lint_a["active_rule_count"] == 3
+        assert lint_a["error_count"] == 1
+        assert lint_a["warning_count"] == 1
+
+        # Deleting a custom rule removes it cleanly
+        svc_a.delete_lint_rule("forbid-todo")
+        assert svc_a.get_lint()["active_rule_count"] == 2
+    finally:
+        svc_a.close()
+        store_a.close()
+
+    # 3. Machine B: brand-new config/db pointing to the cloned repo auto-inherits `.exphub/repo.toml`!
+    cfg_b_path = tmp_path / "machine_b" / "config.toml"
+    db_b_path = tmp_path / "machine_b" / "index.db"
+    cfg_b = ExpHubConfig(repo_path="", db_path=str(db_b_path))
+    _, svc_b, store_b = create_web_app(config=cfg_b, config_path=cfg_b_path)
+    try:
+        probed = svc_b.probe_repository(str(repo))
+        assert probed["has_repo_config"] is True
+        assert probed["detected"]["active_lint_rules"] == 2
+        assert probed["detected"]["experience_root"] == "experiences"
+        assert probed["detected"]["template_root"] == "templates"
+
+        onboard_b = svc_b.onboard_repository(str(repo), embedder_mode="none", use_form_dirs=False)
+        assert onboard_b["detected"]["has_repo_config"] is True
+        assert svc_b.get_lint()["active_rule_count"] == 2
+        assert svc_b.get_lint()["error_count"] == 1
+        assert load_config(cfg_b_path).clean_experience_root() == "experiences"
+        assert load_config(cfg_b_path).lint.overrides["broken-internal-link"].description == "内部链接不可失效"
+    finally:
+        svc_b.close()
+        store_b.close()
+
+    # 4. MCP server hot-reloads when `.exphub/repo.toml` changes (even if local config.toml wasn't touched!)
+    mcp, runtime = build_mcp_server(config_path=cfg_b_path)
+    try:
+        tools = {t.name: t for t in mcp._tool_manager.list_tools()}
+        st_before = tools["get_index_status"].fn()
+        assert st_before["repo_config_active"] is True
+        assert st_before["active_lint_rules"] == 2
+
+        # Mutate only `.exphub/repo.toml` and bump mtime
+        repo_toml = default_repo_config_path(repo)
+        reloaded_b = load_config(cfg_b_path)
+        reloaded_b.lint.overrides["missing-source"] = LintRuleOverride(enabled=True, severity="info")
+        save_config(reloaded_b, cfg_b_path)
+        bumped = time.time() + 3.0
+        os.utime(repo_toml, (bumped, bumped))
+
+        st_after = tools["get_index_status"].fn()
+        assert st_after["active_lint_rules"] == 3
+    finally:
+        runtime.close()

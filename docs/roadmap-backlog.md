@@ -1,7 +1,7 @@
 # ExpHub 待做事项与扩展方向清单（Roadmap & Backlog）
 
 > **文档职责**：集中维护 ExpHub 的**已规划待做项**与**可选扩展方向**（单一真相源），便于随个人长期使用与 SRTP 推进按优先级勾选迭代；架构现状见 [architecture.md](architecture.md)，工程评测数据见 [`eval/`](../eval/README.md)，汇报材料仅引用本清单。  
-> **最近更新**：2026-11-27（基于 v0.4.4 双轨自动文件监听与冷路径增量同步完成状态）
+> **最近更新**：2026-11-27（基于 v0.5.0 跨机配置解耦与统一检测项工作台完成状态）
 
 ---
 
@@ -30,10 +30,11 @@
 - [x] **桌面客户端可视化配置编辑**：已完成 v0.4.0（顶栏右上角「⚙ 设置」抽屉支持 `none / local / api` 检索模式切换、模型空闲卸载与即时释放内存、仓库路径与解析风格编辑；「质量体检」页支持就地启停/调级单条检测项与切换预设；MCP Server 自动监听 `config.toml` `mtime` 热生效）。
 - [x] **通用仓库首启接入、无侵入分类清单与 Agent 批量打标闭环**：已完成 v0.4.2–v0.4.3（区分唯一集中目录 `experience_root`/`template_root` 与多路径辅助打标目录 `*_dirs`；唯一目录默认开启 1 层子目录 `category`、直属文件为 `root`；未匹配文档进 `unclassified`；新增 `<repo>/.exphub/classification.toml` + MCP `list_documents`/`classify_documents` 原子刷库 + 桌面端「文档分类」管理页 + 缺失索引冷启动自愈 + 复用模板一等召回；通过 6 类模拟库集中测试并修复 BOM/GBK/`*.md` 目录等 8 项边界问题）。
 - [x] **经验库文件变动自动监听（Auto-Reindex）**：已完成 v0.4.4（纯标准库 `os.scandir` 零外部依赖双轨同步：桌面端启动先对齐离线改动 + 单线程防抖后台监听 + `[watcher]` 设置开关 + 顶部非侵入式刷新提示条；MCP 端启动及高频调用前毫秒级按需冷路径同步，后台全程 **0 MB** ONNX 内存占用，语义检索时通过 `sync_dirty_embeddings()` 按需补算增量脏向量；同步补齐入向断链实时重算、SQLite `busy_timeout`/`RLock` 并发防护与 Windows CRLF→LF 换行归一化）。
+- [x] **跨机即用两层配置模型、统一检测项与精简设置工作台**：已完成 v0.5.0（固定两层配置：本机 `config.toml` vs 按需随库 `<repo>/.exphub/repo.toml` + 双配置 `mtime` 自动热重载 + 换机拉取自动继承；退役 `schema_profile` 的中英兼容统一模板 + 可选 `entry-template.md` 覆盖；精简默认全关 8 条核心检测项 + 4 条旧规则兼容保留，去除规则编码与「内置/自定义」标签，全中文说明并按检查方式 `kind` 驱动统一单页编辑/新建弹窗；系统设置扁平为「机器级配置 / 项目级配置」两块并提供路径展示与一键打开目录）。
 - [ ] **多语言本地 ONNX 模型对照实验**：测试轻量多语言模型（如 `intfloat/multilingual-e5-small` 等）与 `BAAI/bge-small-zh-v1.5` 的对比，评估中英混排报错与长语义题（如 Q10）的召回提升空间。
 
 ### 2.2 工程健壮性与长期维护
-- [x] **同步刷新 [docs/architecture.md](architecture.md)**：已完成（v0.4.3 同步补齐桌面端、8 个 MCP 工具面、个人指令中心、四态双轨分类与唯一目录体系、12 条原子 Lint 规则及实际目录树）。
+- [x] **同步刷新 [docs/architecture.md](architecture.md)**：已完成（已同步至 v0.5.0：涵盖固定两层配置、8 个 MCP 工具面、个人指令中心、四态双轨分类体系、统一检查方式 Linter 与 56 项回归测试）。
 - [ ] **GitHub Actions CI 工作流（`.github/workflows/ci.yml`）**：每次 push 自动运行 `pytest` 回归测试；打版本 tag 时自动构建并发布 GitHub Release。
 - [ ] **遥测备份与清理命令（`exphub telemetry export / clear`）**：支持导出历史遥测便于换机迁移，以及清理开发调试阶段产生的测试事件。
 - [ ] **补齐原生 `exphub-app.exe` 同步**：重启占用 `.venv/Scripts/exphub.exe` 的进程后，运行 `uv sync --extra dev --extra desktop` 正式生成 `exphub-app.exe` 并更新 `uv.lock`。

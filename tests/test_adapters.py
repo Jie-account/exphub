@@ -127,7 +127,7 @@ def test_v02_mcp_template_and_lint_tools(tmp_path: Path) -> None:
         assert "lint_experience_base" in tools
 
         tpl = tools["get_entry_template"].fn()
-        assert tpl["profile"] == "zh-natural"
+        assert tpl["template_source"] == "builtin"
         assert len(tpl["active_rules"]) >= 5
 
         lint_res = tools["lint_experience_base"].fn()
@@ -156,15 +156,19 @@ def test_v02_cli_rules_template_lint_and_sync(tmp_path: Path) -> None:
 
     r_rules = runner.invoke(app, ["rules", "--json", "--config", str(cfg_path)])
     assert r_rules.exit_code == 0
-    assert json.loads(r_rules.output)["preset"] == "zh-k-rules"
+    rules_payload = json.loads(r_rules.output)
+    assert rules_payload["preset"] == "none"
+    assert rules_payload["active_rule_count"] == 0
 
     r_tpl = runner.invoke(app, ["template", "--json", "--config", str(cfg_path)])
     assert r_tpl.exit_code == 0
-    assert json.loads(r_tpl.output)["profile"] == "zh-natural"
+    assert json.loads(r_tpl.output)["template_source"] == "builtin"
 
     r_lint = runner.invoke(app, ["lint", "--json", "--config", str(cfg_path)])
     assert r_lint.exit_code == 0
-    assert json.loads(r_lint.output)["passed"] is True
+    lint_payload = json.loads(r_lint.output)
+    assert lint_payload["passed"] is True
+    assert lint_payload["active_rule_count"] == 0
 
     # Dry-run sync does not create files
     r_dry = runner.invoke(app, ["sync", "--harness", "all", "--project", str(proj_dir), "--config", str(cfg_path)])

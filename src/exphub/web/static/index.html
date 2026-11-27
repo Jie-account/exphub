@@ -497,58 +497,77 @@
     <!-- First-Run Onboarding Banner (auto-shown only when repo_path is empty or missing) -->
     <div id="onboarding-banner" class="card" style="display:none;margin-bottom:18px;border-color:var(--accent);background:linear-gradient(135deg, rgba(56,189,248,0.12), rgba(30,41,59,0.95));">
       <h2 style="margin-bottom:6px;">
-        <span>欢迎使用 ExpHub · 首次接入本地 Markdown 知识库</span>
+        <span>欢迎使用 ExpHub · 接入本地 Markdown 知识库</span>
         <span class="pill">零命令行开箱</span>
       </h2>
-      <div class="sub-hint" style="margin:0 0 10px;">
-        输入本地目录后可点「探测建议」预填候选目录，也可全部留空直接接入（未匹配文档进入「待分类」由你或 Agent 批量整理）。
+      <div class="sub-hint" style="margin:0 0 12px;">
+        1. 填写本地路径并探测目录（若仓库内已有 <code>.exphub/repo.toml</code> 将自动继承目录与质检规则）；2. 选择本机检索方式后即可接入。
       </div>
       <div class="search-bar" style="margin-bottom:10px;flex-wrap:wrap;">
-        <input type="text" id="onboard-repo-input" placeholder="仓库根目录，如：E:\workspace\my-notes 或 /Users/you/obsidian-vault" />
-        <button class="btn secondary" id="btn-onboard-probe" type="button">探测建议目录</button>
-        <select id="onboard-mode-select" style="min-width:190px;">
-          <option value="none">纯词法检索 (none · 推荐快速体验)</option>
-          <option value="local">本地语义混合 (local · ONNX)</option>
-        </select>
-        <button class="btn" id="btn-onboard-submit">确认并接入</button>
+        <input type="text" id="onboard-repo-input" placeholder="仓库根目录，如：E:\workspace\project-experience-library 或 /Users/you/notes" />
+        <button class="btn secondary" id="btn-onboard-probe" type="button">探测目录</button>
       </div>
-      <div class="two-col" style="margin-bottom:8px;gap:12px;">
+
+      <!-- Shown automatically when `.exphub/repo.toml` is detected (skips manual dir form) -->
+      <div id="onboard-repo-cfg-card" class="callout-warn" style="display:none;margin-bottom:10px;border-color:var(--green);background:rgba(52,211,153,0.12);color:var(--text);">
+        <span id="onboard-repo-cfg-summary">已检测到仓库配置 .exphub/repo.toml，接入后将自动继承全部目录与质检规则。</span>
+        <button class="btn secondary" id="btn-onboard-edit-dirs" type="button" style="padding:4px 10px;font-size:12px;flex-shrink:0;">仍要修改目录</button>
+      </div>
+
+      <!-- 3-choice directory selector (shown for fresh repos or when user explicitly clicks edit) -->
+      <div id="onboard-dir-section" class="two-col" style="margin-bottom:10px;gap:12px;">
         <div class="settings-section" style="padding:10px 12px;">
           <div class="settings-section-title">
-            <span>唯一集中目录（可选 · 默认开启分类）</span>
+            <span>经验文档组织方式</span>
           </div>
-          <div class="sub-hint" style="margin:0;font-size:11px;">
-            配置后代表<strong>放且仅放该类正文（且以后所有该类文档只能放这里）</strong>，最多嵌套 1 层子目录作为 category，直接放目录根下为 <code>root</code>。
+          <select id="onboard-exp-mode" style="width:100%;">
+            <option value="none">不按目录区分（先入待分类，后续手动或 Agent 打标）</option>
+            <option value="root">唯一集中目录（全部经验放此目录，默认按一级子目录分 category）</option>
+            <option value="dirs">辅助打标目录（多个目录自动标为经验，不开 category）</option>
+          </select>
+          <div id="onboard-exp-root-wrap" style="display:none;flex-direction:column;gap:6px;">
+            <input type="text" id="onboard-exp-root" placeholder="唯一经验目录名，如：experiences 或 经验" />
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text);cursor:pointer;">
+              <input type="checkbox" id="onboard-exp-cat-enabled" checked /> 按一级子目录自动分 category（直属文件为 root）
+            </label>
           </div>
-          <div class="two-col" style="margin-bottom:0;gap:8px;">
-            <div class="field-row">
-              <label for="onboard-exp-root">唯一经验目录</label>
-              <input type="text" id="onboard-exp-root" placeholder="留空表示不限制，如：经验" />
-            </div>
-            <div class="field-row">
-              <label for="onboard-tpl-root">唯一模板目录</label>
-              <input type="text" id="onboard-tpl-root" placeholder="留空表示不限制，如：复用材料" />
-            </div>
+          <div id="onboard-exp-dirs-wrap" style="display:none;">
+            <input type="text" id="onboard-exp-dirs" style="width:100%;" placeholder="多个目录用逗号分隔，如：notes, backend/lessons" />
           </div>
         </div>
         <div class="settings-section" style="padding:10px 12px;">
           <div class="settings-section-title">
-            <span>辅助打标目录（未配唯一目录时可选）</span>
+            <span>复用模板组织方式</span>
           </div>
-          <div class="sub-hint" style="margin:0;font-size:11px;">
-            支持多个目录（逗号分隔），仅用于<strong>辅助自动打标</strong>，不限制其他位置存放该类文档，<strong>不开启 category 分类功能</strong>。
+          <select id="onboard-tpl-mode" style="width:100%;">
+            <option value="none">无独立模板目录（暂不区分）</option>
+            <option value="root">唯一集中目录（全部模板放此目录，默认按一级子目录分 category）</option>
+            <option value="dirs">辅助打标目录（多个目录自动标为模板，不开 category）</option>
+          </select>
+          <div id="onboard-tpl-root-wrap" style="display:none;flex-direction:column;gap:6px;">
+            <input type="text" id="onboard-tpl-root" placeholder="唯一模板目录名，如：templates 或 复用材料" />
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text);cursor:pointer;">
+              <input type="checkbox" id="onboard-tpl-cat-enabled" checked /> 按一级子目录自动分 category（直属文件为 root）
+            </label>
           </div>
-          <div class="two-col" style="margin-bottom:0;gap:8px;">
-            <div class="field-row">
-              <label for="onboard-exp-dirs">经验辅助目录</label>
-              <input type="text" id="onboard-exp-dirs" placeholder="如：notes, backend/lessons" />
-            </div>
-            <div class="field-row">
-              <label for="onboard-tpl-dirs">模板辅助目录</label>
-              <input type="text" id="onboard-tpl-dirs" placeholder="如：templates, snippets" />
-            </div>
+          <div id="onboard-tpl-dirs-wrap" style="display:none;">
+            <input type="text" id="onboard-tpl-dirs" style="width:100%;" placeholder="多个目录用逗号分隔，如：templates, snippets" />
           </div>
         </div>
+      </div>
+
+      <!-- Machine-local runtime options (no api) -->
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:6px;">
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+          <select id="onboard-mode-select" style="min-width:210px;">
+            <option value="none">纯词法检索 (none · 零内存快启)</option>
+            <option value="local">本地语义混合 (local · ONNX)</option>
+          </select>
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text);cursor:pointer;">
+            <input type="checkbox" id="onboard-watcher-enabled" checked /> 开启后台自动监听文件变动
+          </label>
+        </div>
+        <button class="btn" id="btn-onboard-submit">确认并接入</button>
       </div>
       <div id="onboard-probe-hint" class="mono" style="color:var(--accent);margin-bottom:4px;"></div>
       <div id="onboard-err" class="mono" style="color:var(--red);"></div>
@@ -699,17 +718,13 @@
       </div>
       <div class="card">
         <h2>
-          <span>生效检测项</span>
-          <div style="display:flex;gap:8px;align-items:center;">
-            <span class="kpi-label">质检预设</span>
-            <select id="lint-preset-select" class="inline-select">
-              <option value="zh-k-rules">中文经验库规范 (zh-k-rules)</option>
-              <option value="generic">通用最小检查 (generic)</option>
-              <option value="none">仅手动启用 (none)</option>
-            </select>
+          <span>检测项管理</span>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <span class="pill" id="lint-active-count-pill">已启用 0 / 8 项</span>
+            <button class="btn" id="btn-lint-add-rule" style="padding:5px 12px;font-size:12px;">+ 新建检测项</button>
           </div>
         </h2>
-        <div class="sub-hint">点击「状态」或调整「级别」将立即保存至 config.toml，桌面端与运行中的 MCP 自动热生效。</div>
+        <div class="sub-hint" id="lint-storage-hint">所有检测项默认关闭，支持启停、编辑、删除与新建；改动直接保存至项目级配置 <code>.exphub/repo.toml</code> 并自动热同步至 MCP。</div>
         <div id="lint-toast" class="mono" style="color:var(--green);margin-bottom:8px;"></div>
         <div id="rules-table"></div>
       </div>
@@ -789,152 +804,206 @@
   <div class="drawer-backdrop" id="settings-drawer">
     <div class="drawer" role="dialog" aria-label="系统设置">
       <div class="modal-head">
-        <div>
-          <strong>⚙ 系统设置</strong>
-          <div class="mono" id="cfg-file-path" style="color:var(--muted);margin-top:2px;"></div>
-        </div>
+        <strong>⚙ 系统设置</strong>
         <button class="btn secondary" id="settings-close">关闭</button>
       </div>
       <div class="drawer-body">
         <div id="settings-toast" class="mono" style="color:var(--green);display:none;"></div>
         <div id="settings-err" class="mono" style="color:var(--red);display:none;"></div>
         <div id="settings-reindex-callout" class="callout-warn" style="display:none;">
-          <span>已切换至语义混合检索，但当前模型尚未生成向量缓存，暂以词法检索运行。</span>
+          <span>已切换至本地语义检索，尚未补建向量缓存，当前以词法检索运行。</span>
           <button class="btn" id="btn-settings-quick-embed" style="padding:5px 10px;font-size:12px;">立即补建向量</button>
         </div>
 
-        <!-- Retrieval Engine Section -->
+        <!-- Section 1: Machine-Level Config (config.toml) -->
         <div class="settings-section">
           <div class="settings-section-title">
-            <span>检索引擎 (Embedder)</span>
+            <span>机器级配置</span>
             <span class="pill" id="cfg-embedder-runtime-pill">状态检测中</span>
           </div>
-          <div class="mode-grid" id="cfg-mode-grid">
-            <div class="mode-option" data-mode="none">
-              <div class="mode-option-title">纯词法检索</div>
-              <div class="mono" style="color:var(--muted);font-size:11px;">none</div>
-              <div class="mode-option-desc">零额外内存占用，毫秒级精确关键词召回</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:8px;background:var(--bg);border:1px solid var(--border);">
+            <div style="min-width:0;overflow:hidden;">
+              <div style="font-size:11px;color:var(--muted);">配置文件（仅存本机）</div>
+              <div class="mono" id="cfg-machine-path" style="font-size:11px;color:var(--text);word-break:break-all;"></div>
             </div>
-            <div class="mode-option" data-mode="local">
-              <div class="mode-option-title">本地语义混合</div>
-              <div class="mono" style="color:var(--muted);font-size:11px;">local (ONNX)</div>
-              <div class="mode-option-desc">本地向量 + 词法混合召回，空闲自动卸载</div>
-            </div>
-            <div class="mode-option" data-mode="api">
-              <div class="mode-option-title">云端接口混合</div>
-              <div class="mono" style="color:var(--muted);font-size:11px;">api</div>
-              <div class="mode-option-desc">OpenAI 兼容向量接口 + 词法混合召回</div>
+            <button class="btn secondary" id="btn-open-machine-dir" type="button" style="padding:4px 9px;font-size:12px;flex-shrink:0;">打开目录</button>
+          </div>
+
+          <div class="field-row">
+            <label for="cfg-repo-path">经验库路径 <span class="pill" id="cfg-repo-pill" style="margin-left:6px;padding:1px 7px;font-size:11px;"></span></label>
+            <input type="text" id="cfg-repo-path" />
+          </div>
+
+          <div class="field-row">
+            <label>检索方式</label>
+            <div class="mode-grid" id="cfg-mode-grid" style="grid-template-columns: repeat(2, 1fr);">
+              <div class="mode-option" data-mode="none">
+                <div class="mode-option-title">纯词法检索</div>
+                <div class="mono" style="color:var(--muted);font-size:11px;">none</div>
+                <div class="mode-option-desc">零额外内存，精确关键词召回</div>
+              </div>
+              <div class="mode-option" data-mode="local">
+                <div class="mode-option-title">本地语义混合</div>
+                <div class="mono" style="color:var(--muted);font-size:11px;">local (ONNX)</div>
+                <div class="mode-option-desc">向量 + 词法混合，空闲自动卸载</div>
+              </div>
             </div>
           </div>
 
-          <div id="cfg-local-panel" style="display:none;flex-direction:column;gap:10px;margin-top:4px;">
+          <div id="cfg-local-panel" style="display:none;flex-direction:column;gap:10px;">
             <div class="field-row">
-              <label for="cfg-local-model">本地向量模型 (model_name)</label>
+              <label for="cfg-local-model">向量模型</label>
               <input type="text" id="cfg-local-model" placeholder="BAAI/bge-small-zh-v1.5" />
             </div>
             <div class="two-col" style="margin-bottom:0;gap:10px;">
               <div class="field-row">
-                <label for="cfg-local-ttl">空闲自动卸载时间（秒）</label>
+                <label for="cfg-local-ttl">空闲卸载（秒）</label>
                 <input type="number" id="cfg-local-ttl" min="1" max="86400" value="300" />
               </div>
               <div class="field-row">
-                <label>内存驻留控制</label>
-                <button class="btn secondary" id="btn-unload-embedder" type="button">立即卸载释放内存</button>
+                <label>内存控制</label>
+                <button class="btn secondary" id="btn-unload-embedder" type="button">立即卸载模型</button>
               </div>
             </div>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text);cursor:pointer;">
+              <input type="checkbox" id="cfg-fallback-fts" /> 向量不可用时自动降级为纯词法检索
+            </label>
           </div>
 
-          <div id="cfg-api-panel" style="display:none;flex-direction:column;gap:10px;margin-top:4px;">
-            <div class="field-row">
-              <label for="cfg-api-url">接口地址 (base_url)</label>
-              <input type="text" id="cfg-api-url" placeholder="https://api.openai.com/v1" />
-            </div>
-            <div class="two-col" style="margin-bottom:0;gap:10px;">
-              <div class="field-row">
-                <label for="cfg-api-model">向量模型名 (model)</label>
-                <input type="text" id="cfg-api-model" placeholder="text-embedding-3-small" />
-              </div>
-              <div class="field-row">
-                <label for="cfg-api-env">密钥环境变量 (api_key_env) <span id="cfg-api-key-badge"></span></label>
-                <input type="text" id="cfg-api-env" placeholder="EXPHUB_EMBEDDING_API_KEY" />
-              </div>
-            </div>
-          </div>
-
-          <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text);cursor:pointer;margin-top:2px;">
-            <input type="checkbox" id="cfg-fallback-fts" /> 语义引擎不可用时自动降级为纯词法检索 (fallback_to_fts)
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text);cursor:pointer;">
+            <input type="checkbox" id="cfg-watcher-enabled" /> 后台自动监听文件变动（仅同步元数据与链接）
           </label>
+
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-top:6px;border-top:1px solid var(--border);">
+            <span style="font-size:12px;color:var(--muted);">本地索引维护</span>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <button class="btn secondary" id="btn-reindex-inc" type="button" style="padding:4px 10px;font-size:12px;">增量刷新</button>
+              <button class="btn secondary" id="btn-reindex-force" type="button" style="padding:4px 10px;font-size:12px;">全量重建</button>
+            </div>
+          </div>
+          <div class="mono" id="reindex-feedback" style="color:var(--green);font-size:11px;"></div>
         </div>
 
-        <!-- Repository & Index Section -->
+        <!-- Section 2: Project-Level Config (<repo>/.exphub/repo.toml) -->
         <div class="settings-section">
           <div class="settings-section-title">
-            <span>仓库与索引</span>
-            <span class="pill" id="cfg-repo-pill"></span>
+            <span>项目级配置</span>
+            <span class="pill muted" id="cfg-repo-config-pill" style="font-size:11px;">按需创建</span>
           </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:8px;background:var(--bg);border:1px solid var(--border);">
+            <div style="min-width:0;overflow:hidden;">
+              <div style="font-size:11px;color:var(--muted);">配置文件（随库共享，同目录存放指令与分类清单）</div>
+              <div class="mono" id="cfg-project-path" style="font-size:11px;color:var(--text);word-break:break-all;"></div>
+            </div>
+            <button class="btn secondary" id="btn-open-project-dir" type="button" style="padding:4px 9px;font-size:12px;flex-shrink:0;">打开目录</button>
+          </div>
+
           <div class="field-row">
-            <label for="cfg-repo-path">经验库目录 (repo_path)</label>
-            <input type="text" id="cfg-repo-path" />
+            <label for="cfg-exp-mode">经验文档目录</label>
+            <select id="cfg-exp-mode">
+              <option value="none">不按目录区分（默认入待分类）</option>
+              <option value="root">唯一集中目录（支持一级子目录分类）</option>
+              <option value="dirs">辅助打标目录（多目录自动标为经验）</option>
+            </select>
           </div>
-          <div class="two-col" style="margin-bottom:0;gap:10px;">
-            <div class="field-row">
-              <label for="cfg-schema-profile">文档解析风格 (schema_profile)</label>
-              <select id="cfg-schema-profile">
-                <option value="zh-natural">中文自然排版 (zh-natural)</option>
-                <option value="generic">通用 Frontmatter (generic)</option>
-              </select>
-            </div>
-            <div class="field-row">
-              <label for="cfg-guidance-path">指令源路径（留空走默认）</label>
-              <input type="text" id="cfg-guidance-path" placeholder="<经验库>/.exphub/guidance.toml" />
-            </div>
+          <div id="cfg-exp-root-wrap" style="display:none;flex-direction:column;gap:6px;">
+            <input type="text" id="cfg-exp-root" placeholder="如：experiences" />
+            <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--text);cursor:pointer;">
+              <input type="checkbox" id="cfg-exp-cat-enabled" /> 按一级子目录分 category（直属文件为 root）
+            </label>
           </div>
-          <div class="two-col" style="margin-bottom:0;gap:10px;">
-            <div class="field-row">
-              <label for="cfg-exp-root">唯一经验目录 (experience_root)</label>
-              <input type="text" id="cfg-exp-root" placeholder="留空不限制，如：经验" />
-              <label style="display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--text);cursor:pointer;margin-top:2px;">
-                <input type="checkbox" id="cfg-exp-cat-enabled" /> <span id="cfg-exp-cat-label">启用经验分类 (category)</span>
-              </label>
-            </div>
-            <div class="field-row">
-              <label for="cfg-tpl-root">唯一模板目录 (template_root)</label>
-              <input type="text" id="cfg-tpl-root" placeholder="留空不限制，如：复用材料" />
-              <label style="display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--text);cursor:pointer;margin-top:2px;">
-                <input type="checkbox" id="cfg-tpl-cat-enabled" /> <span id="cfg-tpl-cat-label">启用模板分类 (category)</span>
-              </label>
-            </div>
+          <div id="cfg-exp-dirs-wrap" style="display:none;">
+            <input type="text" id="cfg-exp-dirs" style="width:100%;" placeholder="多个目录逗号分隔，如：notes, lessons" />
           </div>
-          <div class="two-col" style="margin-bottom:0;gap:10px;">
-            <div class="field-row">
-              <label for="cfg-exp-dirs">经验辅助目录（未设唯一目录时生效，逗号分隔）</label>
-              <input type="text" id="cfg-exp-dirs" placeholder="如：notes, backend/lessons" />
-            </div>
-            <div class="field-row">
-              <label for="cfg-tpl-dirs">模板辅助目录（未设唯一目录时生效，逗号分隔）</label>
-              <input type="text" id="cfg-tpl-dirs" placeholder="如：templates, snippets" />
-            </div>
-          </div>
+
           <div class="field-row">
-            <label for="cfg-meta-files">仓库元数据文件 (meta_files，逗号分隔)</label>
+            <label for="cfg-tpl-mode">复用模板目录</label>
+            <select id="cfg-tpl-mode">
+              <option value="none">无独立模板目录</option>
+              <option value="root">唯一集中目录（支持一级子目录分类）</option>
+              <option value="dirs">辅助打标目录（多目录自动标为模板）</option>
+            </select>
+          </div>
+          <div id="cfg-tpl-root-wrap" style="display:none;flex-direction:column;gap:6px;">
+            <input type="text" id="cfg-tpl-root" placeholder="如：templates" />
+            <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--text);cursor:pointer;">
+              <input type="checkbox" id="cfg-tpl-cat-enabled" /> 按一级子目录分 category（直属文件为 root）
+            </label>
+          </div>
+          <div id="cfg-tpl-dirs-wrap" style="display:none;">
+            <input type="text" id="cfg-tpl-dirs" style="width:100%;" placeholder="多个目录逗号分隔，如：templates, snippets" />
+          </div>
+
+          <div class="field-row">
+            <label for="cfg-meta-files">仓库元数据文件（逗号分隔）</label>
             <input type="text" id="cfg-meta-files" placeholder="AGENTS.md, CLAUDE.md, CONTRIBUTING.md, CHANGELOG.md, LICENSE.md" />
-          </div>
-          <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text);cursor:pointer;margin-top:2px;">
-            <input type="checkbox" id="cfg-watcher-enabled" /> 自动监听经验库文件变动（后台防抖同步元数据与链接，不唤醒向量模型）
-          </label>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px;">
-            <button class="btn secondary" id="btn-reindex-inc" type="button">增量刷新索引</button>
-            <button class="btn secondary" id="btn-reindex-force" type="button">全量重建索引</button>
-            <span class="mono" id="reindex-feedback" style="color:var(--green);"></span>
           </div>
         </div>
       </div>
       <div class="modal-foot" style="justify-content:space-between;">
-        <span class="kpi-label">保存后桌面端与运行中的 MCP 自动热生效</span>
+        <span class="kpi-label">保存后桌面端与 MCP 自动热生效</span>
         <div style="display:flex;gap:8px;">
           <button class="btn secondary" id="settings-cancel">取消</button>
           <button class="btn" id="settings-save">保存配置</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lint Rule Create / Edit Modal (Unified Kind-Driven Form for All Rules) -->
+  <div class="modal-backdrop" id="lint-rule-modal">
+    <div class="modal" style="max-width:580px;">
+      <div class="modal-head">
+        <strong id="lr-modal-title">编辑检测项</strong>
+        <button class="btn secondary" id="lr-modal-close">关闭</button>
+      </div>
+      <div style="padding:16px 18px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;">
+        <div class="two-col" style="margin-bottom:0;gap:10px;">
+          <div class="field-row">
+            <label>检测项 ID（唯一英文标识）</label>
+            <input type="text" id="lr-input-id" style="width:100%;" placeholder="例如：no-local-abs-path" />
+          </div>
+          <div class="field-row">
+            <label>严重级别</label>
+            <select id="lr-input-severity" style="width:100%;">
+              <option value="error">error（错误）</option>
+              <option value="warning">warning（警告）</option>
+              <option value="info">info（提示）</option>
+            </select>
+          </div>
+        </div>
+        <div class="field-row">
+          <label>检查方式</label>
+          <select id="lr-input-kind" style="width:100%;"></select>
+        </div>
+        <div id="lr-declarative-fields" style="display:none;flex-direction:column;gap:10px;">
+          <div class="two-col" style="margin-bottom:0;gap:10px;">
+            <div class="field-row">
+              <label>适用文档类型（逗号分隔）</label>
+              <input type="text" id="lr-input-applies" style="width:100%;" value="experience" placeholder="experience, template" />
+            </div>
+            <div class="field-row">
+              <label>匹配模式 / 章节关键字 / 字段名</label>
+              <input type="text" id="lr-input-pattern" style="width:100%;" placeholder="例如：C:\\Users\\ 或 回滚方案 或 summary" />
+            </div>
+          </div>
+        </div>
+        <div class="field-row" id="lr-threshold-row" style="display:none;">
+          <label>相似度阈值 (0.1 ~ 1.0)</label>
+          <input type="number" id="lr-input-threshold" min="0.1" max="1.0" step="0.05" style="width:100%;" />
+        </div>
+        <div id="lr-engine-note" class="mono" style="display:none;font-size:11px;color:var(--muted);padding:6px 10px;border-radius:8px;background:var(--bg);border:1px solid var(--border);">
+          该检查方式由引擎自动分析仓库链接、目录结构或分类清单，无需额外匹配参数。
+        </div>
+        <div class="field-row">
+          <label>规则说明 / 违规提示</label>
+          <textarea id="lr-input-desc" rows="3" style="width:100%;background:var(--panel-alt);"></textarea>
+        </div>
+        <div id="lr-modal-err" class="mono" style="color:var(--red);"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn secondary" id="lr-modal-cancel">取消</button>
+        <button class="btn" id="lr-modal-save">保存到项目配置</button>
       </div>
     </div>
   </div>
@@ -1056,11 +1125,7 @@
       return mode;
     }
 
-    function formatProfileLabel(profile) {
-      if (profile === "zh-natural") return "中文自然排版";
-      if (profile === "generic") return "通用 Frontmatter";
-      return profile || "-";
-    }
+    let lastLintActiveRuleCount = 0;
 
     function formatSearchModeLabel(modeUsed) {
       if (modeUsed === "fts_only") return "纯词法检索 (FTS5)";
@@ -1129,33 +1194,45 @@
       modePill.className = "pill " + (data.embedder_mode === "none" ? "muted" : (data.embedder_loaded ? "ok" : ""));
       modePill.title = `mode=${data.embedder_mode} | model_loaded=${data.embedder_loaded}`;
 
+      const activeRuleCount = Number(lint.active_rule_count ?? 0);
+      const totalRuleCount = Number(lint.total_rule_count ?? 0);
       const lintPill = document.getElementById("hdr-lint");
-      if (!lint.passed) {
+      if (activeRuleCount === 0) {
+        lintPill.textContent = "质检未启用";
+        lintPill.className = "pill muted";
+        lintPill.title = `当前 0 / ${totalRuleCount} 条检测项生效，可在「质量体检」按需开启`;
+      } else if (!lint.passed) {
         lintPill.textContent = `质检 ${lint.error_count} 项错误`;
         lintPill.className = "pill err";
+        lintPill.title = `已启用 ${activeRuleCount} / ${totalRuleCount} 条检测项`;
       } else if (lint.warning_count > 0) {
         lintPill.textContent = `质检 ${lint.warning_count} 项警告`;
         lintPill.className = "pill warn";
+        lintPill.title = `已启用 ${activeRuleCount} / ${totalRuleCount} 条检测项`;
       } else {
         lintPill.textContent = "库质检通过";
         lintPill.className = "pill ok";
+        lintPill.title = `已启用 ${activeRuleCount} / ${totalRuleCount} 条检测项`;
       }
       document.getElementById("repo-path-label").textContent = data.repo_path || "";
 
       const adoptionText = tel.adoption_rate === null ? "暂无反馈" : `${Math.round(tel.adoption_rate * 100)}%`;
       const avgLat = tel.avg_search_latency_ms === null ? "-" : `${tel.avg_search_latency_ms} ms`;
+      const tplCount = Number((data.stats.by_kind || {}).template || 0);
+      const healthVal = activeRuleCount === 0
+        ? "未启用"
+        : (lint.error_count > 0 ? "存在错误" : (lint.warning_count > 0 ? "存在警告" : "健康"));
+      const healthSub = activeRuleCount === 0
+        ? `当前 0 / ${totalRuleCount} 条检测项生效，可在「质量体检」按需开启`
+        : `已启用 ${activeRuleCount} 项 · ${lint.error_count} 错误 · ${lint.warning_count} 警告 · ${lint.info_count} 提示`;
 
       document.getElementById("kpi-grid").innerHTML = [
-        { l: "经验库规模", v: `${data.stats.total_documents} / ${tel.total_experience_count}`, s: `总文档 / 经验条目 · ${formatProfileLabel(data.schema_profile)}` },
+        { l: "经验库规模", v: `${data.stats.total_documents} / ${tel.total_experience_count}`, s: `总文档 / 经验条目 · 模板 ${tplCount} 篇` },
         { l: "经验活跃覆盖率", v: `${Math.round(tel.coverage_rate * 100)}%`, s: `已命中 ${tel.active_experience_count} / ${tel.total_experience_count} 条` },
         { l: "累计调用次数", v: tel.total_events, s: `检索 ${tel.by_event_type.search || 0} · 展开 ${tel.by_event_type.detail_read || 0}` },
         { l: "平均检索耗时", v: avgLat, s: `P95：${tel.p95_search_latency_ms ?? "-"} ms` },
         { l: "采纳反馈率", v: adoptionText, s: `累计反馈 ${tel.by_event_type.feedback || 0} 条` },
-        {
-          l: "知识库健康度",
-          v: lint.error_count > 0 ? "存在错误" : (lint.warning_count > 0 ? "存在警告" : "健康"),
-          s: `当前 ${lint.error_count} 错误 · ${lint.warning_count} 警告 · ${lint.info_count} 提示`,
-        },
+        { l: "知识库健康度", v: healthVal, s: healthSub },
       ].map(k => `<div class="card"><div class="kpi-label">${esc(k.l)}</div><div class="kpi-value">${esc(k.v)}</div><div class="kpi-sub">${esc(k.s)}</div></div>`).join("");
 
       const harnessEntries = Object.entries(tel.by_harness);
@@ -1297,7 +1374,11 @@
     function renderLintFindingsTable() {
       const container = document.getElementById("lint-findings");
       if (!lastLintFindings.length) {
-        container.innerHTML = `<div class="mono" style="color:var(--green)">全部生效检测项均已通过，当前无问题！</div>`;
+        if (lastLintActiveRuleCount === 0) {
+          container.innerHTML = `<div class="mono" style="color:var(--muted)">当前未启用任何检测项，请在下方「检测项管理」中按需开启所需规则。</div>`;
+        } else {
+          container.innerHTML = `<div class="mono" style="color:var(--green)">全部已启用的检测项均已通过，当前无问题！</div>`;
+        }
         return;
       }
 
@@ -1306,12 +1387,12 @@
 
       const rowsHtml = groups.map(g => {
         const expanded = Boolean(lintExpandedLevels[g.severity]);
-        const codeCounts = {};
+        const ruleCounts = {};
         g.items.forEach(({ finding }) => {
-          codeCounts[finding.code] = (codeCounts[finding.code] || 0) + 1;
+          ruleCounts[finding.rule_id] = (ruleCounts[finding.rule_id] || 0) + 1;
         });
-        const codeSummary = Object.entries(codeCounts)
-          .map(([code, cnt]) => `${code}(${cnt})`)
+        const ruleSummary = Object.entries(ruleCounts)
+          .map(([rid, cnt]) => `${rid}(${cnt})`)
           .join(" · ");
 
         const headerRow = `
@@ -1323,7 +1404,7 @@
                   <span class="pill ${g.meta.pillClass}">${esc(g.meta.badge)}</span>
                   <span>${esc(g.meta.label)}</span>
                   <span class="mono" style="color:var(--muted);">${g.items.length} 项</span>
-                  <span class="mono" style="color:var(--muted);font-size:11px;font-weight:400;">规则：${esc(codeSummary)}</span>
+                  <span class="mono" style="color:var(--muted);font-size:11px;font-weight:400;">检测项：${esc(ruleSummary)}</span>
                 </div>
                 <div class="group-row-right">
                   <button class="btn secondary" style="padding:3px 9px;font-size:12px;"
@@ -1339,7 +1420,7 @@
         const childRows = g.items.map(({ finding: f, idx }) => `
           <tr class="group-child">
             <td><span class="pill ${g.meta.pillClass}">${esc(g.meta.badge)}</span></td>
-            <td class="mono">${esc(f.code)}</td>
+            <td class="mono" style="font-size:11px;">${esc(f.rule_id)}</td>
             <td><a class="clickable mono" onclick="openDoc('${jsAttr(f.doc_id)}')">${esc(f.doc_id)}</a></td>
             <td>
               <div>${esc(f.message)}</div>
@@ -1360,17 +1441,23 @@
         `<span class="mono" style="color:var(--muted);font-size:11px;">按严重级别分组折叠展示（共 ${groups.length} 个级别，点击行展开明细）</span>` +
         `<button class="group-toggle-link" onclick="toggleAllLintSeverityGroups(${!allExpanded})">${allExpanded ? "全部折叠" : "全部展开"}</button>` +
         `</div>` +
-        `<table><thead><tr><th style="width:96px;">级别</th><th style="width:92px;">规则码</th><th>文档</th><th>当前问题与修复建议</th><th style="width:190px;">操作</th></tr></thead><tbody>` +
+        `<table><thead><tr><th style="width:92px;">级别</th><th style="width:185px;">检测项</th><th>文档</th><th>当前问题与修复建议</th><th style="width:190px;">操作</th></tr></thead><tbody>` +
         rowsHtml +
         `</tbody></table>`;
     }
 
     function renderLintAndRules(lint, rules) {
       lastLintFindings = lint.findings || [];
+      const activeCnt = Number(lint.active_rule_count ?? rules.active_rule_count ?? 0);
+      const totalCnt = Number(lint.total_rule_count ?? rules.total_rule_count ?? (rules.rules || []).length);
+      lastLintActiveRuleCount = activeCnt;
       const ts = nowTimeLabel();
       let pillClass = "ok";
       let pillText = "体检通过";
-      if (lint.error_count > 0) {
+      if (activeCnt === 0) {
+        pillClass = "muted";
+        pillText = "质检未启用";
+      } else if (lint.error_count > 0) {
         pillClass = "err";
         pillText = "存在错误";
       } else if (lint.warning_count > 0) {
@@ -1380,38 +1467,291 @@
         pillClass = "";
         pillText = "存在提示";
       }
+      const summaryDetail = activeCnt === 0
+        ? `共扫描 ${lint.total_documents_checked} 篇文档 · 当前 0 / ${totalCnt} 条检测项生效 · ${lint.latency_ms} ms`
+        : `共检查 ${lint.total_documents_checked} 篇文档 · 已启用 ${activeCnt} / ${totalCnt} 项 · ${lint.error_count} 错误 · ${lint.warning_count} 警告 · ${lint.info_count} 提示 · ${lint.latency_ms} ms · 上次体检 ${ts}`;
       document.getElementById("lint-summary").innerHTML =
         `<span class="pill ${pillClass}">${pillText}</span> ` +
-        `<span class="mono" style="color:var(--muted);margin-left:6px;">共检查 ${lint.total_documents_checked} 篇文档 · 当前 ${lint.error_count} 错误 · ${lint.warning_count} 警告 · ${lint.info_count} 提示 · ${lint.latency_ms} ms · 上次体检 ${ts}</span>`;
+        `<span class="mono" style="color:var(--muted);margin-left:6px;">${summaryDetail}</span>`;
 
       document.getElementById("copy-all-lint-btn").style.display = lastLintFindings.length > 0 ? "inline-block" : "none";
 
       renderLintFindingsTable();
 
-      document.getElementById("lint-preset-select").value = rules.preset;
-      document.getElementById("rules-table").innerHTML =
-        `<table><thead><tr><th>状态</th><th>检测项 ID</th><th>编码</th><th>级别</th><th>来源</th><th>说明</th></tr></thead><tbody>` +
-        rules.rules.map(r => `
-          <tr>
-            <td>
-              <span class="pill ${r.enabled ? 'ok' : 'muted'}" style="cursor:pointer;"
-                    title="点击切换启停并写入 config.toml"
-                    onclick="updateLintRule('${esc(r.rule_id)}', ${!r.enabled}, null)">
-                ${r.enabled ? 'ON' : 'OFF'}
-              </span>
-            </td>
-            <td class="mono">${esc(r.rule_id)}</td>
-            <td class="mono">${esc(r.code)}</td>
-            <td>
-              <select class="inline-select" onchange="updateLintRule('${esc(r.rule_id)}', null, this.value)">
-                <option value="error" ${r.severity === 'error' ? 'selected' : ''}>error</option>
-                <option value="warning" ${r.severity === 'warning' ? 'selected' : ''}>warning</option>
-                <option value="info" ${r.severity === 'info' ? 'selected' : ''}>info</option>
-              </select>
-            </td>
-            <td class="mono">${esc(r.source)}</td>
-            <td>${esc(r.description)}</td>
-          </tr>`).join("") + `</tbody></table>`;
+      const activePill = document.getElementById("lint-active-count-pill");
+      activePill.textContent = `已启用 ${activeCnt} / ${totalCnt} 项`;
+      activePill.className = "pill " + (activeCnt > 0 ? "ok" : "muted");
+
+      const DECLARATIVE_LINT_KINDS = new Set([
+        "forbidden_regex",
+        "required_regex",
+        "required_section",
+        "required_field",
+      ]);
+      const LINT_KIND_LABELS = {
+        forbidden_regex: "禁止匹配正则",
+        required_regex: "必须匹配正则",
+        required_section: "必须包含章节标题",
+        required_field: "必须有解析字段",
+        broken_internal_link: "仓库内断链检查",
+        canonical_root_structure: "唯一目录结构检查",
+        stale_classification_entries: "失效分类清单检查",
+        lexical_duplicate: "词法查重",
+        semantic_duplicate: "语义查重",
+        broken_external_path: "外部本机路径检查",
+        orphan_experience: "索引覆盖检查",
+        missing_verification_status: "验证状态标注检查",
+        unclassified_documents: "待分类文档检查",
+      };
+
+      lastLintRulesData = rules;
+      document.getElementById("lint-storage-hint").textContent =
+        "所有检测项默认关闭，支持启停、编辑、删除与新建；改动直接保存至项目级配置 .exphub/repo.toml 并自动热同步至 MCP。";
+
+      const ruleList = rules.rules || [];
+      document.getElementById("rules-table").innerHTML = ruleList.length
+        ? `<table><thead><tr><th style="width:62px;">状态</th><th style="width:225px;">检测项 ID</th><th style="width:105px;">级别</th><th>说明</th><th style="width:128px;">操作</th></tr></thead><tbody>` +
+          ruleList.map(r => {
+            const rKind = r.kind || r.custom_kind || "";
+            const kindLabel = LINT_KIND_LABELS[rKind] || rKind;
+            const metaParts = [];
+            if (kindLabel) metaParts.push(`检查方式：${kindLabel}`);
+            if (DECLARATIVE_LINT_KINDS.has(rKind)) {
+              const pat = r.pattern || r.custom_pattern || "";
+              const app = (r.applies_to && r.applies_to.length ? r.applies_to : (r.custom_applies_to || [])).join(", ");
+              if (pat) metaParts.push(`模式/字段：${pat}`);
+              if (app) metaParts.push(`范围：${app}`);
+            } else if (r.has_threshold && r.threshold !== null && r.threshold !== undefined) {
+              metaParts.push(`相似度阈值：${r.threshold}`);
+            }
+            const extraHint = metaParts.length
+              ? `<div class="mono" style="color:var(--muted);font-size:11px;margin-top:2px;">${esc(metaParts.join(" · "))}</div>`
+              : "";
+            return `
+              <tr>
+                <td>
+                  <span class="pill ${r.enabled ? 'ok' : 'muted'}" style="cursor:pointer;"
+                        title="点击切换启停并保存至 .exphub/repo.toml"
+                        onclick="updateLintRule('${jsAttr(r.rule_id)}', ${!r.enabled}, null)">
+                    ${r.enabled ? 'ON' : 'OFF'}
+                  </span>
+                </td>
+                <td>
+                  <span class="mono">${esc(r.rule_id)}</span>
+                </td>
+                <td>
+                  <select class="inline-select" onchange="updateLintRule('${jsAttr(r.rule_id)}', null, this.value)">
+                    <option value="error" ${r.severity === 'error' ? 'selected' : ''}>error</option>
+                    <option value="warning" ${r.severity === 'warning' ? 'selected' : ''}>warning</option>
+                    <option value="info" ${r.severity === 'info' ? 'selected' : ''}>info</option>
+                  </select>
+                </td>
+                <td>
+                  <div>${esc(r.description || r.custom_message || "")}</div>
+                  ${extraHint}
+                </td>
+                <td style="white-space:nowrap;">
+                  <button class="btn secondary" style="padding:3px 9px;font-size:12px;" onclick="openLintRuleModal('${jsAttr(r.rule_id)}')">编辑</button>
+                  <button class="btn secondary" style="padding:3px 9px;font-size:12px;margin-left:4px;color:var(--red);" onclick="deleteLintRule('${jsAttr(r.rule_id)}')">删除</button>
+                </td>
+              </tr>`;
+          }).join("") + `</tbody></table>`
+        : `<div class="mono" style="color:var(--muted);padding:10px 0;">当前列表暂无检测项，可点击右上角「+ 新建检测项」添加。</div>`;
+    }
+
+    const UNIFIED_DECLARATIVE_KINDS = [
+      { kind: "forbidden_regex", label: "禁止匹配正则 (forbidden_regex)" },
+      { kind: "required_regex", label: "必须匹配正则 (required_regex)" },
+      { kind: "required_section", label: "必须包含章节标题 (required_section)" },
+      { kind: "required_field", label: "必须有解析字段 (required_field)" },
+    ];
+    const UNIFIED_ENGINE_LABELS = {
+      broken_internal_link: "仓库内断链检查",
+      canonical_root_structure: "唯一目录结构检查",
+      stale_classification_entries: "失效分类清单检查",
+      lexical_duplicate: "词法查重",
+      semantic_duplicate: "语义查重",
+      broken_external_path: "外部本机路径检查",
+      orphan_experience: "索引覆盖检查",
+      missing_verification_status: "验证状态标注检查",
+      unclassified_documents: "待分类文档检查",
+    };
+
+    let lastLintRulesData = null;
+    let editingLintRule = null;
+    let lastAutoFilledEngineId = "";
+
+    function isDeclarativeRuleKind(kind) {
+      return UNIFIED_DECLARATIVE_KINDS.some(k => k.kind === kind);
+    }
+
+    function findEngineKindMeta(kind) {
+      const list = (lastLintRulesData && lastLintRulesData.engine_kinds) || [];
+      return list.find(item => item.kind === kind) || null;
+    }
+
+    function syncLintRuleKindFields(autoFillDefaults) {
+      const kind = document.getElementById("lr-input-kind").value;
+      const isCreate = !editingLintRule;
+      const idInput = document.getElementById("lr-input-id");
+      const declFields = document.getElementById("lr-declarative-fields");
+      const thresholdRow = document.getElementById("lr-threshold-row");
+      const engineNote = document.getElementById("lr-engine-note");
+
+      if (isDeclarativeRuleKind(kind)) {
+        declFields.style.display = "flex";
+        thresholdRow.style.display = "none";
+        engineNote.style.display = "none";
+        if (isCreate) {
+          idInput.readOnly = false;
+          if (lastAutoFilledEngineId && idInput.value === lastAutoFilledEngineId) {
+            idInput.value = "";
+            document.getElementById("lr-input-desc").value = "";
+          }
+          lastAutoFilledEngineId = "";
+        }
+        return;
+      }
+
+      declFields.style.display = "none";
+      const meta = findEngineKindMeta(kind);
+      const hasThresh = meta ? Boolean(meta.has_threshold) : Boolean(editingLintRule && editingLintRule.has_threshold);
+      thresholdRow.style.display = hasThresh ? "flex" : "none";
+      engineNote.style.display = hasThresh ? "none" : "block";
+
+      if (isCreate && meta && autoFillDefaults) {
+        idInput.value = meta.rule_id;
+        idInput.readOnly = true;
+        lastAutoFilledEngineId = meta.rule_id;
+        document.getElementById("lr-input-severity").value = meta.default_severity || "warning";
+        document.getElementById("lr-input-desc").value = meta.description || "";
+        if (hasThresh && meta.default_threshold != null) {
+          document.getElementById("lr-input-threshold").value = String(meta.default_threshold);
+        }
+      }
+    }
+
+    function openLintRuleModal(ruleId) {
+      const rules = (lastLintRulesData && lastLintRulesData.rules) || [];
+      const existing = ruleId ? rules.find(r => r.rule_id === ruleId) : null;
+      editingLintRule = existing || null;
+      lastAutoFilledEngineId = "";
+      const isCreate = !existing;
+
+      document.getElementById("lr-modal-title").textContent = isCreate
+        ? "新建检测项"
+        : `编辑检测项 · ${existing.rule_id}`;
+      document.getElementById("lr-input-id").value = existing ? existing.rule_id : "";
+      document.getElementById("lr-input-id").readOnly = !isCreate;
+      document.getElementById("lr-input-severity").value = existing ? existing.severity : "warning";
+      document.getElementById("lr-modal-err").textContent = "";
+
+      const kindSelect = document.getElementById("lr-input-kind");
+      const engineKinds = (lastLintRulesData && lastLintRulesData.engine_kinds) || [];
+
+      if (isCreate) {
+        const declOpts = UNIFIED_DECLARATIVE_KINDS.map(
+          k => `<option value="${esc(k.kind)}">${esc(k.label)}</option>`
+        ).join("");
+        const engOpts = engineKinds.map(ek => {
+          const lbl = UNIFIED_ENGINE_LABELS[ek.kind] || ek.kind;
+          const suffix = ek.already_present ? "（已在列表中）" : "";
+          return `<option value="${esc(ek.kind)}" ${ek.already_present ? "disabled" : ""}>${esc(lbl + suffix)}</option>`;
+        }).join("");
+        kindSelect.innerHTML =
+          `<optgroup label="单文档规则">${declOpts}</optgroup>` +
+          (engOpts ? `<optgroup label="跨文档与结构分析">${engOpts}</optgroup>` : "");
+        kindSelect.disabled = false;
+        kindSelect.value = "forbidden_regex";
+        document.getElementById("lr-input-applies").value = "experience";
+        document.getElementById("lr-input-pattern").value = "";
+        document.getElementById("lr-input-desc").value = "";
+        document.getElementById("lr-input-threshold").value = "0.65";
+      } else {
+        const currentKind = existing.kind || existing.custom_kind || "forbidden_regex";
+        if (isDeclarativeRuleKind(currentKind)) {
+          kindSelect.innerHTML = UNIFIED_DECLARATIVE_KINDS.map(
+            k => `<option value="${esc(k.kind)}">${esc(k.label)}</option>`
+          ).join("");
+          kindSelect.disabled = false;
+          kindSelect.value = currentKind;
+        } else {
+          const lbl = UNIFIED_ENGINE_LABELS[currentKind] || currentKind;
+          kindSelect.innerHTML = `<option value="${esc(currentKind)}">${esc(lbl)}</option>`;
+          kindSelect.disabled = true;
+          kindSelect.value = currentKind;
+        }
+        const appliesArr = existing.applies_to && existing.applies_to.length
+          ? existing.applies_to
+          : (existing.custom_applies_to || ["experience"]);
+        document.getElementById("lr-input-applies").value = appliesArr.join(", ");
+        document.getElementById("lr-input-pattern").value = existing.pattern || existing.custom_pattern || "";
+        document.getElementById("lr-input-desc").value = existing.description || existing.custom_message || "";
+        if (existing.has_threshold && existing.threshold != null) {
+          document.getElementById("lr-input-threshold").value = String(existing.threshold);
+        }
+      }
+
+      syncLintRuleKindFields(false);
+      document.getElementById("lint-rule-modal").classList.add("open");
+    }
+
+    document.getElementById("lr-input-kind").addEventListener("change", () => syncLintRuleKindFields(true));
+
+    function closeLintRuleModal() {
+      document.getElementById("lint-rule-modal").classList.remove("open");
+    }
+
+    async function saveLintRuleModal() {
+      const errEl = document.getElementById("lr-modal-err");
+      errEl.textContent = "";
+      const kind = document.getElementById("lr-input-kind").value;
+      const payload = {
+        id: document.getElementById("lr-input-id").value.trim(),
+        kind,
+        severity: document.getElementById("lr-input-severity").value,
+        enabled: editingLintRule ? Boolean(editingLintRule.enabled) : true,
+        description: document.getElementById("lr-input-desc").value.trim(),
+      };
+      if (isDeclarativeRuleKind(kind)) {
+        payload.applies_to = document.getElementById("lr-input-applies").value.trim();
+        payload.pattern = document.getElementById("lr-input-pattern").value.trim();
+      } else {
+        const meta = findEngineKindMeta(kind);
+        const hasThresh = meta ? Boolean(meta.has_threshold) : Boolean(editingLintRule && editingLintRule.has_threshold);
+        if (hasThresh) {
+          const rawT = parseFloat(document.getElementById("lr-input-threshold").value);
+          if (!Number.isNaN(rawT)) payload.threshold = rawT;
+        }
+      }
+
+      const res = await fetch("/api/rules/save", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        errEl.textContent = data.error || "保存失败";
+        return;
+      }
+      closeLintRuleModal();
+      renderLintAndRules(data.lint, data.rules);
+      document.getElementById("lint-toast").textContent = `已保存检测项 ${data.rule_id || payload.id} 至 .exphub/repo.toml`;
+      loadOverview();
+    }
+
+    async function deleteLintRule(ruleId) {
+      if (!confirm(`确认删除检测项 "${ruleId}" 吗？\n（删除后可随时通过「+ 新建检测项」重新添加）`)) return;
+      const res = await fetch("/api/rules?id=" + encodeURIComponent(ruleId), { method: "DELETE" });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast("删除失败：" + (data.error || "unknown"), "err");
+        return;
+      }
+      renderLintAndRules(data.lint, data.rules);
+      document.getElementById("lint-toast").textContent = `已删除检测项 ${ruleId} 并更新 .exphub/repo.toml`;
+      loadOverview();
     }
 
     async function loadLintAndRules(reindexFirst, notifyToast = false) {
@@ -1423,15 +1763,20 @@
       const rules = await rulesRes.json();
       renderLintAndRules(lint, rules);
       if (notifyToast) {
-        const parts = [];
-        if (lint.error_count > 0) parts.push(`${lint.error_count} 项错误`);
-        if (lint.warning_count > 0) parts.push(`${lint.warning_count} 项警告`);
-        if (lint.info_count > 0) parts.push(`${lint.info_count} 项提示`);
-        const statusText = parts.length
-          ? `当前存在 ${parts.join("、")}`
-          : "当前无问题（0 错误 · 0 警告）";
-        const toastKind = lint.error_count > 0 ? "err" : (lint.warning_count > 0 ? "warn" : "ok");
-        showToast(`体检完成（${nowTimeLabel()}）· 共检查 ${lint.total_documents_checked} 篇，${statusText} · ${lint.latency_ms} ms`, toastKind);
+        const activeCnt = Number(lint.active_rule_count ?? 0);
+        if (activeCnt === 0) {
+          showToast(`索引已刷新（${nowTimeLabel()}）· 当前未启用任何检测项（0/${lint.total_rule_count || 8}），可在下方按需开启`, "warn");
+        } else {
+          const parts = [];
+          if (lint.error_count > 0) parts.push(`${lint.error_count} 项错误`);
+          if (lint.warning_count > 0) parts.push(`${lint.warning_count} 项警告`);
+          if (lint.info_count > 0) parts.push(`${lint.info_count} 项提示`);
+          const statusText = parts.length
+            ? `当前存在 ${parts.join("、")}`
+            : "当前无问题（0 错误 · 0 警告）";
+          const toastKind = lint.error_count > 0 ? "err" : (lint.warning_count > 0 ? "warn" : "ok");
+          showToast(`体检完成（${nowTimeLabel()}）· 共检查 ${lint.total_documents_checked} 篇，${statusText} · ${lint.latency_ms} ms`, toastKind);
+        }
         loadOverview();
       }
     }
@@ -1453,7 +1798,7 @@
 
     function buildAgentPromptForFindings(findings) {
       const items = findings.map((f, i) => [
-        `${i + 1}. [${f.severity.toUpperCase()} / ${f.code}] 文档：\`${f.doc_id}\``,
+        `${i + 1}. [${f.severity.toUpperCase()} / ${f.rule_id}] 文档：\`${f.doc_id}\``,
         `   - 问题：${f.message}${f.detail ? `（${f.detail}）` : ""}`,
         f.suggestion ? `   - 建议：${f.suggestion}` : "",
       ].filter(Boolean).join("\n")).join("\n");
@@ -1498,24 +1843,10 @@
         return;
       }
       renderLintAndRules(data.lint, data.rules);
-      document.getElementById("lint-toast").textContent = `已更新检测项 ${ruleId} 并保存至 config.toml（MCP 自动热生效）`;
+      const targetName = data.rules && data.rules.repo_config_active ? ".exphub/repo.toml" : "config.toml";
+      document.getElementById("lint-toast").textContent = `已更新检测项 ${ruleId} 并保存至 ${targetName}（MCP 自动热生效）`;
       loadOverview();
     }
-
-    document.getElementById("lint-preset-select").addEventListener("change", async (e) => {
-      const preset = e.target.value;
-      const res = await fetch("/api/rules/update", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ preset }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        renderLintAndRules(data.lint, data.rules);
-        document.getElementById("lint-toast").textContent = `已切换质检预设为 ${preset} 并重新完成体检。`;
-        loadOverview();
-      }
-    });
 
     document.getElementById("relint-btn").addEventListener("click", () => loadLintAndRules(true, true));
     document.getElementById("copy-all-lint-btn").addEventListener("click", copyAllFindingsForAgent);
@@ -2177,46 +2508,89 @@
       }
     }
 
-    // System Settings Slide-over Drawer
+    // System Settings Slide-over Drawer (Fixed Two-Bucket Model: none / local only)
     function selectEmbedderMode(mode) {
-      selectedEmbedderMode = mode;
+      const normalized = mode === "local" ? "local" : "none";
+      selectedEmbedderMode = normalized;
       document.querySelectorAll("#cfg-mode-grid .mode-option").forEach(el => {
-        el.classList.toggle("selected", el.dataset.mode === mode);
+        el.classList.toggle("selected", el.dataset.mode === normalized);
       });
-      document.getElementById("cfg-local-panel").style.display = mode === "local" ? "flex" : "none";
-      document.getElementById("cfg-api-panel").style.display = mode === "api" ? "flex" : "none";
+      document.getElementById("cfg-local-panel").style.display = normalized === "local" ? "flex" : "none";
     }
 
     document.querySelectorAll("#cfg-mode-grid .mode-option").forEach(el => {
       el.addEventListener("click", () => selectEmbedderMode(el.dataset.mode));
     });
 
+    function syncDirModeWidgets(prefix) {
+      ["exp", "tpl"].forEach(kind => {
+        const mode = document.getElementById(`${prefix}-${kind}-mode`).value;
+        document.getElementById(`${prefix}-${kind}-root-wrap`).style.display = mode === "root" ? "flex" : "none";
+        document.getElementById(`${prefix}-${kind}-dirs-wrap`).style.display = mode === "dirs" ? "block" : "none";
+      });
+    }
+
+    function applyDirModeState(prefix, kind, rootVal, dirsVal, catEnabled) {
+      const cleanRoot = (rootVal || "").trim();
+      const dirsList = Array.isArray(dirsVal) ? dirsVal.filter(Boolean) : [];
+      const modeEl = document.getElementById(`${prefix}-${kind}-mode`);
+      if (cleanRoot) {
+        modeEl.value = "root";
+        document.getElementById(`${prefix}-${kind}-root`).value = cleanRoot;
+        document.getElementById(`${prefix}-${kind}-dirs`).value = "";
+        document.getElementById(`${prefix}-${kind}-cat-enabled`).checked = Boolean(catEnabled);
+      } else if (dirsList.length > 0) {
+        modeEl.value = "dirs";
+        document.getElementById(`${prefix}-${kind}-root`).value = "";
+        document.getElementById(`${prefix}-${kind}-dirs`).value = dirsList.join(", ");
+        document.getElementById(`${prefix}-${kind}-cat-enabled`).checked = true;
+      } else {
+        modeEl.value = "none";
+        document.getElementById(`${prefix}-${kind}-root`).value = "";
+        document.getElementById(`${prefix}-${kind}-dirs`).value = "";
+        document.getElementById(`${prefix}-${kind}-cat-enabled`).checked = true;
+      }
+      syncDirModeWidgets(prefix);
+    }
+
+    function readDirModePayload(prefix) {
+      const expMode = document.getElementById(`${prefix}-exp-mode`).value;
+      const tplMode = document.getElementById(`${prefix}-tpl-mode`).value;
+      const expRoot = expMode === "root" ? document.getElementById(`${prefix}-exp-root`).value.trim() : "";
+      const tplRoot = tplMode === "root" ? document.getElementById(`${prefix}-tpl-root`).value.trim() : "";
+      const expDirs = expMode === "dirs" ? document.getElementById(`${prefix}-exp-dirs`).value.trim() : "";
+      const tplDirs = tplMode === "dirs" ? document.getElementById(`${prefix}-tpl-dirs`).value.trim() : "";
+      const expCat = expMode === "root" ? document.getElementById(`${prefix}-exp-cat-enabled`).checked : true;
+      const tplCat = tplMode === "root" ? document.getElementById(`${prefix}-tpl-cat-enabled`).checked : true;
+      return {
+        experience_root: expRoot,
+        template_root: tplRoot,
+        experience_dirs: expDirs,
+        template_dirs: tplDirs,
+        experience_categories_enabled: expCat,
+        template_categories_enabled: tplCat,
+      };
+    }
+
     function renderSettingsFromState(data) {
       configState = data;
       const cfg = data.config;
-      document.getElementById("cfg-file-path").textContent = data.config_path;
+      document.getElementById("cfg-machine-path").textContent = data.config_path || "";
+      document.getElementById("cfg-project-path").textContent =
+        data.repo_config_path || (cfg.repo_path ? `${cfg.repo_path}/.exphub/repo.toml` : "请先填写经验库路径");
       selectEmbedderMode(cfg.embedder.mode);
 
       const rtPill = document.getElementById("cfg-embedder-runtime-pill");
       if (cfg.embedder.mode === "none") {
         rtPill.textContent = "纯词法 · 零模型占用";
         rtPill.className = "pill muted";
-      } else if (cfg.embedder.mode === "local") {
+      } else {
         rtPill.textContent = `${data.embedder_loaded ? "模型已加载" : "模型待机"} · 缓存 ${data.cached_vectors} 向量`;
         rtPill.className = "pill " + (data.embedder_loaded ? "ok" : "");
-      } else {
-        rtPill.textContent = `API 模式 · 缓存 ${data.cached_vectors} 向量`;
-        rtPill.className = "pill";
       }
 
       document.getElementById("cfg-local-model").value = cfg.embedder.local.model_name || "";
       document.getElementById("cfg-local-ttl").value = cfg.embedder.local.idle_ttl_seconds || 300;
-      document.getElementById("cfg-api-url").value = cfg.embedder.api.base_url || "";
-      document.getElementById("cfg-api-model").value = cfg.embedder.api.model || "";
-      document.getElementById("cfg-api-env").value = cfg.embedder.api.api_key_env || "";
-      document.getElementById("cfg-api-key-badge").innerHTML = data.api_key_present
-        ? `<span class="pill ok" style="padding:1px 6px;font-size:10px;">已检测到密钥</span>`
-        : `<span class="pill warn" style="padding:1px 6px;font-size:10px;">未设置</span>`;
       document.getElementById("cfg-fallback-fts").checked = Boolean(cfg.embedder.fallback_to_fts);
 
       document.getElementById("cfg-repo-path").value = cfg.repo_path || "";
@@ -2224,17 +2598,16 @@
       repoPill.textContent = data.repo_exists ? `路径有效 (${data.total_documents} 篇)` : "路径不存在";
       repoPill.className = "pill " + (data.repo_exists ? "ok" : "warn");
 
-      document.getElementById("cfg-schema-profile").value = cfg.schema_profile || "generic";
-      document.getElementById("cfg-exp-root").value = cfg.experience_root || "";
-      document.getElementById("cfg-tpl-root").value = cfg.template_root || "";
-      document.getElementById("cfg-exp-cat-enabled").checked = Boolean(cfg.experience_categories_enabled);
-      document.getElementById("cfg-tpl-cat-enabled").checked = Boolean(cfg.template_categories_enabled);
-      document.getElementById("cfg-exp-dirs").value = (cfg.experience_dirs || []).join(", ");
-      document.getElementById("cfg-tpl-dirs").value = (cfg.template_dirs || []).join(", ");
+      const repoCfgPill = document.getElementById("cfg-repo-config-pill");
+      repoCfgPill.textContent = data.repo_config_active ? "已生效" : "按需生成";
+      repoCfgPill.className = "pill " + (data.repo_config_active ? "ok" : "muted");
+      document.getElementById("btn-open-project-dir").disabled = !data.repo_exists;
+
+      applyDirModeState("cfg", "exp", cfg.experience_root, cfg.experience_dirs, cfg.experience_categories_enabled);
+      applyDirModeState("cfg", "tpl", cfg.template_root, cfg.template_dirs, cfg.template_categories_enabled);
+
       document.getElementById("cfg-meta-files").value = (cfg.meta_files || []).join(", ");
-      document.getElementById("cfg-guidance-path").value = cfg.guidance_path || "";
       document.getElementById("cfg-watcher-enabled").checked = cfg.watcher ? Boolean(cfg.watcher.enabled) : true;
-      syncSettingsRootControls();
 
       const needsEmbed = Boolean(
         data.needs_vector_reindex ||
@@ -2243,43 +2616,23 @@
       document.getElementById("settings-reindex-callout").style.display = needsEmbed ? "flex" : "none";
     }
 
-    function syncSettingsRootControls() {
-      const hasExpRoot = Boolean(document.getElementById("cfg-exp-root").value.trim());
-      const hasTplRoot = Boolean(document.getElementById("cfg-tpl-root").value.trim());
-
-      const expCatCb = document.getElementById("cfg-exp-cat-enabled");
-      const expCatLbl = document.getElementById("cfg-exp-cat-label");
-      expCatCb.disabled = !hasExpRoot;
-      if (!hasExpRoot) expCatCb.checked = false;
-      expCatLbl.textContent = hasExpRoot ? "启用经验分类 (category，默认开启)" : "需先配置唯一经验目录才能启用分类";
-      expCatLbl.style.color = hasExpRoot ? "var(--text)" : "var(--muted)";
-
-      const tplCatCb = document.getElementById("cfg-tpl-cat-enabled");
-      const tplCatLbl = document.getElementById("cfg-tpl-cat-label");
-      tplCatCb.disabled = !hasTplRoot;
-      if (!hasTplRoot) tplCatCb.checked = false;
-      tplCatLbl.textContent = hasTplRoot ? "启用模板分类 (category，默认开启)" : "需先配置唯一模板目录才能启用分类";
-      tplCatLbl.style.color = hasTplRoot ? "var(--text)" : "var(--muted)";
-
-      const expDirsInput = document.getElementById("cfg-exp-dirs");
-      expDirsInput.disabled = hasExpRoot;
-      expDirsInput.placeholder = hasExpRoot ? "已配置唯一经验目录，辅助目录不生效" : "如：notes, backend/lessons";
-
-      const tplDirsInput = document.getElementById("cfg-tpl-dirs");
-      tplDirsInput.disabled = hasTplRoot;
-      tplDirsInput.placeholder = hasTplRoot ? "已配置唯一模板目录，辅助目录不生效" : "如：templates, snippets";
+    async function openConfigFolder(scope) {
+      const res = await fetch("/api/config/open-folder", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scope }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast("无法打开目录：" + (data.error || "unknown"), "err");
+        return;
+      }
+      const label = scope === "machine" ? "机器级配置目录" : "项目级配置目录";
+      showToast(`已在文件资源管理器中打开${label}`, "ok");
     }
 
-    function syncOnboardingRootControls() {
-      const hasExpRoot = Boolean(document.getElementById("onboard-exp-root").value.trim());
-      const hasTplRoot = Boolean(document.getElementById("onboard-tpl-root").value.trim());
-      const expDirs = document.getElementById("onboard-exp-dirs");
-      const tplDirs = document.getElementById("onboard-tpl-dirs");
-      expDirs.disabled = hasExpRoot;
-      tplDirs.disabled = hasTplRoot;
-      expDirs.placeholder = hasExpRoot ? "已设唯一经验目录，辅助目录无需填写" : "如：notes, backend/lessons";
-      tplDirs.placeholder = hasTplRoot ? "已设唯一模板目录，辅助目录无需填写" : "如：templates, snippets";
-    }
+    document.getElementById("btn-open-machine-dir").addEventListener("click", () => openConfigFolder("machine"));
+    document.getElementById("btn-open-project-dir").addEventListener("click", () => openConfigFolder("project"));
 
     async function openSettingsDrawer() {
       document.getElementById("settings-toast").style.display = "none";
@@ -2301,18 +2654,10 @@
       errBox.style.display = "none";
       toastBox.style.display = "none";
 
-      const expRoot = document.getElementById("cfg-exp-root").value.trim();
-      const tplRoot = document.getElementById("cfg-tpl-root").value.trim();
+      const dirs = readDirModePayload("cfg");
       const payload = {
         repo_path: document.getElementById("cfg-repo-path").value.trim(),
-        guidance_path: document.getElementById("cfg-guidance-path").value.trim(),
-        schema_profile: document.getElementById("cfg-schema-profile").value,
-        experience_root: expRoot,
-        template_root: tplRoot,
-        experience_categories_enabled: expRoot ? document.getElementById("cfg-exp-cat-enabled").checked : true,
-        template_categories_enabled: tplRoot ? document.getElementById("cfg-tpl-cat-enabled").checked : true,
-        experience_dirs: expRoot ? [] : document.getElementById("cfg-exp-dirs").value,
-        template_dirs: tplRoot ? [] : document.getElementById("cfg-tpl-dirs").value,
+        ...dirs,
         meta_files: document.getElementById("cfg-meta-files").value,
         watcher: {
           enabled: document.getElementById("cfg-watcher-enabled").checked,
@@ -2323,11 +2668,6 @@
           local: {
             model_name: document.getElementById("cfg-local-model").value.trim() || "BAAI/bge-small-zh-v1.5",
             idle_ttl_seconds: parseInt(document.getElementById("cfg-local-ttl").value, 10) || 300,
-          },
-          api: {
-            base_url: document.getElementById("cfg-api-url").value.trim(),
-            model: document.getElementById("cfg-api-model").value.trim(),
-            api_key_env: document.getElementById("cfg-api-env").value.trim(),
           },
         },
       };
@@ -2344,7 +2684,7 @@
         return;
       }
       renderSettingsFromState(data);
-      toastBox.textContent = "配置已保存至 config.toml 并热生效！";
+      toastBox.textContent = "配置已保存并热生效！";
       toastBox.style.display = "block";
       loadOverview();
       if (document.getElementById("tab-classify").classList.contains("active")) loadClassifications();
@@ -2860,6 +3200,17 @@
       }
     }
 
+    let onboardHasRepoConfig = false;
+    let onboardEditingDirs = false;
+
+    function formatOnboardDirSummary(rootVal, dirsVal, noneLabel) {
+      const r = (rootVal || "").trim();
+      const dl = Array.isArray(dirsVal) ? dirsVal.filter(Boolean) : [];
+      if (r) return `唯一目录 ${r}/`;
+      if (dl.length) return `辅助目录 ${dl.join(", ")}`;
+      return noneLabel;
+    }
+
     async function probeOnboardingRepo() {
       const errEl = document.getElementById("onboard-err");
       const hintEl = document.getElementById("onboard-probe-hint");
@@ -2877,12 +3228,28 @@
         return;
       }
       const d = data.detected;
-      document.getElementById("onboard-exp-root").value = d.experience_root || "";
-      document.getElementById("onboard-tpl-root").value = d.template_root || "";
-      document.getElementById("onboard-exp-dirs").value = (d.experience_dirs || []).join(", ");
-      document.getElementById("onboard-tpl-dirs").value = (d.template_dirs || []).join(", ");
-      syncOnboardingRootControls();
-      hintEl.textContent = `已预填建议（子目录：${(data.subfolders || []).join(", ") || "无"}）— 请确认是否符合唯一目录/辅助目录要求，不需要可直接清空。`;
+      applyDirModeState("onboard", "exp", d.experience_root, d.experience_dirs, d.experience_categories_enabled);
+      applyDirModeState("onboard", "tpl", d.template_root, d.template_dirs, d.template_categories_enabled);
+      onboardHasRepoConfig = Boolean(d.has_repo_config);
+      onboardEditingDirs = false;
+
+      const repoCard = document.getElementById("onboard-repo-cfg-card");
+      const dirSection = document.getElementById("onboard-dir-section");
+      const editBtn = document.getElementById("btn-onboard-edit-dirs");
+      if (onboardHasRepoConfig) {
+        const expText = formatOnboardDirSummary(d.experience_root, d.experience_dirs, "不按目录区分");
+        const tplText = formatOnboardDirSummary(d.template_root, d.template_dirs, "无独立模板目录");
+        document.getElementById("onboard-repo-cfg-summary").textContent =
+          `已检测到 .exphub/repo.toml（经验：${expText} ｜ 模板：${tplText} ｜ 已启质检：${d.active_lint_rules || 0} 项），接入后将自动继承。`;
+        repoCard.style.display = "flex";
+        dirSection.style.display = "none";
+        editBtn.textContent = "仍要修改目录";
+        hintEl.textContent = "已跳过目录配置步，确认本机检索方式后点击「确认并接入」即可。";
+      } else {
+        repoCard.style.display = "none";
+        dirSection.style.display = "grid";
+        hintEl.textContent = `已探测子目录（${(data.subfolders || []).join(", ") || "无"}）并预填建议 — 请确认组织方式，不需要可直接选「不按目录区分」。`;
+      }
     }
 
     async function submitOnboarding() {
@@ -2890,10 +3257,9 @@
       const btn = document.getElementById("btn-onboard-submit");
       const repoPath = document.getElementById("onboard-repo-input").value.trim();
       const mode = document.getElementById("onboard-mode-select").value;
-      const expRoot = document.getElementById("onboard-exp-root").value.trim();
-      const tplRoot = document.getElementById("onboard-tpl-root").value.trim();
-      const expDirs = expRoot ? "" : document.getElementById("onboard-exp-dirs").value.trim();
-      const tplDirs = tplRoot ? "" : document.getElementById("onboard-tpl-dirs").value.trim();
+      const watcherEnabled = document.getElementById("onboard-watcher-enabled").checked;
+      const useFormDirs = !(onboardHasRepoConfig && !onboardEditingDirs);
+      const dirs = readDirModePayload("onboard");
       errEl.textContent = "";
       if (!repoPath) {
         errEl.textContent = "请先填写本地 Markdown 仓库路径。";
@@ -2902,18 +3268,17 @@
       btn.disabled = true;
       btn.textContent = "正在建索引...";
       try {
+        const payload = {
+          repo_path: repoPath,
+          embedder_mode: mode,
+          watcher_enabled: watcherEnabled,
+          use_form_dirs: useFormDirs,
+          ...(useFormDirs ? dirs : {}),
+        };
         const res = await fetch("/api/onboard", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            repo_path: repoPath,
-            embedder_mode: mode,
-            experience_root: expRoot,
-            template_root: tplRoot,
-            experience_dirs: expDirs,
-            template_dirs: tplDirs,
-            use_form_dirs: true,
-          }),
+          body: JSON.stringify(payload),
         });
         const data = await res.json();
         if (!res.ok) {
@@ -2922,8 +3287,9 @@
         }
         document.getElementById("onboarding-banner").style.display = "none";
         const unclsMsg = data.unclassified_count > 0 ? `，其中 ${data.unclassified_count} 篇待分类` : "";
+        const repoCfgMsg = data.detected.has_repo_config ? "（已自动继承 .exphub/repo.toml）" : "";
         showToast(
-          `接入完成！已识别风格 ${data.detected.schema_profile}，索引 ${data.reindex.total_files} 篇文档${unclsMsg}（${data.reindex.latency_ms} ms）`,
+          `接入完成${repoCfgMsg}！已索引 ${data.reindex.total_files} 篇文档${unclsMsg}（${data.reindex.latency_ms} ms）`,
           data.unclassified_count > 0 ? "warn" : "ok"
         );
         loadOverview();
@@ -2941,21 +3307,30 @@
     document.getElementById("btn-onboard-probe").addEventListener("click", probeOnboardingRepo);
     document.getElementById("btn-onboard-submit").addEventListener("click", submitOnboarding);
     document.getElementById("onboard-repo-input").addEventListener("keydown", e => { if (e.key === "Enter") submitOnboarding(); });
-    document.getElementById("onboard-exp-root").addEventListener("input", syncOnboardingRootControls);
-    document.getElementById("onboard-tpl-root").addEventListener("input", syncOnboardingRootControls);
-    document.getElementById("cfg-exp-root").addEventListener("input", () => {
-      const has = Boolean(document.getElementById("cfg-exp-root").value.trim());
-      if (has && document.getElementById("cfg-exp-cat-enabled").disabled) {
-        document.getElementById("cfg-exp-cat-enabled").checked = true;
+    document.getElementById("onboard-repo-input").addEventListener("input", () => {
+      if (onboardHasRepoConfig) {
+        onboardHasRepoConfig = false;
+        onboardEditingDirs = false;
+        document.getElementById("onboard-repo-cfg-card").style.display = "none";
+        document.getElementById("onboard-dir-section").style.display = "grid";
       }
-      syncSettingsRootControls();
     });
-    document.getElementById("cfg-tpl-root").addEventListener("input", () => {
-      const has = Boolean(document.getElementById("cfg-tpl-root").value.trim());
-      if (has && document.getElementById("cfg-tpl-cat-enabled").disabled) {
-        document.getElementById("cfg-tpl-cat-enabled").checked = true;
-      }
-      syncSettingsRootControls();
+    document.getElementById("btn-onboard-edit-dirs").addEventListener("click", () => {
+      onboardEditingDirs = !onboardEditingDirs;
+      document.getElementById("onboard-dir-section").style.display = onboardEditingDirs ? "grid" : "none";
+      document.getElementById("btn-onboard-edit-dirs").textContent = onboardEditingDirs ? "收起目录修改" : "仍要修改目录";
+    });
+    document.getElementById("onboard-exp-mode").addEventListener("change", () => syncDirModeWidgets("onboard"));
+    document.getElementById("onboard-tpl-mode").addEventListener("change", () => syncDirModeWidgets("onboard"));
+    document.getElementById("cfg-exp-mode").addEventListener("change", () => syncDirModeWidgets("cfg"));
+    document.getElementById("cfg-tpl-mode").addEventListener("change", () => syncDirModeWidgets("cfg"));
+    syncDirModeWidgets("onboard");
+    document.getElementById("btn-lint-add-rule").addEventListener("click", () => openLintRuleModal(null));
+    document.getElementById("lr-modal-close").addEventListener("click", closeLintRuleModal);
+    document.getElementById("lr-modal-cancel").addEventListener("click", closeLintRuleModal);
+    document.getElementById("lr-modal-save").addEventListener("click", saveLintRuleModal);
+    document.getElementById("lint-rule-modal").addEventListener("click", (e) => {
+      if (e.target === e.currentTarget) closeLintRuleModal();
     });
     document.getElementById("btn-overview-goto-classify").addEventListener("click", () => switchTab("classify"));
     document.getElementById("btn-overview-copy-classify").addEventListener("click", copyClassifyPromptForAgent);
@@ -2986,6 +3361,7 @@
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         closeSettingsDrawer();
+        closeLintRuleModal();
         document.getElementById("guidance-modal").classList.remove("open");
         document.getElementById("doc-modal").classList.remove("open");
       }
@@ -3001,6 +3377,7 @@
       if (chg.updated > 0) parts.push(`更新 ${chg.updated}`);
       if (chg.removed > 0) parts.push(`移除 ${chg.removed}`);
       if (chg.guidance_changed) parts.push("指令文件已变更");
+      if (chg.repo_config_changed) parts.push("仓库配置已变更");
       const detail = parts.length ? `（${parts.join(" · ")}）` : "";
       const ts = chg.timestamp ? ` · ${chg.timestamp}` : "";
       return `检测到经验库外部文件变动${detail}${ts}，索引已在后台同步完成。`;
