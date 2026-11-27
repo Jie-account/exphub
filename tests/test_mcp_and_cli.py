@@ -120,6 +120,42 @@ def test_mcp_progressive_disclosure_tools(tmp_path: Path) -> None:
         runtime.close()
 
 
+def test_mcp_template_discovery_and_default_recall(tmp_path: Path) -> None:
+    repo = _seed_repo(tmp_path)
+    tpl_dir = repo / "复用材料"
+    tpl_dir.mkdir(parents=True)
+    (tpl_dir / "会话行动记录模板.md").write_text(
+        "# 会话行动记录模板\n\n用于多会话交接记录行动与验证结果。\n",
+        encoding="utf-8",
+    )
+    cfg = ExpHubConfig(
+        repo_path=str(repo),
+        db_path=str(tmp_path / "tpl_index.db"),
+        schema_profile="zh-natural",
+        experience_dirs=["经验"],
+        template_dirs=["复用材料"],
+    )
+
+    mcp, runtime = build_mcp_server(config=cfg, default_harness="antigravity")
+    try:
+        # Handshake instructions expose template overview automatically
+        assert "[Templates]" in (mcp.instructions or "")
+        assert "会话行动记录模板" in (mcp.instructions or "")
+
+        tools = {t.name: t for t in mcp._tool_manager.list_tools()}
+        # Default search recalls template directly without needing include_all_kinds=True
+        res = tools["search_experiences"].fn(query="会话行动记录模板")
+        assert res["hits"]
+        assert res["hits"][0]["doc_kind"] == "template"
+        assert res["hits"][0]["doc_id"] == "复用材料/会话行动记录模板.md"
+
+        # Explicit doc_kinds filter narrows strictly to experience
+        exp_only = tools["search_experiences"].fn(query="会话行动记录模板", doc_kinds=["experience"])
+        assert all(h["doc_kind"] == "experience" for h in exp_only["hits"])
+    finally:
+        runtime.close()
+
+
 def test_mcp_dynamic_metadata_instructions_and_default_harness(tmp_path: Path) -> None:
     repo = _seed_repo(tmp_path)
     cfg = ExpHubConfig(

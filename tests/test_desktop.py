@@ -131,8 +131,14 @@ def test_dashboard_sync_preview_and_reindex(tmp_path: Path) -> None:
             route_paths
         )
 
+        # Auto-indexing populated a.md on startup when index.db was missing
+        assert store.get_stats()["total_documents"] == 1
+
+        # Incremental reindex picks up newly added Markdown files cleanly
+        (repo / "经验" / "工程与环境" / "b.md").write_text("# 标题B\n\n摘要B。\n", encoding="utf-8")
         reindex_res = service.reindex(force=False)
         assert reindex_res["added"] == 1
+        assert reindex_res["unchanged"] == 1
 
         preview = service.get_sync_preview()
         adapter_names = [a["name"] for a in preview["adapters"]]

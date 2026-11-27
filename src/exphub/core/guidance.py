@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import tomllib
 from pathlib import Path
 from typing import Literal
@@ -105,37 +106,39 @@ class GuidanceBook(BaseModel):
     rules: list[GuidanceRule] = Field(default_factory=list)
 
 
-def starter_guidance_book() -> GuidanceBook:
-    """Create a practical starter guidance book ready for personal customization."""
-    return GuidanceBook(
-        settings=GuidanceSettings(include_builtin_workflow=True),
-        rules=[
-            GuidanceRule(
-                id="codex-no-over-defensive",
-                title="避免过度防御性编程",
-                category="rule",
-                priority=10,
-                targets=["codex"],
-                tags=["coding-style"],
-                enabled=True,
-                body=(
-                    "内部模块遵循既定调用契约，不要对每个私有辅助函数都套宽泛 try/except 或冗余兜底；"
-                    "只在系统边界（IO、网络、外部输入）做明确校验，让真实异常尽早暴露。"
-                ),
+def starter_guidance_book(*, platform: str | None = None) -> GuidanceBook:
+    """Create a cross-platform starter guidance book ready for personal customization."""
+    effective_platform = (platform if platform is not None else sys.platform).lower()
+    rules = [
+        GuidanceRule(
+            id="codex-no-over-defensive",
+            title="避免过度防御性编程",
+            category="rule",
+            priority=10,
+            targets=["codex"],
+            tags=["coding-style"],
+            enabled=True,
+            body=(
+                "内部模块遵循既定调用契约，不要对每个私有辅助函数都套宽泛 try/except 或冗余兜底；"
+                "只在系统边界（IO、网络、外部输入）做明确校验，让真实异常尽早暴露。"
             ),
-            GuidanceRule(
-                id="design-extensibility-ask",
-                title="方案设计兼顾兼容性并主动询问权衡",
-                category="rule",
-                priority=20,
-                targets=["*"],
-                tags=["design", "workflow"],
-                enabled=True,
-                body=(
-                    "产生架构或功能设计时，若引入兼容性与可扩展性对整体开发成本和实现难度无明显负面影响，"
-                    "优先避免把特定目录、格式或规则写死；扩展收益与复杂度拿捏不准时，先列出权衡并主动询问用户。"
-                ),
+        ),
+        GuidanceRule(
+            id="design-extensibility-ask",
+            title="方案设计兼顾兼容性并主动询问权衡",
+            category="rule",
+            priority=20,
+            targets=["*"],
+            tags=["design", "workflow"],
+            enabled=True,
+            body=(
+                "产生架构或功能设计时，若引入兼容性与可扩展性对整体开发成本和实现难度无明显负面影响，"
+                "优先避免把特定目录、格式或规则写死；扩展收益与复杂度拿捏不准时，先列出权衡并主动询问用户。"
             ),
+        ),
+    ]
+    if effective_platform.startswith("win"):
+        rules.append(
             GuidanceRule(
                 id="windows-utf8-path",
                 title="Windows 中文路径与 UTF-8 规范",
@@ -148,8 +151,11 @@ def starter_guidance_book() -> GuidanceBook:
                     "在 Windows 环境下读写文本文件显式指定 UTF-8 编码，内部存储与对比路径统一规范化为 POSIX 斜杠，"
                     "并在测试中覆盖含中文目录与文件名的边界用例。"
                 ),
-            ),
-        ],
+            )
+        )
+    return GuidanceBook(
+        settings=GuidanceSettings(include_builtin_workflow=True),
+        rules=rules,
     )
 
 
@@ -214,12 +220,17 @@ def save_guidance_book(book: GuidanceBook, path: Path) -> Path:
     return resolved
 
 
-def init_guidance_book(path: Path, *, force: bool = False) -> tuple[Path, bool]:
+def init_guidance_book(
+    path: Path,
+    *,
+    force: bool = False,
+    platform: str | None = None,
+) -> tuple[Path, bool]:
     """Create starter `guidance.toml` if missing (or when `force=True`). Returns `(path, created)`."""
     resolved = path.expanduser().resolve()
     if resolved.exists() and not force:
         return resolved, False
-    save_guidance_book(starter_guidance_book(), resolved)
+    save_guidance_book(starter_guidance_book(platform=platform), resolved)
     return resolved, True
 
 

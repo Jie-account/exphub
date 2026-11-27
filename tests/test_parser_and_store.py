@@ -215,6 +215,25 @@ def test_detect_repository_layout_generic_and_flat(tmp_path: Path) -> None:
     assert flat_layout.schema_profile == "generic"
     assert flat_layout.experience_dirs == ["."]
     assert flat_layout.template_dirs == []
+    assert "AGENTS.md" in flat_layout.meta_files
+    assert "来源与维护.md" not in flat_layout.meta_files
+
+    # 3. Configurable meta_files (zero personal hardcoding in parser)
+    (flat_repo / "GOVERNANCE.md").write_text("# Repo Governance\n", encoding="utf-8")
+    default_cfg = ExpHubConfig(repo_path=str(flat_repo), db_path=str(tmp_path / "m1.db"))
+    assert parse_markdown_file(flat_repo / "GOVERNANCE.md", flat_repo, default_cfg).doc_kind == "experience"
+    custom_meta_cfg = ExpHubConfig(
+        repo_path=str(flat_repo),
+        db_path=str(tmp_path / "m2.db"),
+        meta_files=[*default_cfg.meta_files, "GOVERNANCE.md"],
+    )
+    assert parse_markdown_file(flat_repo / "GOVERNANCE.md", flat_repo, custom_meta_cfg).doc_kind == "meta"
+
+    # 4. README.md and legacy `kind: index` frontmatter unify cleanly into `meta`
+    (flat_repo / "README.md").write_text("# Vault Home\n", encoding="utf-8")
+    (flat_repo / "legacy-nav.md").write_text("---\nkind: index\n---\n# Legacy Index\n", encoding="utf-8")
+    assert parse_markdown_file(flat_repo / "README.md", flat_repo, default_cfg).doc_kind == "meta"
+    assert parse_markdown_file(flat_repo / "legacy-nav.md", flat_repo, default_cfg).doc_kind == "meta"
 
 
 def test_parser_full_frontmatter_override_and_multiline_tags(tmp_path: Path) -> None:
@@ -299,3 +318,64 @@ Source: Payment service incident #42.
 
         hits = store.search_fts("Spring Transactional proxy", doc_kinds=("experience",))
         assert hits and hits[0].doc_id == "backend/spring-transaction-proxy.md"
+
+
+def test_empty_or_missing_db_auto_builds_index_across_search_mcp_and_web(tmp_path: Path) -> None:
+    from exphub.core.search import HybridSearchEngine
+    from exphub.mcp.server import build_mcp_server
+    from exphub.web import create_web_app
+
+    repo = tmp_path / "vault"
+    (repo / "经验" / "工程与环境").mkdir(parents=True)
+    (repo / "经验" / "工程与环境" / "gradle.md").write_text(
+        "# Gradle 缓存锁定\n\n升级 Gradle 9.1 修复 Windows 缓存目录移动失败。\n",
+        encoding="utf-8",
+    )
+
+    # 1. Fresh missing index.db auto-populates on first HybridSearchEngine.search()
+    db_search = tmp_path / "auto_search.db"
+    assert not db_search.exists()
+    cfg_search = ExpHubConfig(
+        repo_path=str(repo),
+        db_path=str(db_search),
+        schema_profile="zh-natural",
+        experience_dirs=["经验"],
+    )
+    with ExpHubStore(db_search) as store:
+        engine = HybridSearchEngine(cfg_search, store)
+        resp = engine.search("Gradle 缓存锁定", top_k=3)
+        assert resp.hits and resp.hits[0].doc_id == "经验/工程与环境/gradle.md"
+        assert store.get_stats()["total_documents"] == 1
+
+    # 2. Fresh missing index.db auto-populates on MCP server startup (including handshake instructions)
+    db_mcp = tmp_path / "auto_mcp.db"
+    cfg_mcp = ExpHubConfig(
+        repo_path=str(repo),
+        db_path=str(db_mcp),
+        schema_profile="zh-natural",
+        experience_dirs=["经验"],
+    )
+    mcp, runtime = build_mcp_server(config=cfg_mcp)
+    try:
+        assert "Gradle 缓存锁定" in (mcp.instructions or "")
+        assert runtime.store.get_stats()["total_documents"] == 1
+        assert runtime.embedder.is_loaded is False
+    finally:
+        runtime.close()
+
+    # 3. Fresh missing index.db auto-populates on Web/Desktop DashboardService startup
+    db_web = tmp_path / "auto_web.db"
+    cfg_web = ExpHubConfig(
+        repo_path=str(repo),
+        db_path=str(db_web),
+        schema_profile="zh-natural",
+        experience_dirs=["经验"],
+    )
+    _, service, store = create_web_app(config=cfg_web)
+    try:
+        overview = service.get_overview()
+        assert overview["stats"]["total_documents"] == 1
+        assert overview["embedder_loaded"] is False
+    finally:
+        service.close()
+        store.close()

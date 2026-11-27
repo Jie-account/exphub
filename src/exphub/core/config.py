@@ -18,6 +18,14 @@ CustomRuleKind = Literal["forbidden_regex", "required_regex", "required_section"
 
 _KNOWN_EXPERIENCE_DIRS = ("经验", "experiences", "entries", "notes", "knowledge")
 _KNOWN_TEMPLATE_DIRS = ("复用材料", "templates", "_templates")
+DEFAULT_META_FILES: tuple[str, ...] = (
+    "AGENTS.md",
+    "CLAUDE.md",
+    "CONTRIBUTING.md",
+    "CHANGELOG.md",
+    "LICENSE.md",
+)
+_ZH_META_CANDIDATES: tuple[str, ...] = ("来源与维护.md", "新项目复用.md")
 
 
 @dataclass(frozen=True)
@@ -26,6 +34,7 @@ class DetectedRepoLayout:
 
     experience_dirs: list[str]
     template_dirs: list[str]
+    meta_files: list[str]
     schema_profile: SchemaProfile
     lint_preset: LintPreset
     reason: str
@@ -50,16 +59,22 @@ def to_posix_relpath(file_path: Path, root: Path) -> str:
 
 
 def detect_repository_layout(repo_root: Path) -> DetectedRepoLayout:
-    """Auto-detect experience/template directories and schema profile for any Markdown repo."""
+    """Auto-detect experience/template directories, root meta files, and schema profile for any Markdown repo."""
     root = normalize_path(repo_root)
     existing_dirs = {p.name for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")}
+    existing_root_files = {p.name for p in root.iterdir() if p.is_file()}
 
     detected_templates = [name for name in _KNOWN_TEMPLATE_DIRS if name in existing_dirs]
+    detected_meta = list(DEFAULT_META_FILES)
+    for zh_meta in _ZH_META_CANDIDATES:
+        if zh_meta in existing_root_files and zh_meta not in detected_meta:
+            detected_meta.append(zh_meta)
 
     if "经验" in existing_dirs:
         return DetectedRepoLayout(
             experience_dirs=["经验"],
             template_dirs=detected_templates,
+            meta_files=detected_meta,
             schema_profile="zh-natural",
             lint_preset="zh-k-rules",
             reason="Detected Chinese structured experience directory (`经验/`).",
@@ -70,6 +85,7 @@ def detect_repository_layout(repo_root: Path) -> DetectedRepoLayout:
         return DetectedRepoLayout(
             experience_dirs=matched_exp,
             template_dirs=detected_templates,
+            meta_files=detected_meta,
             schema_profile="generic",
             lint_preset="generic",
             reason=f"Detected standard experience directory ({', '.join(matched_exp)}).",
@@ -78,6 +94,7 @@ def detect_repository_layout(repo_root: Path) -> DetectedRepoLayout:
     return DetectedRepoLayout(
         experience_dirs=["."],
         template_dirs=detected_templates,
+        meta_files=detected_meta,
         schema_profile="generic",
         lint_preset="generic",
         reason="No conventional subfolder found; indexing all non-index/non-meta Markdown files under root (`.`).",
@@ -204,6 +221,10 @@ class ExpHubConfig(BaseModel):
         default_factory=lambda: ["复用材料", "templates"],
         description="Subdirectories treated as reusable templates.",
     )
+    meta_files: list[str] = Field(
+        default_factory=lambda: list(DEFAULT_META_FILES),
+        description="Root-level filenames classified as repository governance/meta documents.",
+    )
     ignored_dirs: list[str] = Field(
         default_factory=lambda: [".git", ".exphub", ".obsidian", "node_modules", ".venv"],
         description="Directory names skipped during repository scanning.",
@@ -263,6 +284,7 @@ def serialize_config_toml(config: ExpHubConfig) -> str:
         f'schema_profile = "{config.schema_profile}"',
         f"experience_dirs = {_toml_list(config.experience_dirs)}",
         f"template_dirs = {_toml_list(config.template_dirs)}",
+        f"meta_files = {_toml_list(config.meta_files)}",
         f"ignored_dirs = {_toml_list(config.ignored_dirs)}",
         "",
         "[embedder]",

@@ -119,10 +119,21 @@ def test_dashboard_service_and_starlette_routes(tmp_path: Path) -> None:
         assert len(graph["edges"]) == 2
         node_by_id = {n["id"]: n for n in graph["nodes"]}
         assert node_by_id["README.md"]["tier"] == 0
+        assert node_by_id["README.md"]["label"] == "README.md"
         assert node_by_id["README.md"]["out_degree"] == 2
         assert node_by_id["经验/工程与环境/gradle.md"]["tier"] == 2
+        assert node_by_id["经验/工程与环境/gradle.md"]["label"] == "gradle.md"
         assert node_by_id["经验/工程与环境/gradle.md"]["in_degree"] == 1
         assert all(e["kind"] == "hierarchy" for e in graph["edges"])
+
+        # Duplicate basenames across directories fall back to full relative path
+        sub_readme = Path(cfg.repo_path) / "经验" / "工程与环境" / "README.md"
+        sub_readme.write_text("# Sub Index\n", encoding="utf-8")
+        service.reindex(force=False)
+        dup_nodes = {n["id"]: n for n in service.get_graph()["nodes"]}
+        assert dup_nodes["README.md"]["label"] == "README.md"
+        assert dup_nodes["经验/工程与环境/README.md"]["label"] == "经验/工程与环境/README.md"
+        assert dup_nodes["经验/工程与环境/gradle.md"]["label"] == "gradle.md"
 
         fb = service.submit_feedback(entry_id="经验/协作与文档/cold.md", outcome="helpful")
         assert fb["recorded"] is True
@@ -225,6 +236,31 @@ def test_dashboard_config_crud_lint_toggle_and_mcp_hot_reload(tmp_path: Path) ->
         assert status_after["lint_preset"] == "zh-k-rules"
     finally:
         runtime.close()
+
+
+def test_web_first_run_onboarding_on_flat_vault(tmp_path: Path) -> None:
+    from exphub.core.config import load_config
+
+    cfg_path = tmp_path / "fresh_config.toml"
+    empty_cfg = ExpHubConfig(repo_path="", db_path=str(tmp_path / "fresh.db"))
+    web_app, service, store = create_web_app(config=empty_cfg, config_path=cfg_path)
+    try:
+        route_paths = {route.path for route in web_app.routes}
+        assert "/api/onboard" in route_paths
+        assert service.get_overview()["repo_exists"] is False
+
+        vault = tmp_path / "obsidian_vault"
+        vault.mkdir()
+        (vault / "redis-timeout.md").write_text("# Redis Timeout Fix\n\nRaise socket timeout.\n", encoding="utf-8")
+        onboarded = service.onboard_repository(str(vault), embedder_mode="none")
+        assert onboarded["initialized"] is True
+        assert onboarded["detected"]["experience_dirs"] == ["."]
+        assert onboarded["reindex"]["total_files"] == 1
+        assert service.get_overview()["repo_exists"] is True
+        assert load_config(cfg_path).repo_path == str(vault.resolve())
+    finally:
+        service.close()
+        store.close()
 
 
 def test_cli_stats_command(tmp_path: Path) -> None:

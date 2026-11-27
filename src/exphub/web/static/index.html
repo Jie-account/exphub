@@ -392,6 +392,24 @@
   </header>
 
   <main>
+    <!-- First-Run Onboarding Banner (auto-shown only when repo_path is empty or missing) -->
+    <div id="onboarding-banner" class="card" style="display:none;margin-bottom:18px;border-color:var(--accent);background:linear-gradient(135deg, rgba(56,189,248,0.12), rgba(30,41,59,0.95));">
+      <h2 style="margin-bottom:6px;">
+        <span>欢迎使用 ExpHub · 首次接入本地 Markdown 知识库</span>
+        <span class="pill">零命令行开箱</span>
+      </h2>
+      <div class="sub-hint" style="margin:0 0 12px;">输入任意本地 Markdown 笔记或经验库目录，系统将自动探测目录结构、解析风格与质检预设，并完成首轮建索引。</div>
+      <div class="search-bar" style="margin-bottom:6px;flex-wrap:wrap;">
+        <input type="text" id="onboard-repo-input" placeholder="例如：E:\workspace\my-notes 或 /Users/you/obsidian-vault" />
+        <select id="onboard-mode-select" style="min-width:190px;">
+          <option value="none">纯词法检索 (none · 推荐快速体验)</option>
+          <option value="local">本地语义混合 (local · ONNX)</option>
+        </select>
+        <button class="btn" id="btn-onboard-submit">自动探测并接入</button>
+      </div>
+      <div id="onboard-err" class="mono" style="color:var(--red);"></div>
+    </div>
+
     <!-- Tab 1: Overview -->
     <section id="tab-overview" class="tab active">
       <div class="kpi-grid" id="kpi-grid"></div>
@@ -420,7 +438,14 @@
     <!-- Tab 2: Search -->
     <section id="tab-search" class="tab">
       <div class="search-bar">
-        <input type="text" id="search-input" placeholder="输入中文、英文或报错关键词检索经验，如：Gradle 缓存 移动失败" />
+        <input type="text" id="search-input" placeholder="输入中文、英文或报错关键词检索经验与模板，如：Gradle 缓存 / 会话行动记录模板" />
+        <select id="search-kind" style="min-width:165px;">
+          <option value="">经验与模板（默认）</option>
+          <option value="experience">仅经验条目</option>
+          <option value="template">仅复用模板</option>
+          <option value="meta">仅仓库元数据</option>
+          <option value="all">全部文档</option>
+        </select>
         <button class="btn" id="search-btn">搜索</button>
       </div>
       <div id="search-meta" class="mono" style="color:var(--muted);margin-bottom:12px;"></div>
@@ -431,16 +456,16 @@
     <section id="tab-graph" class="tab">
       <div class="card">
         <h2>
-          <span>知识图谱 · 四层文档架构（悬停聚焦链路，点击节点阅读全文）</span>
+          <span>知识图谱</span>
           <span class="mono" id="graph-meta" style="color:var(--muted);"></span>
         </h2>
         <div class="graph-toolbar">
           <div class="legend-group" id="graph-legend"></div>
           <div class="legend-group">
-            <span class="edge-legend"><span style="display:inline-block;width:18px;border-top:2px solid #64748b;"></span>层级导航</span>
-            <span class="edge-legend"><span style="display:inline-block;width:18px;border-top:2px dashed #22d3ee;"></span>交叉引用</span>
+            <span class="edge-legend" title="由索引/导航页发出的目录导航链接"><span style="display:inline-block;width:18px;border-top:2px solid #64748b;"></span>索引导航</span>
+            <span class="edge-legend" title="由非导航文档发出的内容关联引用"><span style="display:inline-block;width:18px;border-top:2px dashed #22d3ee;"></span>交叉引用</span>
             <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--text);cursor:pointer;margin-left:6px;">
-              <input type="checkbox" id="graph-cross-only" /> 仅看交叉引用边
+              <input type="checkbox" id="graph-cross-only" /> 仅看交叉引用
             </label>
             <select id="graph-cat-filter" style="padding:4px 8px;font-size:12px;">
               <option value="">全部分类</option>
@@ -672,6 +697,10 @@
               <input type="text" id="cfg-guidance-path" placeholder="<经验库>/.exphub/guidance.toml" />
             </div>
           </div>
+          <div class="field-row">
+            <label for="cfg-meta-files">仓库元数据文件 (meta_files，逗号分隔)</label>
+            <input type="text" id="cfg-meta-files" placeholder="AGENTS.md, CLAUDE.md, CONTRIBUTING.md, CHANGELOG.md, LICENSE.md" />
+          </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px;">
             <button class="btn secondary" id="btn-reindex-inc" type="button">增量刷新索引</button>
             <button class="btn secondary" id="btn-reindex-force" type="button">全量重建索引</button>
@@ -846,6 +875,12 @@
       const tel = data.telemetry;
       const lint = data.lint_summary;
 
+      const onboardBanner = document.getElementById("onboarding-banner");
+      onboardBanner.style.display = data.repo_exists ? "none" : "block";
+      if (!data.repo_exists && data.repo_path) {
+        document.getElementById("onboard-repo-input").value = data.repo_path;
+      }
+
       const modePill = document.getElementById("hdr-mode");
       modePill.textContent = formatModePill(data.embedder_mode, data.embedder_loaded);
       modePill.className = "pill " + (data.embedder_mode === "none" ? "muted" : (data.embedder_loaded ? "ok" : ""));
@@ -926,10 +961,19 @@
         : `<div class="mono" style="color:var(--muted)">暂无调用记录</div>`;
     }
 
+    function formatDocKindBadge(kind) {
+      if (kind === "template") return `<span class="pill" style="background:rgba(167,139,250,0.16);color:var(--purple);border-color:rgba(167,139,250,0.35);">复用模板</span>`;
+      if (kind === "meta") return `<span class="pill warn">仓库元数据</span>`;
+      return `<span class="pill ok">经验</span>`;
+    }
+
     async function doSearch() {
       const q = document.getElementById("search-input").value.trim();
       if (!q) return;
-      const res = await fetch("/api/search?q=" + encodeURIComponent(q));
+      const kind = document.getElementById("search-kind").value;
+      const qs = new URLSearchParams({ q });
+      if (kind) qs.set("kind", kind);
+      const res = await fetch("/api/search?" + qs.toString());
       const data = await res.json();
       document.getElementById("search-meta").textContent =
         `检索方式：${formatSearchModeLabel(data.mode_used)} · 命中 ${data.hits.length} 条 · 耗时 ${data.latency_ms} ms` +
@@ -937,16 +981,22 @@
       document.getElementById("search-results").innerHTML = data.hits.length
         ? data.hits.map(h => `
             <div class="hit-card" onclick="openDoc('${esc(h.doc_id)}')">
-              <div class="hit-title">${esc(h.title)}</div>
+              <div class="hit-title" style="display:flex;align-items:center;gap:8px;">
+                ${formatDocKindBadge(h.doc_kind)}
+                <span>${esc(h.title)}</span>
+              </div>
               <div class="hit-meta mono">${esc(h.doc_id)} · ${esc(h.category)} · ${esc(h.verification_status)} · 得分 ${h.score} (${esc(h.match_sources.join(" + "))})</div>
               <div class="hit-summary">${esc(h.summary)}</div>
               ${h.conditions ? `<div class="hit-cond">适用条件：${esc(h.conditions)}</div>` : ""}
             </div>`).join("")
-        : `<div class="card mono" style="color:var(--muted)">未找到匹配经验条目。</div>`;
+        : `<div class="card mono" style="color:var(--muted)">未找到匹配经验或模板条目。</div>`;
       loadOverview();
     }
 
     document.getElementById("search-btn").addEventListener("click", doSearch);
+    document.getElementById("search-kind").addEventListener("change", () => {
+      if (document.getElementById("search-input").value.trim()) doSearch();
+    });
     document.getElementById("search-input").addEventListener("keydown", e => { if (e.key === "Enter") doSearch(); });
 
     function renderLintAndRules(lint, rules) {
@@ -1123,13 +1173,12 @@
 
     // Knowledge Graph
     const GRAPH_KIND_META = {
-      index:      { label: "索引 / 路由页", color: "#38bdf8", bg: "rgba(56,189,248,0.12)" },
-      experience: { label: "经验正文",     color: "#34d399", bg: "rgba(52,211,153,0.12)" },
-      template:   { label: "复用模板",     color: "#a78bfa", bg: "rgba(167,139,250,0.12)" },
-      meta:       { label: "仓库治理/元文档", color: "#fbbf24", bg: "rgba(251,191,36,0.12)" },
+      meta:       { label: "仓库元数据", color: "#fbbf24", bg: "rgba(251,191,36,0.12)" },
+      experience: { label: "经验正文",   color: "#34d399", bg: "rgba(52,211,153,0.12)" },
+      template:   { label: "复用模板",   color: "#a78bfa", bg: "rgba(167,139,250,0.12)" },
     };
     let graphCache = null;
-    const graphEnabledKinds = { index: true, experience: true, template: true, meta: true };
+    const graphEnabledKinds = { meta: true, experience: true, template: true };
 
     async function loadGraph() {
       const res = await fetch("/api/graph");
@@ -1148,7 +1197,7 @@
 
     function renderGraphLegend() {
       if (!graphCache) return;
-      const counts = { index: 0, experience: 0, template: 0, meta: 0 };
+      const counts = { meta: 0, experience: 0, template: 0 };
       graphCache.nodes.forEach(n => { if (counts[n.kind] !== undefined) counts[n.kind]++; });
       document.getElementById("graph-legend").innerHTML = Object.entries(GRAPH_KIND_META).map(([kind, meta]) => `
         <span class="legend-chip ${graphEnabledKinds[kind] ? "" : "off"}" onclick="toggleGraphKind('${kind}')">
@@ -1185,63 +1234,120 @@
       const hierCount = visibleEdges.filter(e => e.kind === "hierarchy").length;
       const crossCount = visibleEdges.filter(e => e.kind === "cross_ref").length;
       document.getElementById("graph-meta").textContent =
-        `${visibleNodes.length} 节点 · ${hierCount} 层级边 · ${crossCount} 交叉引用边`;
+        `${visibleNodes.length} 节点 · ${hierCount} 索引导航 · ${crossCount} 交叉引用`;
 
-      const COL_X = { 0: 28, 1: 268, 2: 520, 3: 906 };
-      const COL_W = { 0: 200, 1: 210, 2: 330, 3: 220 };
+      const CANVAS_W = 1160;
+      const PAD_X = 28;
+      const COL_GAP = 38;
       const NODE_H = 30;
       const NODE_GAP = 10;
       const TOP_Y = 58;
 
-      const tier0 = visibleNodes.filter(n => n.tier === 0).sort((a, b) => (a.kind === "index" ? -1 : 1));
-      const tier1 = visibleNodes.filter(n => n.tier === 1).sort((a, b) => a.category.localeCompare(b.category));
-      const tier2 = visibleNodes.filter(n => n.tier === 2);
-      const tier3 = visibleNodes.filter(n => n.tier === 3).sort((a, b) => a.label.localeCompare(b.label));
+      const tierLists = {
+        0: visibleNodes.filter(n => n.tier === 0).sort((a, b) => a.id.localeCompare(b.id)),
+        1: visibleNodes.filter(n => n.tier === 1).sort((a, b) => a.category.localeCompare(b.category)),
+        2: visibleNodes.filter(n => n.tier === 2),
+        3: visibleNodes.filter(n => n.tier === 3).sort((a, b) => a.label.localeCompare(b.label)),
+      };
+      const TIER_META = {
+        0: { title: "仓库元数据", weight: 0.78 },
+        1: { title: "索引导航", weight: 1.0 },
+        2: { title: "经验正文", weight: 1.82 },
+        3: { title: "复用模板", weight: 1.05 },
+      };
+
+      const activeTiers = [0, 1, 2, 3].filter(t => tierLists[t].length > 0);
+      const svg = document.getElementById("graph-svg");
+      if (activeTiers.length === 0) {
+        svg.setAttribute("viewBox", `0 0 ${CANVAS_W} 240`);
+        svg.style.height = "240px";
+        svg.innerHTML = `<text x="${CANVAS_W / 2}" y="120" text-anchor="middle" fill="#94a3b8" font-size="14">当前筛选条件下暂无可展示文档节点</text>`;
+        return;
+      }
 
       const pos = {};
       const groupBoxes = [];
+      const headers = [];
+      let maxEndY = 320;
 
-      function placeSimpleColumn(list, tier) {
-        let y = TOP_Y + 12;
-        list.forEach(n => {
-          pos[n.id] = { x: COL_X[tier], y, w: COL_W[tier], h: NODE_H, tier };
-          y += NODE_H + NODE_GAP + 4;
+      // Special clean 2-column masonry layout for flat repositories containing only experience entries
+      if (activeTiers.length === 1 && activeTiers[0] === 2) {
+        const byCat = {};
+        tierLists[2].forEach(n => { (byCat[n.category] = byCat[n.category] || []).push(n); });
+        const sortedCats = Object.keys(byCat).sort((a, b) => byCat[b].length - byCat[a].length || a.localeCompare(b));
+        const colCount = sortedCats.length >= 2 ? 2 : 1;
+        const usableW = CANVAS_W - PAD_X * 2 - COL_GAP * (colCount - 1);
+        const colW = Math.floor(usableW / colCount);
+        const colY = Array(colCount).fill(TOP_Y + 6);
+        for (let c = 0; c < colCount; c++) {
+          const cx = PAD_X + c * (colW + COL_GAP);
+          headers.push({ x: cx, w: colW, title: colCount === 1 ? "经验正文" : `经验正文 · 分栏 ${c + 1}` });
+        }
+        sortedCats.forEach(cat => {
+          const targetCol = colCount === 1 ? 0 : (colY[0] <= colY[1] ? 0 : 1);
+          const cx = PAD_X + targetCol * (colW + COL_GAP);
+          const items = byCat[cat].sort((a, b) => (b.heat || 0) - (a.heat || 0) || a.label.localeCompare(b.label));
+          const boxTop = colY[targetCol];
+          let y = boxTop + 28;
+          items.forEach(n => {
+            pos[n.id] = { x: cx + 10, y, w: colW - 20, h: NODE_H, tier: 2 };
+            y += NODE_H + 8;
+          });
+          const boxHeight = (y - boxTop) + 6;
+          groupBoxes.push({ x: cx, y: boxTop, w: colW, h: boxHeight, label: `${cat} (${items.length})` });
+          colY[targetCol] = y + 16;
         });
-        return y;
+        maxEndY = Math.max(maxEndY, ...colY);
+      } else {
+        // Adaptive N-column layout hiding any empty tiers cleanly
+        const totalWeight = activeTiers.reduce((acc, t) => acc + TIER_META[t].weight, 0);
+        const usableW = CANVAS_W - PAD_X * 2 - COL_GAP * (activeTiers.length - 1);
+        const colGeom = {};
+        let curX = PAD_X;
+        activeTiers.forEach((t, idx) => {
+          const w = idx === activeTiers.length - 1
+            ? (CANVAS_W - PAD_X - curX)
+            : Math.round((usableW * TIER_META[t].weight) / totalWeight);
+          colGeom[t] = { x: curX, w };
+          headers.push({ x: curX, w, title: TIER_META[t].title });
+          curX += w + COL_GAP;
+        });
+
+        activeTiers.forEach(t => {
+          const g = colGeom[t];
+          if (t !== 2) {
+            let y = TOP_Y + 12;
+            tierLists[t].forEach(n => {
+              pos[n.id] = { x: g.x, y, w: g.w, h: NODE_H, tier: t };
+              y += NODE_H + NODE_GAP + 4;
+            });
+            maxEndY = Math.max(maxEndY, y + 30);
+          } else {
+            const byCat = {};
+            tierLists[2].forEach(n => { (byCat[n.category] = byCat[n.category] || []).push(n); });
+            const sortedCats = Object.keys(byCat).sort((a, b) => byCat[b].length - byCat[a].length || a.localeCompare(b));
+            let y2 = TOP_Y + 6;
+            sortedCats.forEach(cat => {
+              const items = byCat[cat].sort((a, b) => (b.heat || 0) - (a.heat || 0) || a.label.localeCompare(b.label));
+              const boxTop = y2;
+              y2 += 28;
+              items.forEach(n => {
+                pos[n.id] = { x: g.x + 10, y: y2, w: g.w - 20, h: NODE_H, tier: 2 };
+                y2 += NODE_H + 8;
+              });
+              const boxHeight = (y2 - boxTop) + 6;
+              groupBoxes.push({ x: g.x, y: boxTop, w: g.w, h: boxHeight, label: `${cat} (${items.length})` });
+              y2 += 16;
+            });
+            maxEndY = Math.max(maxEndY, y2 + 24);
+          }
+        });
       }
 
-      const endY0 = placeSimpleColumn(tier0, 0);
-      const endY1 = placeSimpleColumn(tier1, 1);
-      const endY3 = placeSimpleColumn(tier3, 3);
-
-      const byCat = {};
-      tier2.forEach(n => { (byCat[n.category] = byCat[n.category] || []).push(n); });
-      const sortedCats = Object.keys(byCat).sort((a, b) => byCat[b].length - byCat[a].length || a.localeCompare(b));
-      let y2 = TOP_Y + 6;
-      sortedCats.forEach(cat => {
-        const items = byCat[cat].sort((a, b) => (b.heat || 0) - (a.heat || 0) || a.label.localeCompare(b.label));
-        const boxTop = y2;
-        y2 += 28;
-        items.forEach(n => {
-          pos[n.id] = { x: COL_X[2] + 10, y: y2, w: COL_W[2] - 20, h: NODE_H, tier: 2 };
-          y2 += NODE_H + 8;
-        });
-        const boxHeight = (y2 - boxTop) + 6;
-        groupBoxes.push({ x: COL_X[2], y: boxTop, w: COL_W[2], h: boxHeight, label: `${cat} (${items.length})` });
-        y2 += 16;
-      });
-
-      const totalH = Math.max(520, endY0 + 30, endY1 + 30, y2 + 24, endY3 + 30);
-      const svg = document.getElementById("graph-svg");
-      svg.setAttribute("viewBox", `0 0 1160 ${totalH}`);
+      const totalH = Math.max(420, maxEndY);
+      svg.setAttribute("viewBox", `0 0 ${CANVAS_W} ${totalH}`);
       svg.style.height = `${totalH}px`;
 
-      const headers = [
-        { x: COL_X[0], w: COL_W[0], title: "L1 · 根入口与治理" },
-        { x: COL_X[1], w: COL_W[1], title: "L2 · 分类导航索引" },
-        { x: COL_X[2], w: COL_W[2], title: "L3 · 经验正文（按分类分组）" },
-        { x: COL_X[3], w: COL_W[3], title: "L4 · 复用模板" },
-      ];
       const headerSvg = headers.map(h => `
         <g>
           <rect x="${h.x}" y="12" width="${h.w}" height="28" rx="6" fill="#1e293b" stroke="#334155" stroke-width="1"/>
@@ -1270,7 +1376,7 @@
         if (!a || !b) return "";
         const isCross = e.kind === "cross_ref";
         let d = "";
-        if (a.tier === b.tier) {
+        if (Math.abs(a.x - b.x) < 10) {
           const x1 = a.x + a.w, y1 = a.y + a.h / 2;
           const x2 = b.x + b.w, y2 = b.y + b.h / 2;
           const arcOffset = Math.min(64, 24 + Math.abs(y2 - y1) * 0.14);
@@ -1295,12 +1401,25 @@
                   marker-end="url(#${isCross ? 'arrow-cross' : 'arrow-hier'})" />`;
       }).join("");
 
+      function truncateGraphLabel(text, boxWidth, hasBadge) {
+        const usablePx = Math.max(80, boxWidth - (hasBadge ? 64 : 34));
+        const maxUnits = usablePx / 6.6; // ~6.6px per ASCII char, ~12.4px per CJK char at 12px font
+        let used = 0;
+        let out = "";
+        for (const ch of text) {
+          const w = ch.charCodeAt(0) > 127 ? 1.88 : 1.0;
+          if (used + w > maxUnits - 1.5) return out + "…";
+          out += ch;
+          used += w;
+        }
+        return out;
+      }
+
       const nodeSvg = visibleNodes.map(n => {
         const p = pos[n.id];
         if (!p) return "";
         const meta = GRAPH_KIND_META[n.kind] || { color: "#94a3b8", bg: "rgba(148,163,184,0.12)" };
-        const maxChars = p.w > 260 ? 22 : 14;
-        const label = n.label.length > maxChars ? n.label.slice(0, maxChars - 1) + "…" : n.label;
+        const label = truncateGraphLabel(n.label, p.w, n.heat > 0);
         const heatBadge = n.heat > 0
           ? `<rect x="${p.x + p.w - 30}" y="${p.y + 6}" width="24" height="18" rx="9" fill="rgba(52,211,153,0.22)"/>
              <text x="${p.x + p.w - 18}" y="${p.y + 19}" text-anchor="middle" fill="#34d399" font-size="10" font-weight="700">${n.heat}</text>`
@@ -1315,7 +1434,7 @@
             <circle cx="${p.x + 12}" cy="${p.y + p.h / 2}" r="4.2" fill="${meta.color}"/>
             <text x="${p.x + 22}" y="${p.y + 19}" fill="#e2e8f0" font-size="12">${esc(label)}</text>
             ${heatBadge}
-            <title>${esc(n.id)}&#10;类型: ${esc(n.kind)} | 分类: ${esc(n.category)} | 入度: ${n.in_degree} | 出度: ${n.out_degree} | 命中热度: ${n.heat}</title>
+            <title>${esc(n.id)}&#10;类型: ${esc(meta.label)} | 分类: ${esc(n.category)} | 入度: ${n.in_degree} | 出度: ${n.out_degree} | 命中热度: ${n.heat}</title>
           </g>`;
       }).join("");
 
@@ -1352,8 +1471,11 @@
       });
       if (node) {
         const meta = GRAPH_KIND_META[node.kind] || { label: node.kind };
+        const namePart = node.label === node.id
+          ? `<strong>${esc(node.id)}</strong>`
+          : `<strong>${esc(node.label)}</strong> · ${esc(node.id)}`;
         document.getElementById("graph-inspector").innerHTML =
-          `<span><strong>${esc(node.label)}</strong> · ${esc(node.id)}</span>` +
+          `<span>${namePart}</span>` +
           `<span>[${esc(meta.label)} | ${esc(node.category)}] 被引用=${node.in_degree} · 引用=${node.out_degree} · 热度=${node.heat}</span>`;
       }
     }
@@ -1718,6 +1840,7 @@
       document.getElementById("cfg-schema-profile").value = cfg.schema_profile || "generic";
       document.getElementById("cfg-exp-dirs").value = (cfg.experience_dirs || []).join(", ");
       document.getElementById("cfg-tpl-dirs").value = (cfg.template_dirs || []).join(", ");
+      document.getElementById("cfg-meta-files").value = (cfg.meta_files || []).join(", ");
       document.getElementById("cfg-guidance-path").value = cfg.guidance_path || "";
 
       const needsEmbed = Boolean(
@@ -1753,6 +1876,7 @@
         schema_profile: document.getElementById("cfg-schema-profile").value,
         experience_dirs: document.getElementById("cfg-exp-dirs").value,
         template_dirs: document.getElementById("cfg-tpl-dirs").value,
+        meta_files: document.getElementById("cfg-meta-files").value,
         embedder: {
           mode: selectedEmbedderMode,
           fallback_to_fts: document.getElementById("cfg-fallback-fts").checked,
@@ -1809,6 +1933,47 @@
       loadOverview();
     }
 
+    async function submitOnboarding() {
+      const errEl = document.getElementById("onboard-err");
+      const btn = document.getElementById("btn-onboard-submit");
+      const repoPath = document.getElementById("onboard-repo-input").value.trim();
+      const mode = document.getElementById("onboard-mode-select").value;
+      errEl.textContent = "";
+      if (!repoPath) {
+        errEl.textContent = "请先填写本地 Markdown 仓库路径。";
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = "正在探测并建索引...";
+      try {
+        const res = await fetch("/api/onboard", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ repo_path: repoPath, embedder_mode: mode }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          errEl.textContent = data.error || "接入失败";
+          return;
+        }
+        document.getElementById("onboarding-banner").style.display = "none";
+        showToast(
+          `接入完成！已识别风格 ${data.detected.schema_profile}，索引 ${data.reindex.total_files} 篇文档（${data.reindex.latency_ms} ms）`,
+          "ok"
+        );
+        loadOverview();
+        if (document.getElementById("tab-graph").classList.contains("active")) loadGraph();
+        if (document.getElementById("tab-lint").classList.contains("active")) loadLintAndRules(false);
+        if (document.getElementById("tab-guidance").classList.contains("active")) loadGuidance();
+        if (document.getElementById("tab-sync").classList.contains("active")) loadSyncPreview();
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "自动探测并接入";
+      }
+    }
+
+    document.getElementById("btn-onboard-submit").addEventListener("click", submitOnboarding);
+    document.getElementById("onboard-repo-input").addEventListener("keydown", e => { if (e.key === "Enter") submitOnboarding(); });
     document.getElementById("btn-open-settings").addEventListener("click", openSettingsDrawer);
     document.getElementById("btn-sync-settings-shortcut").addEventListener("click", openSettingsDrawer);
     document.getElementById("settings-close").addEventListener("click", closeSettingsDrawer);

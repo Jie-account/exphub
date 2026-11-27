@@ -13,7 +13,7 @@ from mcp.types import ToolAnnotations
 
 from exphub.core.config import ExpHubConfig, load_config
 from exphub.core.embedder import Embedder, create_embedder
-from exphub.core.indexer import reindex_repository
+from exphub.core.indexer import ensure_index_populated, reindex_repository
 from exphub.core.linter import run_lint
 from exphub.core.search import HybridSearchEngine
 from exphub.core.store import ExpHubStore
@@ -35,31 +35,38 @@ def build_dynamic_instructions(
 ) -> str:
     """Build compact, metadata-aware MCP handshake instructions from SQLite."""
     overview = store.get_metadata_overview(max_titles_per_category=max_titles_per_category)
+    template_overview = store.get_template_overview(max_titles=8)
     total_experiences = sum(int(info["count"]) for info in overview.values())
+    total_templates = int(template_overview["count"])
 
     lines = [
-        "ExpHub indexes the user's verified personal experience base (Git + Markdown).",
+        "ExpHub indexes the user's verified personal experience base and reusable templates (Git + Markdown).",
         "PROACTIVE USAGE RULE: Before giving generic troubleshooting advice, running web searches, "
-        "or designing workflows/architecture in any domain covered below, ALWAYS call "
-        "`search_experiences` first to check for the user's verified local fixes and conventions.",
+        "creating project scaffolds/templates, or designing workflows/architecture in any domain covered below, "
+        "ALWAYS call `search_experiences` first to check for the user's verified local fixes, conventions, and templates.",
         "PROGRESSIVE DISCLOSURE: Start with `search_experiences` (summary cards only), call "
-        "`get_experience_detail` ONLY for genuinely relevant entries, and call `record_feedback` "
+        "`get_experience_detail` ONLY for genuinely relevant entries/templates, and call `record_feedback` "
         "when an entry is adopted or found outdated.",
         "CURATION WORKFLOW: Before creating or updating an experience entry, call "
         "`get_entry_template` to see the repository schema and active lint rules; after editing, "
         "call `lint_experience_base` to verify links, index sync, metadata, and duplicates.",
     ]
 
-    if total_experiences == 0:
+    if total_experiences == 0 and total_templates == 0:
         lines.append("Current experience index: empty (ask the user to run `exphub reindex`).")
     else:
-        lines.append(f"Current personal experience metadata ({total_experiences} entries):")
-        for category, info in overview.items():
-            count = int(info["count"])
-            sample_titles = list(info["sample_titles"])  # type: ignore[arg-type]
-            suffix = " ..." if count > len(sample_titles) else ""
-            joined = " | ".join(sample_titles)
-            lines.append(f"- {category} ({count}): {joined}{suffix}")
+        if total_experiences > 0:
+            lines.append(f"Current personal experience metadata ({total_experiences} entries):")
+            for category, info in overview.items():
+                count = int(info["count"])
+                sample_titles = list(info["sample_titles"])  # type: ignore[arg-type]
+                suffix = " ..." if count > len(sample_titles) else ""
+                joined = " | ".join(sample_titles)
+                lines.append(f"- {category} ({count}): {joined}{suffix}")
+        if total_templates > 0:
+            tpl_titles = list(template_overview["sample_titles"])  # type: ignore[arg-type]
+            suffix = " ..." if total_templates > len(tpl_titles) else ""
+            lines.append(f"- [Templates] 复用模板 ({total_templates}): {' | '.join(tpl_titles)}{suffix}")
 
     return "\n".join(lines)
 
@@ -86,6 +93,7 @@ class ExpHubRuntime:
         self._custom_embedder = embedder is not None
         self.default_harness = resolve_default_harness(default_harness)
         self.store = ExpHubStore(config.resolved_db_path())
+        ensure_index_populated(config, self.store, include_embeddings=False)
         self.embedder = embedder or create_embedder(config.embedder)
         self.search_engine = HybridSearchEngine(config, self.store, embedder=self.embedder)
 
@@ -168,24 +176,31 @@ def build_mcp_server(
         query: str,
         category: str | None = None,
         tags: list[str] | None = None,
+        doc_kinds: list[Literal["experience", "template", "meta"]] | None = None,
         include_all_kinds: bool = False,
         top_k: int = 5,
         harness: str | None = None,
     ) -> dict[str, Any]:
-        """Proactively search the user's verified local experience base and return summary cards.
+        """Proactively search the user's verified local experiences and reusable templates.
 
-        Call this FIRST whenever troubleshooting OS/build/environment errors, checking workflow
-        or documentation conventions, verifying experiments, or making design trade-offs—before
-        giving generic advice or searching the web. Full Markdown bodies are omitted to save
-        context; call `get_experience_detail` ONLY on entries whose summary matches the task.
+        Call this FIRST whenever troubleshooting OS/build/environment errors, creating project
+        scaffolds/templates, checking workflow or documentation conventions, or making design
+        trade-offs—before giving generic advice or searching the web. Defaults to searching
+        both `experience` and `template` docs (with experience gently prioritized). Full Markdown
+        bodies are omitted to save context; call `get_experience_detail` ONLY on matching hits.
         """
         runtime.reload_if_changed()
-        doc_kinds = None if include_all_kinds else ("experience",)
+        if include_all_kinds:
+            resolved_kinds: tuple[str, ...] | None = None
+        elif doc_kinds:
+            resolved_kinds = tuple(doc_kinds)
+        else:
+            resolved_kinds = ("experience", "template")
         effective_harness = (harness or "").strip() or runtime.default_harness
         response = runtime.search_engine.search(
             query,
             top_k=max(1, min(top_k, 20)),
-            doc_kinds=doc_kinds,
+            doc_kinds=resolved_kinds,
             category=category,
             tags=tags,
             harness=effective_harness,

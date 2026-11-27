@@ -10,20 +10,17 @@ from typing import Iterable, Literal
 
 from exphub.core.config import ExpHubConfig, to_posix_relpath
 
-DocKind = Literal["experience", "index", "template", "meta"]
+DocKind = Literal["experience", "template", "meta"]
 LinkKind = Literal["internal", "external_url", "external_path", "anchor"]
 
-_VALID_DOC_KINDS: set[str] = {"experience", "index", "template", "meta"}
+_VALID_DOC_KINDS: set[str] = {"experience", "template", "meta"}
 _INDEX_FILENAMES = {"readme.md", "index.md"}
-_ROOT_META_FILENAMES = {
-    "agents.md",
-    "claude.md",
-    "contributing.md",
-    "changelog.md",
-    "license.md",
-    "来源与维护.md",
-    "新项目复用.md",
-}
+
+
+def is_navigation_file(rel_path: str) -> bool:
+    """Return True if the document filename is a conventional navigation page (`README.md` / `index.md`)."""
+    filename = rel_path.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    return filename in _INDEX_FILENAMES
 
 _FRONTMATTER_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n?", re.DOTALL)
 _H1_RE = re.compile(r"^#\s+(.+?)\s*$", re.MULTILINE)
@@ -183,17 +180,21 @@ def _classify_document(
 
     explicit_category = _meta_str(meta, "category")
     explicit_kind = _meta_str(meta, "kind", "doc_kind").lower()
+    if explicit_kind == "index":
+        # Smooth backward compatibility for external repos declaring legacy `kind: index`
+        explicit_kind = "meta"
     if explicit_kind in _VALID_DOC_KINDS:
         return explicit_kind, (explicit_category or default_category)  # type: ignore[return-value]
 
     if filename in _INDEX_FILENAMES:
         cat = explicit_category or (parts[1] if len(parts) >= 3 and parts[0] in config.experience_dirs else (parts[0] if len(parts) > 1 else "root"))
-        return "index", cat
+        return "meta", cat
 
     if any(_path_under_dir(rel_path, tdir) for tdir in config.template_dirs if tdir not in ("", ".")):
         return "template", (explicit_category or parts[0])
 
-    if len(parts) == 1 and filename in _ROOT_META_FILENAMES:
+    root_meta_names = {name.strip().lower() for name in config.meta_files if name.strip()}
+    if len(parts) == 1 and filename in root_meta_names:
         return "meta", (explicit_category or "root")
 
     if any(_path_under_dir(rel_path, edir) for edir in config.experience_dirs):

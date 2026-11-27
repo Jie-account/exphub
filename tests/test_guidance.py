@@ -40,7 +40,19 @@ def test_guidance_default_path_and_toml_roundtrip(tmp_path: Path) -> None:
 
     book = load_guidance_book(g_path)
     assert book.settings.include_builtin_workflow is True
-    assert len(book.rules) == 3
+    assert len(book.rules) >= 2
+
+    # Cross-platform neutral starter book omits Windows-only rule on non-Windows OS
+    linux_path = tmp_path / "linux_guidance.toml"
+    init_guidance_book(linux_path, platform="linux")
+    linux_ids = [r.id for r in load_guidance_book(linux_path).rules]
+    assert "windows-utf8-path" not in linux_ids
+    assert "design-extensibility-ask" in linux_ids
+
+    win_path = tmp_path / "win_guidance.toml"
+    init_guidance_book(win_path, platform="win32")
+    win_ids = [r.id for r in load_guidance_book(win_path).rules]
+    assert "windows-utf8-path" in win_ids
 
     custom = GuidanceRule(
         id="java-null-safety",

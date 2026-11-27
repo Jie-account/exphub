@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from exphub.core.linter.base import LintContext, LintFinding, LintRule, ResolvedRuleSpec
+from exphub.core.parser import is_navigation_file
 from exphub.core.search import cosine_similarity
 from exphub.core.store import StoredDocument, tokenize_for_fts
 
@@ -97,7 +98,11 @@ class OrphanExperienceRule(LintRule):
         return "Each experience entry should be linked from at least one index (README/index) page."
 
     def check(self, ctx: LintContext, spec: ResolvedRuleSpec) -> list[LintFinding]:
-        index_docs = [doc for doc in ctx.documents if doc.doc_kind == "index"]
+        index_docs = [
+            doc
+            for doc in ctx.documents
+            if doc.doc_kind == "meta" and is_navigation_file(doc.rel_path)
+        ]
         if not index_docs:
             ctx.skipped_rules[self.rule_id] = "No index/README documents present in repository."
             return []

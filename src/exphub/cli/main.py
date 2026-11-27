@@ -35,7 +35,7 @@ from exphub.core.guidance import (
     toggle_guidance_rule,
     upsert_guidance_rule,
 )
-from exphub.core.indexer import reindex_repository
+from exphub.core.indexer import ensure_index_populated, reindex_repository
 from exphub.core.linter import resolve_rule_plan, run_lint
 from exphub.core.search import HybridSearchEngine
 from exphub.core.store import ExpHubStore
@@ -124,6 +124,7 @@ def init(
         schema_profile=profile or detected.schema_profile,
         experience_dirs=detected.experience_dirs,
         template_dirs=detected.template_dirs,
+        meta_files=detected.meta_files,
         lint=LintConfig(preset=lint_preset or detected.lint_preset),
     )
     cfg.embedder.mode = mode
@@ -168,15 +169,24 @@ def search(
     query: str = typer.Argument(..., help="Search query (Chinese/English/error codes)."),
     top_k: int = typer.Option(5, "--top-k", "-k", min=1, max=20, help="Maximum hits to return."),
     category: Optional[str] = typer.Option(None, "--category", help="Filter by experience category."),
-    all_kinds: bool = typer.Option(False, "--all-kinds", help="Include index, template, and meta docs."),
+    kind: Optional[str] = typer.Option(None, "--kind", help="Filter by document kind: experience, template, or meta."),
+    all_kinds: bool = typer.Option(False, "--all-kinds", help="Include all document kinds (experience, template, and meta)."),
     mode: Optional[EmbedderMode] = typer.Option(None, "--mode", "-m", help="Override embedder mode."),
     as_json: bool = typer.Option(False, "--json", help="Output structured JSON."),
     config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.toml."),
 ) -> None:
-    """Search experiences and print progressive-disclosure summary cards."""
+    """Search experiences and reusable templates and print progressive-disclosure summary cards."""
     _configure_utf8_io()
     cfg = _load_effective_config(config, mode_override=mode)
-    doc_kinds = None if all_kinds else ("experience",)
+    cleaned_kind = (kind or "").strip().lower()
+    if cleaned_kind == "index":
+        cleaned_kind = "meta"
+    if all_kinds:
+        doc_kinds: tuple[str, ...] | None = None
+    elif cleaned_kind in ("experience", "template", "meta"):
+        doc_kinds = (cleaned_kind,)
+    else:
+        doc_kinds = ("experience", "template")
 
     with ExpHubStore(cfg.resolved_db_path()) as store:
         engine = HybridSearchEngine(cfg, store)
@@ -242,6 +252,7 @@ def show(
     _configure_utf8_io()
     cfg = _load_effective_config(config)
     with ExpHubStore(cfg.resolved_db_path()) as store:
+        ensure_index_populated(cfg, store, include_embeddings=False)
         doc = store.get_document(entry_id)
         if doc is None:
             typer.secho(f"Error: entry not found: {entry_id}", fg=typer.colors.RED, err=True)
@@ -622,6 +633,7 @@ def stats_cmd(
     _configure_utf8_io()
     cfg = _load_effective_config(config)
     with ExpHubStore(cfg.resolved_db_path()) as store:
+        ensure_index_populated(cfg, store, include_embeddings=False)
         report = summarize_telemetry(store, days=days, harness=harness, top_n=top_n)
 
     if as_json:

@@ -6,7 +6,7 @@ import time
 from dataclasses import dataclass
 
 from exphub.core.config import ExpHubConfig
-from exphub.core.embedder import Embedder, EmbedderError, create_embedder
+from exphub.core.embedder import Embedder, EmbedderError, NoneEmbedder, create_embedder
 from exphub.core.parser import ParsedDocument, parse_markdown_file, scan_markdown_files
 from exphub.core.store import ExpHubStore
 
@@ -127,3 +127,28 @@ def reindex_repository(
         embed_warning=embed_warning,
         latency_ms=latency_ms,
     )
+
+
+def ensure_index_populated(
+    config: ExpHubConfig,
+    store: ExpHubStore,
+    *,
+    embedder: Embedder | None = None,
+    include_embeddings: bool = False,
+) -> ReindexResult | None:
+    """Automatically build the initial SQLite index when `index.db` is missing or empty.
+
+    Cold paths pass `include_embeddings=False` (default) so initial metadata + FTS5 + link
+    indexing finishes in milliseconds without loading local ONNX weights. Hot semantic
+    search paths populate vector caches lazily on demand.
+    """
+    if not config.repo_path.strip():
+        return None
+    repo_root = config.resolved_repo_path()
+    if not repo_root.exists() or not repo_root.is_dir():
+        return None
+    if store.get_document_hashes():
+        return None
+
+    active_embedder = embedder if include_embeddings else NoneEmbedder()
+    return reindex_repository(config, store, embedder=active_embedder)

@@ -567,3 +567,25 @@ class ExpHubStore:
                 "sample_titles": [str(r["title"]) for r in title_rows],
             }
         return overview
+
+    def get_template_overview(self, *, max_titles: int = 8) -> dict[str, object]:
+        """Return a bounded overview of reusable template documents (`doc_kind='template'`)."""
+        total = int(
+            self._conn.execute(
+                "SELECT COUNT(*) FROM documents WHERE doc_kind = 'template'"
+            ).fetchone()[0]
+        )
+        rows = self._conn.execute(
+            """
+            SELECT title
+            FROM documents
+            WHERE doc_kind = 'template'
+            ORDER BY rel_path ASC
+            LIMIT ?
+            """,
+            (max(1, max_titles),),
+        ).fetchall()
+        return {
+            "count": total,
+            "sample_titles": [str(r["title"]) for r in rows],
+        }

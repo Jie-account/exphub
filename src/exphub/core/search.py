@@ -9,6 +9,7 @@ from typing import Sequence
 
 from exphub.core.config import ExpHubConfig
 from exphub.core.embedder import Embedder, EmbedderError, create_embedder
+from exphub.core.indexer import ensure_index_populated, reindex_repository
 from exphub.core.store import ExpHubStore, StoredDocument
 
 
@@ -56,6 +57,16 @@ class SearchResponse:
     hits: list[SearchHit]
 
 
+DEFAULT_SEARCH_KINDS: tuple[str, ...] = ("experience", "template")
+# Gentle tie-breaking weights calibrated for RRF (k=60, ~1.6% gap per rank):
+# Rank-1 templates still win on template queries, while experiences win ties and normal queries.
+_KIND_WEIGHTS: dict[str, float] = {
+    "experience": 1.0,
+    "template": 0.99,
+    "meta": 0.96,
+}
+
+
 class HybridSearchEngine:
     """RRF hybrid ranker over SQLite FTS5 and cached semantic embeddings."""
 
@@ -83,7 +94,7 @@ class HybridSearchEngine:
         query: str,
         *,
         top_k: int = 5,
-        doc_kinds: Sequence[str] | None = ("experience",),
+        doc_kinds: Sequence[str] | None = DEFAULT_SEARCH_KINDS,
         category: str | None = None,
         tags: Sequence[str] | None = None,
         harness: str = "cli",
@@ -99,6 +110,9 @@ class HybridSearchEngine:
                 latency_ms=0.0,
                 hits=[],
             )
+
+        # Self-heal empty/missing index.db transparently on first search
+        ensure_index_populated(self._config, self._store, include_embeddings=False)
 
         candidate_limit = max(top_k * 5, 25)
         fts_matches = self._store.search_fts(
@@ -123,8 +137,24 @@ class HybridSearchEngine:
                 doc_kinds=doc_kinds,
                 category=category,
             )
+            if not stored_embeddings and self._config.repo_path.strip():
+                repo_root = self._config.resolved_repo_path()
+                if repo_root.is_dir() and self._store.get_document_hashes():
+                    emb_res = reindex_repository(
+                        self._config,
+                        self._store,
+                        embedder=self._embedder,
+                    )
+                    if emb_res.embed_warning:
+                        fallback_reason = emb_res.embed_warning
+                    stored_embeddings = self._store.list_embeddings(
+                        self._embedder.provider,
+                        self._embedder.model_name,
+                        doc_kinds=doc_kinds,
+                        category=category,
+                    )
             if not stored_embeddings:
-                fallback_reason = (
+                fallback_reason = fallback_reason or (
                     f"No cached embeddings found for {self._embedder.provider}:"
                     f"{self._embedder.model_name}; run `exphub reindex` first. Using FTS5."
                 )
@@ -146,11 +176,15 @@ class HybridSearchEngine:
                         raise
                     fallback_reason = f"Semantic search unavailable, fell back to FTS5: {exc}"
 
-        # Reciprocal Rank Fusion (RRF)
+        # Reciprocal Rank Fusion (RRF) with subtle kind weighting on multi-kind queries
         rrf_k = 60.0
+        apply_kind_weights = doc_kinds is None or len(doc_kinds) > 1
         candidate_ids = set(fts_ranks.keys()) | set(vector_ranks.keys())
-        fused_scores: list[tuple[str, float, list[str]]] = []
+        fused_scores: list[tuple[StoredDocument, float, list[str]]] = []
         for doc_id in candidate_ids:
+            doc = self._store.get_document(doc_id)
+            if doc is None:
+                continue
             score = 0.0
             sources: list[str] = []
             if doc_id in fts_ranks:
@@ -159,16 +193,16 @@ class HybridSearchEngine:
             if doc_id in vector_ranks:
                 score += 1.0 / (rrf_k + vector_ranks[doc_id])
                 sources.append(f"vector:{self._embedder.provider}")
-            fused_scores.append((doc_id, score, sources))
+            if apply_kind_weights:
+                score *= _KIND_WEIGHTS.get(doc.doc_kind, 1.0)
+            fused_scores.append((doc, score, sources))
 
         fused_scores.sort(key=lambda item: item[1], reverse=True)
 
         required_tags = {t.strip().lower() for t in (tags or []) if t.strip()}
         hits: list[SearchHit] = []
-        for doc_id, score, sources in fused_scores:
-            doc: StoredDocument | None = self._store.get_document(doc_id)
-            if doc is None:
-                continue
+        for doc, score, sources in fused_scores:
+            doc_id = doc.doc_id
             if required_tags:
                 doc_tags = {t.lower() for t in doc.tags}
                 if not required_tags.issubset(doc_tags):

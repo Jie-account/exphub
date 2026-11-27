@@ -11,8 +11,10 @@ from typing import Any
 from exphub.adapters import create_default_registry
 from exphub.core.config import (
     ExpHubConfig,
+    LintConfig,
     LintRuleOverride,
     default_config_path,
+    detect_repository_layout,
     normalize_path,
     save_config,
 )
@@ -26,8 +28,9 @@ from exphub.core.guidance import (
     toggle_guidance_rule,
     upsert_guidance_rule,
 )
-from exphub.core.indexer import reindex_repository
+from exphub.core.indexer import ensure_index_populated, reindex_repository
 from exphub.core.linter import resolve_rule_plan, run_lint
+from exphub.core.parser import is_navigation_file
 from exphub.core.search import HybridSearchEngine
 from exphub.core.store import ExpHubStore
 from exphub.core.telemetry import summarize_telemetry
@@ -52,6 +55,7 @@ class DashboardService:
         self.store = store
         self.config_path = config_path or default_config_path()
         self.exphub_command = exphub_command
+        ensure_index_populated(self.config, self.store, include_embeddings=False)
         self.search_engine = HybridSearchEngine(config, store)
 
     def close(self) -> None:
@@ -66,8 +70,11 @@ class DashboardService:
         stats = self.store.get_stats()
         telemetry = summarize_telemetry(self.store, days=days, harness=harness)
         lint_report = run_lint(self.config, self.store)
+        repo_path_str = self.config.repo_path.strip()
+        repo_exists = bool(repo_path_str and Path(repo_path_str).expanduser().is_dir())
         return {
             "repo_path": self.config.repo_path,
+            "repo_exists": repo_exists,
             "db_path": str(self.store.db_path),
             "schema_profile": self.config.schema_profile,
             "lint_preset": self.config.lint.preset,
@@ -91,8 +98,17 @@ class DashboardService:
         top_k: int = 8,
         category: str | None = None,
         all_kinds: bool = False,
+        doc_kind: str | None = None,
     ) -> dict[str, Any]:
-        doc_kinds = None if all_kinds else ("experience",)
+        cleaned_kind = (doc_kind or "").strip().lower()
+        if cleaned_kind == "index":
+            cleaned_kind = "meta"
+        if all_kinds or cleaned_kind == "all":
+            doc_kinds: tuple[str, ...] | None = None
+        elif cleaned_kind in ("experience", "template", "meta"):
+            doc_kinds = (cleaned_kind,)
+        else:
+            doc_kinds = ("experience", "template")
         resp = self.search_engine.search(
             query,
             top_k=max(1, min(top_k, 20)),
@@ -202,14 +218,14 @@ class DashboardService:
             if scalar_key in patch and patch[scalar_key] is not None:
                 merged[scalar_key] = str(patch[scalar_key]).strip()
 
-        for list_key in ("experience_dirs", "template_dirs", "ignored_dirs"):
+        for list_key in ("experience_dirs", "template_dirs", "meta_files", "ignored_dirs"):
             if list_key in patch and patch[list_key] is not None:
                 raw_val = patch[list_key]
                 if isinstance(raw_val, str):
                     items = [s.strip() for s in raw_val.split(",") if s.strip()]
                 else:
                     items = [str(s).strip() for s in raw_val if str(s).strip()]
-                if items:
+                if items or list_key in ("template_dirs", "meta_files"):
                     merged[list_key] = items
 
         if isinstance(patch.get("embedder"), dict):
@@ -276,6 +292,60 @@ class DashboardService:
             "unloaded": unloaded,
             "embedder_loaded": self.search_engine.embedder.is_loaded,
             "embedder_mode": self.config.embedder.mode,
+        }
+
+    def onboard_repository(
+        self,
+        repo_path: str,
+        *,
+        embedder_mode: str = "none",
+    ) -> dict[str, Any]:
+        """Auto-detect repository layout, persist config.toml, hot-reload engine, and build initial index."""
+        resolved_repo = normalize_path(repo_path)
+        if not resolved_repo.exists() or not resolved_repo.is_dir():
+            raise ValueError(f"目标目录不存在或不是文件夹：{resolved_repo}")
+
+        detected = detect_repository_layout(resolved_repo)
+        embedder_cfg = self.config.embedder.model_copy(update={"mode": embedder_mode})
+        new_config = ExpHubConfig.model_validate(
+            {
+                "repo_path": str(resolved_repo),
+                "db_path": str(self.store.db_path),
+                "guidance_path": "",
+                "schema_profile": detected.schema_profile,
+                "experience_dirs": detected.experience_dirs,
+                "template_dirs": detected.template_dirs,
+                "meta_files": detected.meta_files,
+                "ignored_dirs": list(self.config.ignored_dirs),
+                "embedder": embedder_cfg.model_dump(),
+                "lint": LintConfig(preset=detected.lint_preset).model_dump(),
+            }
+        )
+        save_config(new_config, self.config_path)
+
+        old_engine = self.search_engine
+        self.config = new_config
+        old_engine.close()
+        self.search_engine = HybridSearchEngine(self.config, self.store)
+
+        reindex_res = reindex_repository(
+            self.config,
+            self.store,
+            embedder=self.search_engine.embedder,
+            force=True,
+        )
+        return {
+            "initialized": True,
+            "detected": {
+                "schema_profile": detected.schema_profile,
+                "lint_preset": detected.lint_preset,
+                "experience_dirs": detected.experience_dirs,
+                "template_dirs": detected.template_dirs,
+                "meta_files": detected.meta_files,
+                "reason": detected.reason,
+            },
+            "reindex": asdict(reindex_res),
+            "config": self.get_config(),
         }
 
     def update_lint_config(
@@ -356,24 +426,36 @@ class DashboardService:
                 if pair not in seen_edges:
                     seen_edges.add(pair)
                     src_doc = doc_map[pair[0]]
-                    edge_kind = "hierarchy" if src_doc.doc_kind == "index" else "cross_ref"
+                    edge_kind = (
+                        "hierarchy"
+                        if (src_doc.doc_kind == "meta" and is_navigation_file(src_doc.rel_path))
+                        else "cross_ref"
+                    )
                     edges.append({"source": pair[0], "target": pair[1], "kind": edge_kind})
                     out_deg[pair[0]] += 1
                     in_deg[pair[1]] += 1
 
         def _compute_tier(doc_kind: str, rel_path: str) -> int:
             if doc_kind == "meta":
-                return 0
-            if doc_kind == "index":
-                return 0 if "/" not in rel_path else 1
+                return 1 if ("/" in rel_path and is_navigation_file(rel_path)) else 0
             if doc_kind == "experience":
                 return 2
             return 3  # template
 
+        # Display exact filenames for all graph nodes; fall back to full relative path on collisions
+        name_counts: dict[str, int] = {}
+        for doc in docs:
+            base = doc.rel_path.rsplit("/", 1)[-1].lower()
+            name_counts[base] = name_counts.get(base, 0) + 1
+
+        def _node_label(rel_path: str) -> str:
+            base = rel_path.rsplit("/", 1)[-1]
+            return rel_path if name_counts.get(base.lower(), 0) > 1 else base
+
         nodes = [
             {
                 "id": doc.doc_id,
-                "label": doc.title,
+                "label": _node_label(doc.rel_path),
                 "kind": doc.doc_kind,
                 "tier": _compute_tier(doc.doc_kind, doc.rel_path),
                 "category": doc.category,

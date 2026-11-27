@@ -79,10 +79,13 @@ def create_web_app(
     async def api_search(request: Request) -> JSONResponse:
         query = request.query_params.get("q", "")
         category = request.query_params.get("category") or None
+        doc_kind = request.query_params.get("kind") or None
         all_kinds = request.query_params.get("all_kinds", "false").lower() == "true"
         top_k_raw = request.query_params.get("top_k", "8")
         top_k = int(top_k_raw) if top_k_raw.isdigit() else 8
-        return JSONResponse(service.search(query, top_k=top_k, category=category, all_kinds=all_kinds))
+        return JSONResponse(
+            service.search(query, top_k=top_k, category=category, all_kinds=all_kinds, doc_kind=doc_kind)
+        )
 
     async def api_document(request: Request) -> JSONResponse:
         entry_id = request.query_params.get("id", "")
@@ -136,6 +139,17 @@ def create_web_app(
 
     async def api_config_unload_embedder(_: Request) -> JSONResponse:
         return JSONResponse(service.unload_embedder())
+
+    async def api_onboard(request: Request) -> JSONResponse:
+        payload = await request.json()
+        repo_path = str(payload.get("repo_path", "")).strip()
+        embedder_mode = str(payload.get("embedder_mode", "none")).strip() or "none"
+        if not repo_path:
+            return JSONResponse({"error": "请输入本地 Markdown 经验库目录路径"}, status_code=400)
+        try:
+            return JSONResponse(service.onboard_repository(repo_path, embedder_mode=embedder_mode))
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
 
     async def api_graph(_: Request) -> JSONResponse:
         return JSONResponse(service.get_graph())
@@ -221,6 +235,7 @@ def create_web_app(
         Route("/api/config", api_config_get, methods=["GET"]),
         Route("/api/config", api_config_update, methods=["POST"]),
         Route("/api/config/unload-embedder", api_config_unload_embedder, methods=["POST"]),
+        Route("/api/onboard", api_onboard, methods=["POST"]),
         Route("/api/graph", api_graph, methods=["GET"]),
         Route("/api/reindex", api_reindex, methods=["POST"]),
         Route("/api/sync-preview", api_sync_preview, methods=["GET"]),
