@@ -203,6 +203,18 @@ class ExpHubStore:
         rows = self._conn.execute("SELECT id, content_hash FROM documents").fetchall()
         return {row["id"]: row["content_hash"] for row in rows}
 
+    def get_document_index_state(self) -> dict[str, tuple[str, str, str]]:
+        """Return `{doc_id: (content_hash, doc_kind, category)}` for incremental sync."""
+        rows = self._conn.execute("SELECT id, content_hash, doc_kind, category FROM documents").fetchall()
+        return {
+            str(row["id"]): (str(row["content_hash"]), str(row["doc_kind"]), str(row["category"]))
+            for row in rows
+        }
+
+    def get_unclassified_count(self) -> int:
+        row = self._conn.execute("SELECT COUNT(*) FROM documents WHERE doc_kind = 'unclassified'").fetchone()
+        return int(row[0]) if row else 0
+
     def upsert_document(self, doc: ParsedDocument) -> None:
         now = utc_now_iso()
         with self._conn:
@@ -577,7 +589,7 @@ class ExpHubStore:
         )
         rows = self._conn.execute(
             """
-            SELECT title
+            SELECT title, category
             FROM documents
             WHERE doc_kind = 'template'
             ORDER BY rel_path ASC
@@ -585,7 +597,17 @@ class ExpHubStore:
             """,
             (max(1, max_titles),),
         ).fetchall()
+        cat_rows = self._conn.execute(
+            """
+            SELECT category, COUNT(*) AS cnt
+            FROM documents
+            WHERE doc_kind = 'template' AND category != ''
+            GROUP BY category
+            ORDER BY cnt DESC, category ASC
+            """
+        ).fetchall()
         return {
             "count": total,
             "sample_titles": [str(r["title"]) for r in rows],
+            "by_category": {str(r["category"]): int(r["cnt"]) for r in cat_rows},
         }

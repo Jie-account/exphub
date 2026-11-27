@@ -11,29 +11,29 @@
 - **引用依据**：[基线与目标对比分析](baseline-vs-target.md)、[系统架构分层](../docs/architecture.md#1-总体架构分层)
 
 ### 2. 混合检索 + 渐进展开 MCP + 动态元数据握手注入（含真实 A/B 实证）
-- **讲什么**：针对技术经验中“精确报错码/命令 + 模糊语义描述”并存的特点，采用 `SQLite FTS5 + Embedding 向量 + RRF 融合`；MCP 仅暴露 4 个高内聚工具，默认返回摘要卡片、按需展开全文。针对首轮 Codex 纯盲测暴露的“静态 MCP 缺乏主动调用”问题，设计**受控长度的动态元数据 `instructions` 握手注入**，在零改动提示词与零 `AGENTS.md` 触发规则下，实测将盲测主动触发从 **0 次**提升至 **1 次 `search`（4.67 ms）→ 1 次精准 `detail_read` → 1 次主动 `feedback (adopted)`** 完整闭环。
-- **引用依据**：[渐进展开的 MCP 工具面](../docs/architecture.md#32-渐进展开的-mcp-工具面)、[实验 1：Codex MCP 盲测主动性对照](evaluation-log.md#实验-1codex-mcp-挂载实测与调用主动性对照2026-11-25)
+- **讲什么**：针对技术经验中“精确报错码/命令 + 模糊语义描述”并存的特点，采用 `SQLite FTS5 + Embedding 向量 + RRF 融合`（并将复用模板纳入一等默认召回与握手 `[Templates]` 概览，经 18 题查询集校验 0 回归）；MCP 仅暴露 8 个高内聚工具（全量声明标准 `ToolAnnotations` 与 `config.toml` `mtime` 热重载），默认返回摘要卡片、按需展开全文。针对首轮 Codex 纯盲测暴露的“静态 MCP 缺乏主动调用”问题，设计**受控长度的动态元数据 `instructions` 握手注入**，在零改动提示词与零 `AGENTS.md` 触发规则下，实测将盲测主动触发从 **0 次**提升至 **1 次 `search`（4.67 ms）→ 1 次精准 `detail_read` → 1 次主动 `feedback (adopted)`** 完整闭环。
+- **引用依据**：[渐进展开的 MCP 工具面](../docs/architecture.md#32-渐进展开的-mcp-工具面mcp-sdk-v2--8-个高内聚工具)、[实验 1：Codex MCP 盲测主动性对照](evaluation-log.md#实验-1codex-mcp-挂载实测与调用主动性对照2026-11-25)
 
 ### 3. `local` 模式全生命周期资源管理（重点工程亮点）
 - **讲什么**：针对个人开发机无独立 GPU、不希望 AI 辅助工具沦为后台内存黑洞的实际约束，展示一套完整的轻量化资源治理策略：
   1. **冷路径零加载**：规则同步、静态 Linter、正文展开、看板查看不触碰模型；
-  2. **热路径按需懒加载**：仅在增量索引或语义检索时加载轻量 ONNX 模型；
-  3. **闲置 TTL 自动释放**：MCP/常驻会话空闲超阈值后主动卸载模型并触发 GC，归还 ~200–400 MB 内存；
+  2. **热路径按需懒加载**：仅在增量索引或语义检索时加载轻量 ONNX 模型（且缺失/空 `index.db` 时支持毫秒级冷启动自愈）；
+  3. **闲置 TTL 自动释放**：MCP/常驻会话空闲超阈值后主动卸载模型并触发 GC，归还 ~200–400 MB 内存（同时支持桌面端一键立即卸载）；
   4. **三档可插拔与优雅降级**：`none / local / api` 一键切换，断网或缺模型时自动降级 FTS5 保证流程不断。
 - **配套实测结论**：同义跨措辞召回 Top-1 提升 +22.2 pp（总体 Top-3 达 **94.4%**），冷路径零模型开销（44.88 MiB），热加载峰值 204.46 MiB → 闲置自动回落至 **97.23 MiB**（释放 **67.2%** 增量工作集），温态单次查询均耗时 **7.77 ms**、卸载后重载仅 **493.71 ms**。
 - **引用依据**：[`local` 模式资源生命周期与降级设计](../docs/architecture.md#4-local-模式资源生命周期与降级设计)、[召回对比摘要](../eval/results/retrieval-none-vs-local.md)、[内存生命周期实测摘要](../eval/results/memory-lifecycle-local.md)
 
 ### 4. 面向多 Harness 的高可扩展 Adapter 架构与双端真实闭环实证
 - **讲什么**：通过 `HarnessAdapter` 统一抽象层解耦单一指令源（`guidance.toml`）与具体客户端载体：`CodexAdapter` 幂等编译为 `AGENTS.md`，`AntigravityAdapter` 按语义自动分流为 `rules/exphub-guidance.md`（常驻准则，严格隔离 Codex 专属规则）+ `skills/exphub/SKILL.md`（按需技能）。在 Codex 真实三组消融实验中发现并修复了只读 MCP 缺少标准 `ToolAnnotations(readOnlyHint=True)` 导致的审批拦截问题，实证「`ToolAnnotations` × 规则同步」协同可将盲测 Token 消耗降低 **42.4%**；随后在 Codex 与 Antigravity 双端同题盲测中均实现 `search (hybrid/local) → detail_read (1 篇) → feedback (adopted)` 完整闭环。
-- **引用依据**：[`HarnessAdapter` 插件化扩展层](../docs/architecture.md#31-harnessadapter-插件化扩展层面向多角色扩展)、[实验 5：多 Harness 双端盲测与消融实测](evaluation-log.md#实验-5多-harnesscodex--antigravity同题双端盲测与-toolannotations--规则同步消融实测2026-11-26)
+- **引用依据**：[`HarnessAdapter` 插件化扩展层与个人指令中心](../docs/architecture.md#31-harnessadapter-插件化扩展层与个人指令中心)、[实验 5：多 Harness 双端盲测与消融实测](evaluation-log.md#实验-5多-harnesscodex--antigravity同题双端盲测与-toolannotations--规则同步消融实测2026-11-26)
 
 ### 5. 可配置动态规则 Linter 引擎与可观测闭环（三大 SPI 扩展架构）
-- **讲什么**：不把校验硬编码为固定规则（如 K1~K4），而是与 `Embedder`、`HarnessAdapter` 一起构成对称的三大 SPI 扩展架构——内置原子规则可自由开关/调参，支持声明式配置动态增删自定义规则（K1~K4 作为可选 Preset 落地），并结合跨 Harness 召回遥测形成“沉淀 → 校验 → 召回 → 反馈 → 修订”闭环。
+- **讲什么**：不把校验硬编码为固定规则（如 K1~K4），而是与 `Embedder`、`HarnessAdapter` 一起构成对称的三大 SPI 扩展架构——内置 **12 条原子规则**（含词法/语义查重、唯一集中目录单层嵌套校验 `ROOT-1`、未分类/失效清单检测 `CLS-1`/`CLS-2`）可在桌面端就地开关与调级，支持声明式配置动态增删自定义规则（K1~K4 作为可选 Preset 落地），并结合跨 Harness 召回遥测形成“沉淀 → 校验 → 召回 → 反馈 → 修订”闭环。
 - **引用依据**：[基线与目标对比分析](baseline-vs-target.md)、[可配置动态规则 Linter 引擎](../docs/architecture.md#35-可配置动态规则-linter-引擎lintrule-spi--声明式配置)
 
-### 6. 通用 Markdown 兼容与 Agent 协同规范化（宽进 + 有规 + 可迁）
-- **讲什么**：不把系统绑定在某一个人的目录习惯上——解析层采用“显式 Frontmatter 优先 + 中英双语启发式兜底 + 仓库布局自动探测”，让任意普通 Markdown 仓库零改动开箱即用；同时通过模板契约与 Linter 引导 Codex / Antigravity 自主生成或迁移为规范条目，无需在工具本体内置 LLM。
-- **引用依据**：[文档契约与通用 Markdown 兼容性机制](../docs/architecture.md#34-文档契约与通用-markdown-兼容性机制宽进--有规--可迁)
+### 6. 通用 Markdown 兼容、零侵入双轨分类与 Agent 协同打标闭环
+- **讲什么**：不把系统绑定在某一个人的目录习惯上——创新性区分**唯一集中目录**（`experience_root`/`template_root`，配置后默认开启 1 层子目录 `category`、直属文件为 `root`、禁止目录外乱打标）与**辅助打标目录**（`*_dirs`，多路径自动打标且不开假分类）；未匹配文档显式落入 `unclassified`（首日低权重可搜且跳过误报），通过仓库内 `<repo>/.exphub/classification.toml` + MCP `list_documents`/`classify_documents` + 桌面端「文档分类」管理台形成零污染原 Markdown 的批量整理闭环；经 **6 类不同形态模拟仓库 + 9 项对抗性边界测试**验证，支持 Windows UTF-8 BOM / GBK / 含中文空格路径容错。
+- **引用依据**：[通用 Markdown 兼容性与四态双轨分类体系](../docs/architecture.md#34-通用-markdown-兼容性与四态双轨分类体系)、[实验 6：多形态经验库通用接入与对抗性边界集中测试](evaluation-log.md#实验-6多形态经验库通用接入与对抗性边界集中测试2026-11-27v043)
 
 ### 7. Windows 桌面客户端零终端启动与 59.5 ms 首帧反馈优化（真实系统工程排障案例）
 - **讲什么**：展示面向个人真实日常使用的桌面端打磨过程——通过 PE 子系统检测、子进程探针与毫秒级导入拆解，定位并根治 `uv` Windows `pythonw` 跳板误拉控制台进程、`runpy` 预导入警告、Python 3.13 venv `init.tcl` 失效与串行导入 1.3s 卡顿四大底层问题；通过「直连原生 `pythonw.exe` + `.pyw` 引导 + 标准库探活 + 三路并行冷启动 + 纯 Win32 `ctypes` 启动卡」，将冷导入耗时压降 **4.3×**（1,297 ms → 296.7 ms），首帧视觉反馈缩短至 **59.5 ms**。

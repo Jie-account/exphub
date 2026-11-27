@@ -72,12 +72,16 @@ def test_parser_extracts_fields_and_links(tmp_path: Path) -> None:
     repo = _create_sample_repo(tmp_path)
     layout = detect_repository_layout(repo)
     assert layout.schema_profile == "zh-natural"
-    assert layout.experience_dirs == ["经验"]
+    assert layout.experience_root == "经验"
+    assert layout.template_root == "复用材料"
+    assert layout.experience_dirs == []
 
     cfg = ExpHubConfig(
         repo_path=str(repo),
         db_path=str(tmp_path / "index.db"),
         schema_profile=layout.schema_profile,
+        experience_root=layout.experience_root,
+        template_root=layout.template_root,
         experience_dirs=layout.experience_dirs,
         template_dirs=layout.template_dirs,
     )
@@ -93,6 +97,16 @@ def test_parser_extracts_fields_and_links(tmp_path: Path) -> None:
     assert "Gradle 8.13" in doc.conditions
     assert doc.verification_status == "verified"
     assert "task-widget" in doc.source_line
+
+    # Direct file placed immediately inside canonical template_root gets category='root'
+    tpl_doc = parse_markdown_file(repo / "复用材料" / "经验整理提示.md", repo, cfg)
+    assert tpl_doc.doc_kind == "template"
+    assert tpl_doc.category == "root"
+
+    # Meta files have empty category (no fake 'root'/'general')
+    meta_doc = parse_markdown_file(repo / "AGENTS.md", repo, cfg)
+    assert meta_doc.doc_kind == "meta"
+    assert meta_doc.category == ""
 
     internal_links = [lnk for lnk in doc.links if lnk.target_kind == "internal"]
     assert len(internal_links) == 2
@@ -198,25 +212,58 @@ def test_parser_conditions_prefers_applicability_body_over_reference_section(tmp
 
 
 def test_detect_repository_layout_generic_and_flat(tmp_path: Path) -> None:
-    # 1. Standard English subfolder repo
+    import pytest
+
+    # 1. Standard English subfolder repo -> canonical roots detected cleanly
     en_repo = tmp_path / "en_repo"
     (en_repo / "notes").mkdir(parents=True)
     (en_repo / "templates").mkdir(parents=True)
     en_layout = detect_repository_layout(en_repo)
     assert en_layout.schema_profile == "generic"
-    assert en_layout.experience_dirs == ["notes"]
-    assert en_layout.template_dirs == ["templates"]
+    assert en_layout.experience_root == "notes"
+    assert en_layout.template_root == "templates"
+    assert en_layout.experience_dirs == []
+    assert en_layout.template_dirs == []
 
-    # 2. Completely flat Markdown folder
+    # 1b. Multiple conventional experience folders -> auxiliary experience_dirs (no single canonical root)
+    multi_repo = tmp_path / "multi_repo"
+    (multi_repo / "notes").mkdir(parents=True)
+    (multi_repo / "experiences").mkdir(parents=True)
+    multi_layout = detect_repository_layout(multi_repo)
+    assert multi_layout.experience_root == ""
+    assert set(multi_layout.experience_dirs) == {"notes", "experiences"}
+
+    # 2. Completely flat Markdown folder -> leaves unmatched docs `unclassified` until tagged
     flat_repo = tmp_path / "flat_repo"
     flat_repo.mkdir()
     (flat_repo / "docker-networking.md").write_text("# Docker DNS Fix\n\nUse host DNS.\n", encoding="utf-8")
     flat_layout = detect_repository_layout(flat_repo)
     assert flat_layout.schema_profile == "generic"
-    assert flat_layout.experience_dirs == ["."]
+    assert flat_layout.experience_root == ""
+    assert flat_layout.experience_dirs == []
+    assert flat_layout.template_root == ""
     assert flat_layout.template_dirs == []
     assert "AGENTS.md" in flat_layout.meta_files
     assert "来源与维护.md" not in flat_layout.meta_files
+
+    flat_cfg = ExpHubConfig(
+        repo_path=str(flat_repo),
+        db_path=str(tmp_path / "flat.db"),
+        experience_root=flat_layout.experience_root,
+        experience_dirs=flat_layout.experience_dirs,
+        template_root=flat_layout.template_root,
+        template_dirs=flat_layout.template_dirs,
+        meta_files=flat_layout.meta_files,
+    )
+    doc_flat = parse_markdown_file(flat_repo / "docker-networking.md", flat_repo, flat_cfg)
+    assert doc_flat.doc_kind == "unclassified"
+    assert doc_flat.category == ""
+
+    # 2b. Validation rejects repo root `.` and overlapping canonical roots
+    with pytest.raises(ValueError):
+        ExpHubConfig(repo_path=str(flat_repo), experience_root=".")
+    with pytest.raises(ValueError):
+        ExpHubConfig(repo_path=str(flat_repo), experience_root="docs", template_root="docs/tpl")
 
     # 3. Configurable meta_files (zero personal hardcoding in parser)
     (flat_repo / "GOVERNANCE.md").write_text("# Repo Governance\n", encoding="utf-8")
@@ -236,6 +283,79 @@ def test_detect_repository_layout_generic_and_flat(tmp_path: Path) -> None:
     assert parse_markdown_file(flat_repo / "legacy-nav.md", flat_repo, default_cfg).doc_kind == "meta"
 
 
+def test_classification_manifest_priority_cjk_paths_and_incremental_flush(tmp_path: Path) -> None:
+    from exphub.core.classification import load_classification_manifest
+    from exphub.core.indexer import apply_document_classifications
+    from exphub.core.search import HybridSearchEngine
+
+    repo = tmp_path / "中文知识库"
+    (repo / "杂项文档").mkdir(parents=True)
+    loose = repo / "杂项文档" / "环境规范说明.md"
+    loose.write_text("# 环境规范说明\n\n统一使用 UTF-8 编码与 POSIX 相对路径。\n", encoding="utf-8")
+    fm_locked = repo / "杂项文档" / "显式模板.md"
+    fm_locked.write_text("---\nkind: template\n---\n# 显式模板\n\n固定模板正文。\n", encoding="utf-8")
+
+    cfg = ExpHubConfig(
+        repo_path=str(repo),
+        db_path=str(tmp_path / "cls.db"),
+        experience_root="",
+        template_root="",
+        experience_dirs=[],
+        template_dirs=[],
+    )
+    with ExpHubStore(cfg.resolved_db_path()) as store:
+        reindex_repository(cfg, store)
+        assert store.get_document("杂项文档/环境规范说明.md").doc_kind == "unclassified"  # type: ignore[union-attr]
+        assert store.get_document("杂项文档/显式模板.md").doc_kind == "template"  # type: ignore[union-attr]
+
+        # Default search still recalls unclassified docs on Day 1
+        engine = HybridSearchEngine(cfg, store)
+        try:
+            resp = engine.search("POSIX 相对路径", top_k=5)
+            assert resp.hits and resp.hits[0].doc_id == "杂项文档/环境规范说明.md"
+            assert resp.hits[0].doc_kind == "unclassified"
+        finally:
+            engine.close()
+
+        # Apply classification via manifest -> persists UTF-8 TOML & immediately flushes into SQLite
+        res = apply_document_classifications(
+            cfg,
+            store,
+            items=[
+                {"doc_id": "杂项文档/环境规范说明.md", "kind": "experience", "note": "人工归类"},
+                {"doc_id": "杂项文档/显式模板.md", "kind": "meta"},  # Frontmatter takes precedence -> warning
+            ],
+        )
+        assert res["updated_count"] == 1
+        assert res["unclassified_count"] == 0
+        assert len(res["warnings"]) == 1
+        assert "Frontmatter" in res["warnings"][0]
+
+        manifest = load_classification_manifest(repo)
+        assert "杂项文档/环境规范说明.md" in manifest
+        assert manifest["杂项文档/环境规范说明.md"].kind == "experience"
+        assert manifest["杂项文档/环境规范说明.md"].note == "人工归类"
+
+        # Partial update omitting `note` preserves the existing note cleanly
+        apply_document_classifications(
+            cfg,
+            store,
+            items=[{"doc_id": "杂项文档/环境规范说明.md", "kind": "meta"}],
+        )
+        assert load_classification_manifest(repo)["杂项文档/环境规范说明.md"].note == "人工归类"
+        assert store.get_document("杂项文档/环境规范说明.md").doc_kind == "meta"  # type: ignore[union-attr]
+        assert store.get_document("杂项文档/环境规范说明.md").category == ""  # type: ignore[union-attr]
+
+        # Subsequent full force reindex preserves manifest classification
+        reindex_repository(cfg, store, force=True)
+        assert store.get_document("杂项文档/环境规范说明.md").doc_kind == "meta"  # type: ignore[union-attr]
+
+        # Removing override reverts cleanly back to unclassified in SQLite
+        reset_res = apply_document_classifications(cfg, store, remove_doc_ids=["杂项文档/环境规范说明.md"])
+        assert reset_res["removed_count"] == 1
+        assert store.get_document("杂项文档/环境规范说明.md").doc_kind == "unclassified"  # type: ignore[union-attr]
+
+
 def test_parser_full_frontmatter_override_and_multiline_tags(tmp_path: Path) -> None:
     repo = tmp_path / "fm_repo"
     repo.mkdir()
@@ -244,7 +364,6 @@ def test_parser_full_frontmatter_override_and_multiline_tags(tmp_path: Path) -> 
         """---
 title: Avoid Defensive Over-Engineering in Codex
 kind: experience
-category: agent-guidance
 summary: Keep error handling minimal and fail fast instead of wrapping every helper in broad try/except blocks.
 conditions: Applies to Codex sessions editing internal Python/Java modules.
 source: Local Codex review 2026-11-24
@@ -265,21 +384,21 @@ Full details here.
     doc = parse_markdown_file(md, repo, cfg)
 
     assert doc.doc_kind == "experience"
-    assert doc.category == "agent-guidance"
+    assert doc.category == ""  # category feature disabled when no experience_root is set
     assert doc.title == "Avoid Defensive Over-Engineering in Codex"
     assert "fail fast" in doc.summary
     assert "Codex sessions" in doc.conditions
     assert doc.source_line == "Local Codex review 2026-11-24"
     assert doc.verification_status == "verified"
-    assert doc.tags == ["agent-guidance", "codex", "style"]
+    assert doc.tags == ["codex", "style"]
 
 
 def test_parser_english_natural_markdown_zero_frontmatter(tmp_path: Path) -> None:
     repo = tmp_path / "plain_en"
-    (repo / "backend").mkdir(parents=True)
+    (repo / "backend" / "spring").mkdir(parents=True)
     (repo / "README.md").write_text("# My Notes\n", encoding="utf-8")
     (repo / "AGENTS.md").write_text("# Rules\n", encoding="utf-8")
-    note = repo / "backend" / "spring-transaction-proxy.md"
+    note = repo / "backend" / "spring" / "spring-transaction-proxy.md"
     note.write_text(
         """# Spring @Transactional Self-Invocation Pitfall
 
@@ -299,7 +418,9 @@ Source: Payment service incident #42.
         repo_path=str(repo),
         db_path=str(tmp_path / "index.db"),
         schema_profile=layout.schema_profile,
+        experience_root=layout.experience_root,
         experience_dirs=layout.experience_dirs,
+        template_root=layout.template_root,
         template_dirs=layout.template_dirs,
     )
 
@@ -307,17 +428,34 @@ Source: Payment service incident #42.
         res = reindex_repository(cfg, store)
         assert res.total_files == 3
 
-        doc = store.get_document("backend/spring-transaction-proxy.md")
+        doc = store.get_document("backend/spring/spring-transaction-proxy.md")
         assert doc is not None
-        assert doc.doc_kind == "experience"
-        assert doc.category == "backend"
+        # Custom folder `backend/` is not a conventional experience dir -> starts `unclassified`
+        assert doc.doc_kind == "unclassified"
+        assert doc.category == ""
         assert "AOP proxy" in doc.summary
         assert "Spring Boot 3.x" in doc.conditions
         assert doc.verification_status == "verified"
         assert "incident #42" in doc.source_line
 
-        hits = store.search_fts("Spring Transactional proxy", doc_kinds=("experience",))
-        assert hits and hits[0].doc_id == "backend/spring-transaction-proxy.md"
+        hits = store.search_fts("Spring Transactional proxy", doc_kinds=("experience", "template", "unclassified"))
+        assert hits and hits[0].doc_id == "backend/spring/spring-transaction-proxy.md"
+
+        # 1. Auxiliary experience_dirs auto-tags as `experience` WITHOUT enabling category
+        cfg_aux = cfg.model_copy(update={"experience_dirs": ["backend"]})
+        res_aux = reindex_repository(cfg_aux, store)
+        assert res_aux.updated == 1
+        aux_doc = store.get_document("backend/spring/spring-transaction-proxy.md")
+        assert aux_doc is not None and aux_doc.doc_kind == "experience" and aux_doc.category == ""
+
+        # 2. Canonical experience_root enables 1-level subfolder category (`spring`) and can be toggled OFF
+        cfg_root = cfg.model_copy(update={"experience_root": "backend", "experience_dirs": []})
+        reindex_repository(cfg_root, store)
+        assert store.get_document("backend/spring/spring-transaction-proxy.md").category == "spring"  # type: ignore[union-attr]
+
+        cfg_root_off = cfg_root.model_copy(update={"experience_categories_enabled": False})
+        reindex_repository(cfg_root_off, store)
+        assert store.get_document("backend/spring/spring-transaction-proxy.md").category == ""  # type: ignore[union-attr]
 
 
 def test_empty_or_missing_db_auto_builds_index_across_search_mcp_and_web(tmp_path: Path) -> None:
@@ -379,3 +517,29 @@ def test_empty_or_missing_db_auto_builds_index_across_search_mcp_and_web(tmp_pat
     finally:
         service.close()
         store.close()
+
+
+def test_parser_resilient_to_utf8_bom_gbk_and_md_directories(tmp_path: Path) -> None:
+    repo = tmp_path / "edge_repo"
+    (repo / "weird.md").mkdir(parents=True)
+    (repo / "weird.md" / "bom.md").write_bytes(
+        "\ufeff---\nkind: template\ntitle: BOM Template\n---\n# Ignored\n\nBody.\n".encode("utf-8")
+    )
+    (repo / "legacy_gbk.md").write_bytes("# 中文 GBK 文档\n\nGBK 正文内容。\n".encode("gbk"))
+
+    cfg = ExpHubConfig(
+        repo_path=str(repo),
+        db_path=str(tmp_path / "edge.db"),
+        experience_root="",
+        experience_dirs=[],
+    )
+    with ExpHubStore(cfg.resolved_db_path()) as store:
+        res = reindex_repository(cfg, store)
+        assert res.total_files == 2
+        bom_doc = store.get_document("weird.md/bom.md")
+        assert bom_doc is not None
+        assert bom_doc.doc_kind == "template"
+        assert bom_doc.title == "BOM Template"
+        gbk_doc = store.get_document("legacy_gbk.md")
+        assert gbk_doc is not None
+        assert "GBK" in gbk_doc.title

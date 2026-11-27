@@ -140,6 +140,15 @@ def create_web_app(
     async def api_config_unload_embedder(_: Request) -> JSONResponse:
         return JSONResponse(service.unload_embedder())
 
+    async def api_probe_repo(request: Request) -> JSONResponse:
+        repo_path = request.query_params.get("path", "").strip()
+        if not repo_path:
+            return JSONResponse({"error": "请先输入本地仓库路径"}, status_code=400)
+        try:
+            return JSONResponse(service.probe_repository(repo_path))
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
     async def api_onboard(request: Request) -> JSONResponse:
         payload = await request.json()
         repo_path = str(payload.get("repo_path", "")).strip()
@@ -147,7 +156,34 @@ def create_web_app(
         if not repo_path:
             return JSONResponse({"error": "请输入本地 Markdown 经验库目录路径"}, status_code=400)
         try:
-            return JSONResponse(service.onboard_repository(repo_path, embedder_mode=embedder_mode))
+            return JSONResponse(
+                service.onboard_repository(
+                    repo_path,
+                    embedder_mode=embedder_mode,
+                    experience_root=payload.get("experience_root"),
+                    template_root=payload.get("template_root"),
+                    experience_dirs=payload.get("experience_dirs"),
+                    template_dirs=payload.get("template_dirs"),
+                    experience_categories_enabled=payload.get("experience_categories_enabled"),
+                    template_categories_enabled=payload.get("template_categories_enabled"),
+                    use_form_dirs=bool(payload.get("use_form_dirs", False)),
+                )
+            )
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
+    async def api_classifications_get(_: Request) -> JSONResponse:
+        return JSONResponse(service.get_classifications())
+
+    async def api_classifications_update(request: Request) -> JSONResponse:
+        payload = await request.json()
+        try:
+            return JSONResponse(
+                service.update_classifications(
+                    items=payload.get("items"),
+                    remove_doc_ids=payload.get("remove_doc_ids"),
+                )
+            )
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
 
@@ -235,7 +271,10 @@ def create_web_app(
         Route("/api/config", api_config_get, methods=["GET"]),
         Route("/api/config", api_config_update, methods=["POST"]),
         Route("/api/config/unload-embedder", api_config_unload_embedder, methods=["POST"]),
+        Route("/api/probe-repo", api_probe_repo, methods=["GET"]),
         Route("/api/onboard", api_onboard, methods=["POST"]),
+        Route("/api/classifications", api_classifications_get, methods=["GET"]),
+        Route("/api/classifications/update", api_classifications_update, methods=["POST"]),
         Route("/api/graph", api_graph, methods=["GET"]),
         Route("/api/reindex", api_reindex, methods=["POST"]),
         Route("/api/sync-preview", api_sync_preview, methods=["GET"]),

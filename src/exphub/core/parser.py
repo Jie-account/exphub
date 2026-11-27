@@ -8,9 +8,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, Literal
 
+from exphub.core.classification import ClassificationOverride, normalize_doc_id
 from exphub.core.config import ExpHubConfig, to_posix_relpath
 
-DocKind = Literal["experience", "template", "meta"]
+DocKind = Literal["experience", "template", "meta", "unclassified"]
+ClassificationSource = Literal["canonical_root", "frontmatter", "manifest", "convention", "unclassified"]
 LinkKind = Literal["internal", "external_url", "external_path", "anchor"]
 
 _VALID_DOC_KINDS: set[str] = {"experience", "template", "meta"}
@@ -161,46 +163,132 @@ def _path_under_dir(rel_path: str, folder: str) -> bool:
     return rel_path == normalized or rel_path.startswith(normalized + "/")
 
 
+def extract_headings(text: str, *, max_headings: int = 12, max_level: int = 2) -> list[str]:
+    """Extract compact Markdown heading outline (default H1/H2) for progressive disclosure."""
+    _, body = _parse_frontmatter(text)
+    headings: list[str] = []
+    for match in _HEADING_RE.finditer(body):
+        level = len(match.group(1))
+        if level > max_level:
+            continue
+        heading = _strip_inline_markdown(match.group(2))
+        if heading:
+            headings.append(f"{'#' * level} {heading}")
+            if len(headings) >= max_headings:
+                break
+    return headings
+
+
+def canonical_root_subparts(rel_path: str, root_dir: str) -> list[str] | None:
+    """Return path segments relative to `root_dir` if `rel_path` resides inside it, else None."""
+    norm_root = root_dir.strip().replace("\\", "/").strip("/")
+    if not norm_root or norm_root == ".":
+        return None
+    norm_rel = normalize_doc_id(rel_path)
+    prefix = norm_root + "/"
+    if not norm_rel.startswith(prefix):
+        return None
+    return norm_rel[len(prefix) :].split("/")
+
+
+def _derive_root_category(sub_parts: list[str], categories_enabled: bool) -> str:
+    """Derive 1-level folder category inside a canonical root (`root` when placed directly under root)."""
+    if not categories_enabled:
+        return ""
+    if len(sub_parts) <= 1:
+        return "root"
+    return sub_parts[0]
+
+
 def _classify_document(
     rel_path: str,
     config: ExpHubConfig,
     meta: dict[str, str | list[str]],
-) -> tuple[DocKind, str]:
-    parts = rel_path.split("/")
+    classification_overrides: dict[str, ClassificationOverride] | None = None,
+) -> tuple[DocKind, str, ClassificationSource, str | None]:
+    normalized_rel = normalize_doc_id(rel_path)
+    parts = normalized_rel.split("/")
     filename = parts[-1].lower()
+    is_nav = filename in _INDEX_FILENAMES
 
-    # Infer default category from path structure
-    default_category = "general"
-    if len(parts) >= 2:
-        first_dir = parts[0]
-        if first_dir in config.experience_dirs and first_dir != ".":
-            default_category = parts[1] if len(parts) >= 3 else first_dir
-        else:
-            default_category = first_dir
-
-    explicit_category = _meta_str(meta, "category")
     explicit_kind = _meta_str(meta, "kind", "doc_kind").lower()
     if explicit_kind == "index":
         # Smooth backward compatibility for external repos declaring legacy `kind: index`
         explicit_kind = "meta"
-    if explicit_kind in _VALID_DOC_KINDS:
-        return explicit_kind, (explicit_category or default_category)  # type: ignore[return-value]
+    frontmatter_kind = explicit_kind if explicit_kind in _VALID_DOC_KINDS else None
 
-    if filename in _INDEX_FILENAMES:
-        cat = explicit_category or (parts[1] if len(parts) >= 3 and parts[0] in config.experience_dirs else (parts[0] if len(parts) > 1 else "root"))
-        return "meta", cat
+    exp_root = config.clean_experience_root()
+    tpl_root = config.clean_template_root()
+    exp_sub = canonical_root_subparts(normalized_rel, exp_root)
+    tpl_sub = canonical_root_subparts(normalized_rel, tpl_root)
 
-    if any(_path_under_dir(rel_path, tdir) for tdir in config.template_dirs if tdir not in ("", ".")):
-        return "template", (explicit_category or parts[0])
+    # 1. Canonical roots (exclusive, authoritative container; README/index remain navigation exceptions)
+    if exp_sub is not None and not is_nav:
+        return (
+            "experience",
+            _derive_root_category(exp_sub, config.effective_experience_categories_enabled()),
+            "canonical_root",
+            frontmatter_kind,
+        )
+    if tpl_sub is not None and not is_nav:
+        return (
+            "template",
+            _derive_root_category(tpl_sub, config.effective_template_categories_enabled()),
+            "canonical_root",
+            frontmatter_kind,
+        )
+
+    # 2. Conventional navigation files (README.md / index.md) unless explicit Frontmatter overrides
+    if is_nav and frontmatter_kind is None:
+        return "meta", "", "convention", None
+
+    # 3. Explicit YAML Frontmatter (outside canonical roots; category feature requires canonical root)
+    if frontmatter_kind is not None:
+        return (
+            frontmatter_kind,  # type: ignore[return-value]
+            "",
+            "frontmatter",
+            frontmatter_kind,
+        )
+
+    # 4. Explicit repository manifest (<repo>/.exphub/classification.toml)
+    override = (classification_overrides or {}).get(normalized_rel)
+    if override is not None and override.kind in _VALID_DOC_KINDS:
+        return (
+            override.kind,  # type: ignore[return-value]
+            "",
+            "manifest",
+            None,
+        )
+
+    # 5. Auxiliary tagging directories (active only when canonical root for that kind is NOT set)
+    if not tpl_root and any(
+        _path_under_dir(normalized_rel, tdir) for tdir in config.template_dirs if tdir.strip() not in ("", ".")
+    ):
+        return "template", "", "convention", None
 
     root_meta_names = {name.strip().lower() for name in config.meta_files if name.strip()}
     if len(parts) == 1 and filename in root_meta_names:
-        return "meta", (explicit_category or "root")
+        return "meta", "", "convention", None
 
-    if any(_path_under_dir(rel_path, edir) for edir in config.experience_dirs):
-        return "experience", (explicit_category or default_category)
+    if not exp_root and any(
+        _path_under_dir(normalized_rel, edir) for edir in config.experience_dirs if edir.strip()
+    ):
+        return "experience", "", "convention", None
 
-    return "meta", (explicit_category or "root")
+    # 6. Unmatched documents remain explicitly `unclassified`
+    return "unclassified", "", "unclassified", None
+
+
+def inspect_document_classification(
+    rel_path: str,
+    config: ExpHubConfig,
+    content: str,
+    classification_overrides: dict[str, ClassificationOverride] | None = None,
+) -> tuple[DocKind, str, ClassificationSource, str | None]:
+    """Compute effective (doc_kind, category, source, frontmatter_kind) for any document."""
+    meta, _ = _parse_frontmatter(content)
+    return _classify_document(rel_path, config, meta, classification_overrides)
 
 
 def _strip_inline_markdown(text: str) -> str:
@@ -353,16 +441,40 @@ def _extract_links(body: str, file_path: Path, repo_root: Path) -> list[ParsedLi
     return links
 
 
-def parse_markdown_file(file_path: Path, repo_root: Path, config: ExpHubConfig) -> ParsedDocument:
-    """Parse a single Markdown file using Frontmatter-first + bilingual heuristic fallback."""
+def read_markdown_text(file_path: Path) -> str:
+    """Read Markdown text safely: UTF-8 (stripping BOM) first, graceful GB18030/replace fallback."""
+    raw = file_path.read_bytes()
+    for encoding in ("utf-8-sig", "gb18030"):
+        try:
+            return raw.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", errors="replace")
+
+
+def parse_markdown_file(
+    file_path: Path,
+    repo_root: Path,
+    config: ExpHubConfig,
+    *,
+    classification_overrides: dict[str, ClassificationOverride] | None = None,
+) -> ParsedDocument:
+    """Parse a single Markdown file using canonical_root > Frontmatter > manifest > aux > unclassified."""
+    from exphub.core.classification import load_classification_manifest
+
     resolved_file = file_path.resolve()
     rel_path = to_posix_relpath(resolved_file, repo_root)
-    content = resolved_file.read_text(encoding="utf-8")
+    content = read_markdown_text(resolved_file)
     content_hash = compute_content_hash(content)
     mtime = resolved_file.stat().st_mtime
 
+    resolved_overrides = (
+        load_classification_manifest(repo_root)
+        if classification_overrides is None
+        else classification_overrides
+    )
     meta, body = _parse_frontmatter(content)
-    doc_kind, category = _classify_document(rel_path, config, meta)
+    doc_kind, category, _, _ = _classify_document(rel_path, config, meta, resolved_overrides)
 
     h1_match = _H1_RE.search(body)
     title = _meta_str(meta, "title") or (h1_match.group(1).strip() if h1_match else resolved_file.stem)
@@ -404,10 +516,12 @@ def parse_markdown_file(file_path: Path, repo_root: Path, config: ExpHubConfig) 
 
 
 def scan_markdown_files(repo_root: Path, config: ExpHubConfig) -> Iterable[Path]:
-    """Yield all Markdown files under repo_root, skipping ignored directories."""
+    """Yield all Markdown files under repo_root, skipping ignored directories and non-files."""
     ignored = set(config.ignored_dirs)
     root = repo_root.resolve()
     for path in sorted(root.rglob("*.md")):
+        if not path.is_file():
+            continue
         rel_parts = path.relative_to(root).parts[:-1]
         if any(part in ignored for part in rel_parts):
             continue

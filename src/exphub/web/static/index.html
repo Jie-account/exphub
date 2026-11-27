@@ -381,6 +381,7 @@
         <button class="active" data-tab="overview">运行总览</button>
         <button data-tab="search">经验检索</button>
         <button data-tab="graph">知识图谱</button>
+        <button data-tab="classify" id="nav-tab-classify">文档分类</button>
         <button data-tab="lint">质量体检</button>
         <button data-tab="guidance">Agent 指令</button>
         <button data-tab="sync">接入与同步</button>
@@ -398,20 +399,69 @@
         <span>欢迎使用 ExpHub · 首次接入本地 Markdown 知识库</span>
         <span class="pill">零命令行开箱</span>
       </h2>
-      <div class="sub-hint" style="margin:0 0 12px;">输入任意本地 Markdown 笔记或经验库目录，系统将自动探测目录结构、解析风格与质检预设，并完成首轮建索引。</div>
-      <div class="search-bar" style="margin-bottom:6px;flex-wrap:wrap;">
-        <input type="text" id="onboard-repo-input" placeholder="例如：E:\workspace\my-notes 或 /Users/you/obsidian-vault" />
+      <div class="sub-hint" style="margin:0 0 10px;">
+        输入本地目录后可点「探测建议」预填候选目录，也可全部留空直接接入（未匹配文档进入「待分类」由你或 Agent 批量整理）。
+      </div>
+      <div class="search-bar" style="margin-bottom:10px;flex-wrap:wrap;">
+        <input type="text" id="onboard-repo-input" placeholder="仓库根目录，如：E:\workspace\my-notes 或 /Users/you/obsidian-vault" />
+        <button class="btn secondary" id="btn-onboard-probe" type="button">探测建议目录</button>
         <select id="onboard-mode-select" style="min-width:190px;">
           <option value="none">纯词法检索 (none · 推荐快速体验)</option>
           <option value="local">本地语义混合 (local · ONNX)</option>
         </select>
-        <button class="btn" id="btn-onboard-submit">自动探测并接入</button>
+        <button class="btn" id="btn-onboard-submit">确认并接入</button>
       </div>
+      <div class="two-col" style="margin-bottom:8px;gap:12px;">
+        <div class="settings-section" style="padding:10px 12px;">
+          <div class="settings-section-title">
+            <span>唯一集中目录（可选 · 默认开启分类）</span>
+          </div>
+          <div class="sub-hint" style="margin:0;font-size:11px;">
+            配置后代表<strong>放且仅放该类正文（且以后所有该类文档只能放这里）</strong>，最多嵌套 1 层子目录作为 category，直接放目录根下为 <code>root</code>。
+          </div>
+          <div class="two-col" style="margin-bottom:0;gap:8px;">
+            <div class="field-row">
+              <label for="onboard-exp-root">唯一经验目录</label>
+              <input type="text" id="onboard-exp-root" placeholder="留空表示不限制，如：经验" />
+            </div>
+            <div class="field-row">
+              <label for="onboard-tpl-root">唯一模板目录</label>
+              <input type="text" id="onboard-tpl-root" placeholder="留空表示不限制，如：复用材料" />
+            </div>
+          </div>
+        </div>
+        <div class="settings-section" style="padding:10px 12px;">
+          <div class="settings-section-title">
+            <span>辅助打标目录（未配唯一目录时可选）</span>
+          </div>
+          <div class="sub-hint" style="margin:0;font-size:11px;">
+            支持多个目录（逗号分隔），仅用于<strong>辅助自动打标</strong>，不限制其他位置存放该类文档，<strong>不开启 category 分类功能</strong>。
+          </div>
+          <div class="two-col" style="margin-bottom:0;gap:8px;">
+            <div class="field-row">
+              <label for="onboard-exp-dirs">经验辅助目录</label>
+              <input type="text" id="onboard-exp-dirs" placeholder="如：notes, backend/lessons" />
+            </div>
+            <div class="field-row">
+              <label for="onboard-tpl-dirs">模板辅助目录</label>
+              <input type="text" id="onboard-tpl-dirs" placeholder="如：templates, snippets" />
+            </div>
+          </div>
+        </div>
+      </div>
+      <div id="onboard-probe-hint" class="mono" style="color:var(--accent);margin-bottom:4px;"></div>
       <div id="onboard-err" class="mono" style="color:var(--red);"></div>
     </div>
 
     <!-- Tab 1: Overview -->
     <section id="tab-overview" class="tab active">
+      <div id="overview-unclassified-callout" class="callout-warn" style="display:none;margin-bottom:14px;">
+        <span id="overview-unclassified-text"></span>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button class="btn secondary" id="btn-overview-copy-classify" style="padding:5px 10px;font-size:12px;">复制 Agent 分类提示词</button>
+          <button class="btn" id="btn-overview-goto-classify" style="padding:5px 10px;font-size:12px;">前往文档分类</button>
+        </div>
+      </div>
       <div class="kpi-grid" id="kpi-grid"></div>
       <div class="two-col">
         <div class="card">
@@ -439,10 +489,11 @@
     <section id="tab-search" class="tab">
       <div class="search-bar">
         <input type="text" id="search-input" placeholder="输入中文、英文或报错关键词检索经验与模板，如：Gradle 缓存 / 会话行动记录模板" />
-        <select id="search-kind" style="min-width:165px;">
-          <option value="">经验与模板（默认）</option>
-          <option value="experience">仅经验条目</option>
+        <select id="search-kind" style="min-width:175px;">
+          <option value="">经验、模板与待分类（默认）</option>
+          <option value="experience">仅经验正文</option>
           <option value="template">仅复用模板</option>
+          <option value="unclassified">仅待分类</option>
           <option value="meta">仅仓库元数据</option>
           <option value="all">全部文档</option>
         </select>
@@ -479,6 +530,56 @@
         <div class="graph-canvas-wrap">
           <svg id="graph-svg" viewBox="0 0 1160 640"></svg>
         </div>
+      </div>
+    </section>
+
+    <!-- Tab 4: Document Classification Manager -->
+    <section id="tab-classify" class="tab">
+      <div class="card" style="margin-bottom:16px;">
+        <h2>
+          <span>文档分类管理</span>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <button class="btn secondary" id="btn-classify-clean-stale" style="display:none;">清理失效条目</button>
+            <button class="btn secondary" id="btn-classify-copy-prompt">复制 Agent 分类提示词</button>
+            <button class="btn" id="btn-classify-refresh">刷新清单</button>
+          </div>
+        </h2>
+        <div class="sub-hint">
+          判定优先级：唯一集中目录锁定 &gt; Frontmatter <code>kind:</code> &gt; <code>.exphub/classification.toml</code> 清单覆盖 &gt; 辅助目录/根文件约定 &gt; 待分类。category 仅在配置唯一集中目录并开启分类时由一级子目录自动派生（直接放目录根下为 <code>root</code>）。
+        </div>
+        <div class="graph-toolbar" style="margin-bottom:10px;">
+          <div class="legend-group" id="classify-kind-chips"></div>
+          <div class="legend-group">
+            <select id="classify-source-filter" style="padding:4px 8px;font-size:12px;">
+              <option value="">全部来源</option>
+              <option value="unclassified">待分类</option>
+              <option value="canonical_root">唯一目录锁定</option>
+              <option value="manifest">清单覆盖 (classification.toml)</option>
+              <option value="convention">辅助目录/根文件约定</option>
+              <option value="frontmatter">Frontmatter</option>
+            </select>
+            <input type="text" id="classify-search-input" placeholder="过滤路径或标题..." style="padding:4px 10px;font-size:12px;width:210px;" />
+          </div>
+        </div>
+        <div id="classify-batch-bar" class="callout-warn" style="display:none;margin-bottom:10px;">
+          <span id="classify-batch-count">已选择 0 篇文档</span>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+            <button class="btn secondary" id="btn-batch-exp" onclick="applyBatchClassification('experience')" style="padding:4px 10px;font-size:12px;">设为经验正文</button>
+            <button class="btn secondary" id="btn-batch-tpl" onclick="applyBatchClassification('template')" style="padding:4px 10px;font-size:12px;">设为复用模板</button>
+            <button class="btn secondary" id="btn-batch-meta" onclick="applyBatchClassification('meta')" style="padding:4px 10px;font-size:12px;">设为仓库元数据</button>
+            <button class="btn secondary" onclick="resetBatchClassification()" style="padding:4px 10px;font-size:12px;">恢复自动规则</button>
+          </div>
+        </div>
+        <div class="mono" id="classify-manifest-meta" style="color:var(--muted);margin-bottom:8px;"></div>
+        <div id="classify-table-wrap"></div>
+      </div>
+
+      <div class="card" id="classify-stale-card" style="display:none;">
+        <h2>
+          <span>失效分类条目（原文件已删除或重命名）</span>
+          <button class="btn secondary" id="btn-classify-clean-stale-2" style="padding:5px 10px;font-size:12px;">一键清理全部</button>
+        </h2>
+        <div id="classify-stale-list"></div>
       </div>
     </section>
 
@@ -683,18 +784,34 @@
               </select>
             </div>
             <div class="field-row">
-              <label for="cfg-exp-dirs">经验目录（逗号分隔）</label>
-              <input type="text" id="cfg-exp-dirs" placeholder="经验" />
+              <label for="cfg-guidance-path">指令源路径（留空走默认）</label>
+              <input type="text" id="cfg-guidance-path" placeholder="<经验库>/.exphub/guidance.toml" />
             </div>
           </div>
           <div class="two-col" style="margin-bottom:0;gap:10px;">
             <div class="field-row">
-              <label for="cfg-tpl-dirs">模板目录（逗号分隔）</label>
-              <input type="text" id="cfg-tpl-dirs" placeholder="复用材料, templates" />
+              <label for="cfg-exp-root">唯一经验目录 (experience_root)</label>
+              <input type="text" id="cfg-exp-root" placeholder="留空不限制，如：经验" />
+              <label style="display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--text);cursor:pointer;margin-top:2px;">
+                <input type="checkbox" id="cfg-exp-cat-enabled" /> <span id="cfg-exp-cat-label">启用经验分类 (category)</span>
+              </label>
             </div>
             <div class="field-row">
-              <label for="cfg-guidance-path">指令源路径（留空走默认）</label>
-              <input type="text" id="cfg-guidance-path" placeholder="<经验库>/.exphub/guidance.toml" />
+              <label for="cfg-tpl-root">唯一模板目录 (template_root)</label>
+              <input type="text" id="cfg-tpl-root" placeholder="留空不限制，如：复用材料" />
+              <label style="display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--text);cursor:pointer;margin-top:2px;">
+                <input type="checkbox" id="cfg-tpl-cat-enabled" /> <span id="cfg-tpl-cat-label">启用模板分类 (category)</span>
+              </label>
+            </div>
+          </div>
+          <div class="two-col" style="margin-bottom:0;gap:10px;">
+            <div class="field-row">
+              <label for="cfg-exp-dirs">经验辅助目录（未设唯一目录时生效，逗号分隔）</label>
+              <input type="text" id="cfg-exp-dirs" placeholder="如：notes, backend/lessons" />
+            </div>
+            <div class="field-row">
+              <label for="cfg-tpl-dirs">模板辅助目录（未设唯一目录时生效，逗号分隔）</label>
+              <input type="text" id="cfg-tpl-dirs" placeholder="如：templates, snippets" />
             </div>
           </div>
           <div class="field-row">
@@ -824,6 +941,10 @@
       return String(str ?? "").replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
     }
 
+    function jsAttr(str) {
+      return esc(String(str ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'"));
+    }
+
     function formatModePill(mode, loaded) {
       if (mode === "none") return "纯词法检索";
       if (mode === "local") return loaded ? "本地语义混合 · 模型就绪" : "本地语义混合 · 模型待机";
@@ -855,25 +976,42 @@
       return t;
     }
 
+    function switchTab(tabName) {
+      document.querySelectorAll("nav button").forEach(b => b.classList.toggle("active", b.dataset.tab === tabName));
+      document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.id === "tab-" + tabName));
+      if (tabName === "lint") loadLintAndRules(false);
+      if (tabName === "graph") loadGraph();
+      if (tabName === "classify") loadClassifications();
+      if (tabName === "guidance") loadGuidance();
+      if (tabName === "sync") loadSyncPreview();
+    }
+
     document.querySelectorAll("nav button").forEach(btn => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll("nav button").forEach(b => b.classList.remove("active"));
-        document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
-        btn.classList.add("active");
-        const tab = btn.dataset.tab;
-        document.getElementById("tab-" + tab).classList.add("active");
-        if (tab === "lint") loadLintAndRules(false);
-        if (tab === "graph") loadGraph();
-        if (tab === "guidance") loadGuidance();
-        if (tab === "sync") loadSyncPreview();
-      });
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
     });
+
+    function updateClassifyNavBadge(unclassifiedCount) {
+      const btn = document.getElementById("nav-tab-classify");
+      if (!btn) return;
+      btn.textContent = unclassifiedCount > 0 ? `文档分类 (${unclassifiedCount})` : "文档分类";
+    }
 
     async function loadOverview() {
       const res = await fetch("/api/overview");
       const data = await res.json();
       const tel = data.telemetry;
       const lint = data.lint_summary;
+      const unclassifiedCount = Number(data.unclassified_count || 0);
+
+      updateClassifyNavBadge(unclassifiedCount);
+      const unclsCallout = document.getElementById("overview-unclassified-callout");
+      if (data.repo_exists && unclassifiedCount > 0) {
+        document.getElementById("overview-unclassified-text").textContent =
+          `当前有 ${unclassifiedCount} 篇文档尚未分类（已暂以低权重纳入默认检索，跳过经验正文质检）。可前往「文档分类」页手动归类，或复制提示词交由 Agent 批量打标。`;
+        unclsCallout.style.display = "flex";
+      } else {
+        unclsCallout.style.display = "none";
+      }
 
       const onboardBanner = document.getElementById("onboarding-banner");
       onboardBanner.style.display = data.repo_exists ? "none" : "block";
@@ -942,8 +1080,8 @@
         ? `<table><thead><tr><th>条目</th><th>分类</th><th>验证状态</th></tr></thead><tbody>` +
           tel.zombie_entries.slice(0, 12).map(z => `
             <tr>
-              <td><a class="clickable" onclick="openDoc('${esc(z.doc_id)}')">${esc(z.title)}</a></td>
-              <td>${esc(z.category)}</td>
+              <td><a class="clickable" onclick="openDoc('${jsAttr(z.doc_id)}')">${esc(z.title)}</a></td>
+              <td>${esc(z.category || "-")}</td>
               <td class="mono">${esc(z.verification_status)}</td>
             </tr>`).join("") + `</tbody></table>`
         : `<div class="mono" style="color:var(--green)">全部经验条目均已被激活使用！</div>`;
@@ -964,6 +1102,7 @@
     function formatDocKindBadge(kind) {
       if (kind === "template") return `<span class="pill" style="background:rgba(167,139,250,0.16);color:var(--purple);border-color:rgba(167,139,250,0.35);">复用模板</span>`;
       if (kind === "meta") return `<span class="pill warn">仓库元数据</span>`;
+      if (kind === "unclassified") return `<span class="pill" style="background:rgba(251,146,60,0.16);color:#fb923c;border-color:rgba(251,146,60,0.4);">待分类</span>`;
       return `<span class="pill ok">经验</span>`;
     }
 
@@ -980,12 +1119,12 @@
         (data.fallback_reason ? ` · 提示：${data.fallback_reason}` : "");
       document.getElementById("search-results").innerHTML = data.hits.length
         ? data.hits.map(h => `
-            <div class="hit-card" onclick="openDoc('${esc(h.doc_id)}')">
+            <div class="hit-card" onclick="openDoc('${jsAttr(h.doc_id)}')">
               <div class="hit-title" style="display:flex;align-items:center;gap:8px;">
                 ${formatDocKindBadge(h.doc_kind)}
                 <span>${esc(h.title)}</span>
               </div>
-              <div class="hit-meta mono">${esc(h.doc_id)} · ${esc(h.category)} · ${esc(h.verification_status)} · 得分 ${h.score} (${esc(h.match_sources.join(" + "))})</div>
+              <div class="hit-meta mono">${esc(h.doc_id)}${h.category ? ` · ${esc(h.category)}` : ""} · ${esc(h.verification_status)} · 得分 ${h.score} (${esc(h.match_sources.join(" + "))})</div>
               <div class="hit-summary">${esc(h.summary)}</div>
               ${h.conditions ? `<div class="hit-cond">适用条件：${esc(h.conditions)}</div>` : ""}
             </div>`).join("")
@@ -1173,12 +1312,13 @@
 
     // Knowledge Graph
     const GRAPH_KIND_META = {
-      meta:       { label: "仓库元数据", color: "#fbbf24", bg: "rgba(251,191,36,0.12)" },
-      experience: { label: "经验正文",   color: "#34d399", bg: "rgba(52,211,153,0.12)" },
-      template:   { label: "复用模板",   color: "#a78bfa", bg: "rgba(167,139,250,0.12)" },
+      meta:         { label: "仓库元数据", color: "#fbbf24", bg: "rgba(251,191,36,0.12)" },
+      experience:   { label: "经验正文",   color: "#34d399", bg: "rgba(52,211,153,0.12)" },
+      template:     { label: "复用模板",   color: "#a78bfa", bg: "rgba(167,139,250,0.12)" },
+      unclassified: { label: "待分类",     color: "#fb923c", bg: "rgba(251,146,60,0.12)" },
     };
     let graphCache = null;
-    const graphEnabledKinds = { meta: true, experience: true, template: true };
+    const graphEnabledKinds = { meta: true, experience: true, template: true, unclassified: true };
 
     async function loadGraph() {
       const res = await fetch("/api/graph");
@@ -1186,10 +1326,17 @@
 
       const catSelect = document.getElementById("graph-cat-filter");
       const currentCat = catSelect.value;
-      const cats = [...new Set(graphCache.nodes.filter(n => n.kind === "experience").map(n => n.category))].sort();
-      catSelect.innerHTML = `<option value="">全部分类 (${cats.length})</option>` +
-        cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
-      if (cats.includes(currentCat)) catSelect.value = currentCat;
+      const cats = [...new Set(graphCache.nodes.filter(n => n.kind === "experience" && n.category).map(n => n.category))].sort();
+      const showCats = Boolean(graphCache.experience_categories_enabled) && cats.length > 0;
+      catSelect.style.display = showCats ? "inline-block" : "none";
+      if (showCats) {
+        catSelect.innerHTML = `<option value="">全部分类 (${cats.length})</option>` +
+          cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+        catSelect.value = cats.includes(currentCat) ? currentCat : "";
+      } else {
+        catSelect.innerHTML = `<option value="">全部分类</option>`;
+        catSelect.value = "";
+      }
 
       renderGraphLegend();
       renderGraphSvg();
@@ -1197,9 +1344,11 @@
 
     function renderGraphLegend() {
       if (!graphCache) return;
-      const counts = { meta: 0, experience: 0, template: 0 };
+      const counts = { meta: 0, experience: 0, template: 0, unclassified: 0 };
       graphCache.nodes.forEach(n => { if (counts[n.kind] !== undefined) counts[n.kind]++; });
-      document.getElementById("graph-legend").innerHTML = Object.entries(GRAPH_KIND_META).map(([kind, meta]) => `
+      document.getElementById("graph-legend").innerHTML = Object.entries(GRAPH_KIND_META)
+        .filter(([kind]) => kind !== "unclassified" || counts.unclassified > 0)
+        .map(([kind, meta]) => `
         <span class="legend-chip ${graphEnabledKinds[kind] ? "" : "off"}" onclick="toggleGraphKind('${kind}')">
           <span class="legend-dot" style="background:${meta.color}"></span>
           <span>${esc(meta.label)}</span>
@@ -1248,15 +1397,17 @@
         1: visibleNodes.filter(n => n.tier === 1).sort((a, b) => a.category.localeCompare(b.category)),
         2: visibleNodes.filter(n => n.tier === 2),
         3: visibleNodes.filter(n => n.tier === 3).sort((a, b) => a.label.localeCompare(b.label)),
+        4: visibleNodes.filter(n => n.tier === 4).sort((a, b) => a.label.localeCompare(b.label)),
       };
       const TIER_META = {
         0: { title: "仓库元数据", weight: 0.78 },
         1: { title: "索引导航", weight: 1.0 },
         2: { title: "经验正文", weight: 1.82 },
         3: { title: "复用模板", weight: 1.05 },
+        4: { title: "待分类", weight: 1.0 },
       };
 
-      const activeTiers = [0, 1, 2, 3].filter(t => tierLists[t].length > 0);
+      const activeTiers = [0, 1, 2, 3, 4].filter(t => tierLists[t].length > 0);
       const svg = document.getElementById("graph-svg");
       if (activeTiers.length === 0) {
         svg.setAttribute("viewBox", `0 0 ${CANVAS_W} 240`);
@@ -1270,34 +1421,56 @@
       const headers = [];
       let maxEndY = 320;
 
-      // Special clean 2-column masonry layout for flat repositories containing only experience entries
+      const useExpGroups = Boolean(graphCache.experience_categories_enabled) &&
+        tierLists[2].some(n => Boolean(n.category));
+
+      // Special clean layout for flat repositories containing only experience entries
       if (activeTiers.length === 1 && activeTiers[0] === 2) {
-        const byCat = {};
-        tierLists[2].forEach(n => { (byCat[n.category] = byCat[n.category] || []).push(n); });
-        const sortedCats = Object.keys(byCat).sort((a, b) => byCat[b].length - byCat[a].length || a.localeCompare(b));
-        const colCount = sortedCats.length >= 2 ? 2 : 1;
-        const usableW = CANVAS_W - PAD_X * 2 - COL_GAP * (colCount - 1);
-        const colW = Math.floor(usableW / colCount);
-        const colY = Array(colCount).fill(TOP_Y + 6);
-        for (let c = 0; c < colCount; c++) {
-          const cx = PAD_X + c * (colW + COL_GAP);
-          headers.push({ x: cx, w: colW, title: colCount === 1 ? "经验正文" : `经验正文 · 分栏 ${c + 1}` });
-        }
-        sortedCats.forEach(cat => {
-          const targetCol = colCount === 1 ? 0 : (colY[0] <= colY[1] ? 0 : 1);
-          const cx = PAD_X + targetCol * (colW + COL_GAP);
-          const items = byCat[cat].sort((a, b) => (b.heat || 0) - (a.heat || 0) || a.label.localeCompare(b.label));
-          const boxTop = colY[targetCol];
-          let y = boxTop + 28;
-          items.forEach(n => {
-            pos[n.id] = { x: cx + 10, y, w: colW - 20, h: NODE_H, tier: 2 };
-            y += NODE_H + 8;
+        if (useExpGroups) {
+          const byCat = {};
+          tierLists[2].forEach(n => { const k = n.category || "root"; (byCat[k] = byCat[k] || []).push(n); });
+          const sortedCats = Object.keys(byCat).sort((a, b) => byCat[b].length - byCat[a].length || a.localeCompare(b));
+          const colCount = sortedCats.length >= 2 ? 2 : 1;
+          const usableW = CANVAS_W - PAD_X * 2 - COL_GAP * (colCount - 1);
+          const colW = Math.floor(usableW / colCount);
+          const colY = Array(colCount).fill(TOP_Y + 6);
+          for (let c = 0; c < colCount; c++) {
+            const cx = PAD_X + c * (colW + COL_GAP);
+            headers.push({ x: cx, w: colW, title: colCount === 1 ? "经验正文" : `经验正文 · 分栏 ${c + 1}` });
+          }
+          sortedCats.forEach(cat => {
+            const targetCol = colCount === 1 ? 0 : (colY[0] <= colY[1] ? 0 : 1);
+            const cx = PAD_X + targetCol * (colW + COL_GAP);
+            const items = byCat[cat].sort((a, b) => (b.heat || 0) - (a.heat || 0) || a.label.localeCompare(b.label));
+            const boxTop = colY[targetCol];
+            let y = boxTop + 28;
+            items.forEach(n => {
+              pos[n.id] = { x: cx + 10, y, w: colW - 20, h: NODE_H, tier: 2 };
+              y += NODE_H + 8;
+            });
+            const boxHeight = (y - boxTop) + 6;
+            groupBoxes.push({ x: cx, y: boxTop, w: colW, h: boxHeight, label: `${cat} (${items.length})` });
+            colY[targetCol] = y + 16;
           });
-          const boxHeight = (y - boxTop) + 6;
-          groupBoxes.push({ x: cx, y: boxTop, w: colW, h: boxHeight, label: `${cat} (${items.length})` });
-          colY[targetCol] = y + 16;
-        });
-        maxEndY = Math.max(maxEndY, ...colY);
+          maxEndY = Math.max(maxEndY, ...colY);
+        } else {
+          const items = [...tierLists[2]].sort((a, b) => (b.heat || 0) - (a.heat || 0) || a.label.localeCompare(b.label));
+          const colCount = items.length >= 8 ? 2 : 1;
+          const usableW = CANVAS_W - PAD_X * 2 - COL_GAP * (colCount - 1);
+          const colW = Math.floor(usableW / colCount);
+          const colY = Array(colCount).fill(TOP_Y + 12);
+          for (let c = 0; c < colCount; c++) {
+            const cx = PAD_X + c * (colW + COL_GAP);
+            headers.push({ x: cx, w: colW, title: colCount === 1 ? "经验正文" : `经验正文 · 分栏 ${c + 1}` });
+          }
+          items.forEach((n, idx) => {
+            const targetCol = colCount === 1 ? 0 : (idx % colCount);
+            const cx = PAD_X + targetCol * (colW + COL_GAP);
+            pos[n.id] = { x: cx, y: colY[targetCol], w: colW, h: NODE_H, tier: 2 };
+            colY[targetCol] += NODE_H + NODE_GAP + 2;
+          });
+          maxEndY = Math.max(maxEndY, ...colY.map(v => v + 24));
+        }
       } else {
         // Adaptive N-column layout hiding any empty tiers cleanly
         const totalWeight = activeTiers.reduce((acc, t) => acc + TIER_META[t].weight, 0);
@@ -1315,16 +1488,19 @@
 
         activeTiers.forEach(t => {
           const g = colGeom[t];
-          if (t !== 2) {
+          if (t !== 2 || !useExpGroups) {
             let y = TOP_Y + 12;
-            tierLists[t].forEach(n => {
+            const list = t === 2
+              ? [...tierLists[2]].sort((a, b) => (b.heat || 0) - (a.heat || 0) || a.label.localeCompare(b.label))
+              : tierLists[t];
+            list.forEach(n => {
               pos[n.id] = { x: g.x, y, w: g.w, h: NODE_H, tier: t };
               y += NODE_H + NODE_GAP + 4;
             });
             maxEndY = Math.max(maxEndY, y + 30);
           } else {
             const byCat = {};
-            tierLists[2].forEach(n => { (byCat[n.category] = byCat[n.category] || []).push(n); });
+            tierLists[2].forEach(n => { const k = n.category || "root"; (byCat[k] = byCat[k] || []).push(n); });
             const sortedCats = Object.keys(byCat).sort((a, b) => byCat[b].length - byCat[a].length || a.localeCompare(b));
             let y2 = TOP_Y + 6;
             sortedCats.forEach(cat => {
@@ -1434,7 +1610,7 @@
             <circle cx="${p.x + 12}" cy="${p.y + p.h / 2}" r="4.2" fill="${meta.color}"/>
             <text x="${p.x + 22}" y="${p.y + 19}" fill="#e2e8f0" font-size="12">${esc(label)}</text>
             ${heatBadge}
-            <title>${esc(n.id)}&#10;类型: ${esc(meta.label)} | 分类: ${esc(n.category)} | 入度: ${n.in_degree} | 出度: ${n.out_degree} | 命中热度: ${n.heat}</title>
+            <title>${esc(n.id)}&#10;类型: ${esc(meta.label)}${n.category ? ` | 分类: ${esc(n.category)}` : ""} | 入度: ${n.in_degree} | 出度: ${n.out_degree} | 命中热度: ${n.heat}</title>
           </g>`;
       }).join("");
 
@@ -1474,9 +1650,10 @@
         const namePart = node.label === node.id
           ? `<strong>${esc(node.id)}</strong>`
           : `<strong>${esc(node.label)}</strong> · ${esc(node.id)}`;
+        const tagPart = node.category ? `${esc(meta.label)} | ${esc(node.category)}` : esc(meta.label);
         document.getElementById("graph-inspector").innerHTML =
           `<span>${namePart}</span>` +
-          `<span>[${esc(meta.label)} | ${esc(node.category)}] 被引用=${node.in_degree} · 引用=${node.out_degree} · 热度=${node.heat}</span>`;
+          `<span>[${tagPart}] 被引用=${node.in_degree} · 引用=${node.out_degree} · 热度=${node.heat}</span>`;
       }
     }
 
@@ -1838,16 +2015,59 @@
       repoPill.className = "pill " + (data.repo_exists ? "ok" : "warn");
 
       document.getElementById("cfg-schema-profile").value = cfg.schema_profile || "generic";
+      document.getElementById("cfg-exp-root").value = cfg.experience_root || "";
+      document.getElementById("cfg-tpl-root").value = cfg.template_root || "";
+      document.getElementById("cfg-exp-cat-enabled").checked = Boolean(cfg.experience_categories_enabled);
+      document.getElementById("cfg-tpl-cat-enabled").checked = Boolean(cfg.template_categories_enabled);
       document.getElementById("cfg-exp-dirs").value = (cfg.experience_dirs || []).join(", ");
       document.getElementById("cfg-tpl-dirs").value = (cfg.template_dirs || []).join(", ");
       document.getElementById("cfg-meta-files").value = (cfg.meta_files || []).join(", ");
       document.getElementById("cfg-guidance-path").value = cfg.guidance_path || "";
+      syncSettingsRootControls();
 
       const needsEmbed = Boolean(
         data.needs_vector_reindex ||
-        (cfg.embedder.mode !== "none" && data.total_documents > 0 && data.cached_vectors === 0)
+        (cfg.embedder.mode !== "none" && data.total_documents > 0 && data.cached_vectors < data.total_documents)
       );
       document.getElementById("settings-reindex-callout").style.display = needsEmbed ? "flex" : "none";
+    }
+
+    function syncSettingsRootControls() {
+      const hasExpRoot = Boolean(document.getElementById("cfg-exp-root").value.trim());
+      const hasTplRoot = Boolean(document.getElementById("cfg-tpl-root").value.trim());
+
+      const expCatCb = document.getElementById("cfg-exp-cat-enabled");
+      const expCatLbl = document.getElementById("cfg-exp-cat-label");
+      expCatCb.disabled = !hasExpRoot;
+      if (!hasExpRoot) expCatCb.checked = false;
+      expCatLbl.textContent = hasExpRoot ? "启用经验分类 (category，默认开启)" : "需先配置唯一经验目录才能启用分类";
+      expCatLbl.style.color = hasExpRoot ? "var(--text)" : "var(--muted)";
+
+      const tplCatCb = document.getElementById("cfg-tpl-cat-enabled");
+      const tplCatLbl = document.getElementById("cfg-tpl-cat-label");
+      tplCatCb.disabled = !hasTplRoot;
+      if (!hasTplRoot) tplCatCb.checked = false;
+      tplCatLbl.textContent = hasTplRoot ? "启用模板分类 (category，默认开启)" : "需先配置唯一模板目录才能启用分类";
+      tplCatLbl.style.color = hasTplRoot ? "var(--text)" : "var(--muted)";
+
+      const expDirsInput = document.getElementById("cfg-exp-dirs");
+      expDirsInput.disabled = hasExpRoot;
+      expDirsInput.placeholder = hasExpRoot ? "已配置唯一经验目录，辅助目录不生效" : "如：notes, backend/lessons";
+
+      const tplDirsInput = document.getElementById("cfg-tpl-dirs");
+      tplDirsInput.disabled = hasTplRoot;
+      tplDirsInput.placeholder = hasTplRoot ? "已配置唯一模板目录，辅助目录不生效" : "如：templates, snippets";
+    }
+
+    function syncOnboardingRootControls() {
+      const hasExpRoot = Boolean(document.getElementById("onboard-exp-root").value.trim());
+      const hasTplRoot = Boolean(document.getElementById("onboard-tpl-root").value.trim());
+      const expDirs = document.getElementById("onboard-exp-dirs");
+      const tplDirs = document.getElementById("onboard-tpl-dirs");
+      expDirs.disabled = hasExpRoot;
+      tplDirs.disabled = hasTplRoot;
+      expDirs.placeholder = hasExpRoot ? "已设唯一经验目录，辅助目录无需填写" : "如：notes, backend/lessons";
+      tplDirs.placeholder = hasTplRoot ? "已设唯一模板目录，辅助目录无需填写" : "如：templates, snippets";
     }
 
     async function openSettingsDrawer() {
@@ -1870,12 +2090,18 @@
       errBox.style.display = "none";
       toastBox.style.display = "none";
 
+      const expRoot = document.getElementById("cfg-exp-root").value.trim();
+      const tplRoot = document.getElementById("cfg-tpl-root").value.trim();
       const payload = {
         repo_path: document.getElementById("cfg-repo-path").value.trim(),
         guidance_path: document.getElementById("cfg-guidance-path").value.trim(),
         schema_profile: document.getElementById("cfg-schema-profile").value,
-        experience_dirs: document.getElementById("cfg-exp-dirs").value,
-        template_dirs: document.getElementById("cfg-tpl-dirs").value,
+        experience_root: expRoot,
+        template_root: tplRoot,
+        experience_categories_enabled: expRoot ? document.getElementById("cfg-exp-cat-enabled").checked : true,
+        template_categories_enabled: tplRoot ? document.getElementById("cfg-tpl-cat-enabled").checked : true,
+        experience_dirs: expRoot ? [] : document.getElementById("cfg-exp-dirs").value,
+        template_dirs: tplRoot ? [] : document.getElementById("cfg-tpl-dirs").value,
         meta_files: document.getElementById("cfg-meta-files").value,
         embedder: {
           mode: selectedEmbedderMode,
@@ -1907,6 +2133,8 @@
       toastBox.textContent = "配置已保存至 config.toml 并热生效！";
       toastBox.style.display = "block";
       loadOverview();
+      if (document.getElementById("tab-classify").classList.contains("active")) loadClassifications();
+      if (document.getElementById("tab-graph").classList.contains("active")) loadGraph();
       if (document.getElementById("tab-sync").classList.contains("active")) loadSyncPreview();
       if (document.getElementById("tab-guidance").classList.contains("active")) loadGuidance();
     }
@@ -1931,6 +2159,305 @@
       const cfgRes = await fetch("/api/config");
       renderSettingsFromState(await cfgRes.json());
       loadOverview();
+      if (document.getElementById("tab-classify").classList.contains("active")) loadClassifications();
+    }
+
+    // Document Classification Management Tab
+    let classifyCache = null;
+    let classifyKindFilter = "";
+    const classifySelectedIds = new Set();
+
+    function formatSourceBadge(source) {
+      if (source === "canonical_root") return `<span class="pill" style="background:rgba(52,211,153,0.16);color:var(--green);border-color:rgba(52,211,153,0.35);">唯一目录锁定</span>`;
+      if (source === "frontmatter") return `<span class="pill" style="background:rgba(56,189,248,0.16);color:var(--accent);border-color:rgba(56,189,248,0.35);">Frontmatter</span>`;
+      if (source === "manifest") return `<span class="pill ok">清单覆盖</span>`;
+      if (source === "convention") return `<span class="pill muted">辅助/根约定</span>`;
+      return `<span class="pill" style="background:rgba(251,146,60,0.16);color:#fb923c;border-color:rgba(251,146,60,0.4);">待分类</span>`;
+    }
+
+    function updateClassifyBatchBar() {
+      const bar = document.getElementById("classify-batch-bar");
+      const count = classifySelectedIds.size;
+      if (count > 0) {
+        document.getElementById("classify-batch-count").textContent = `已选择 ${count} 篇文档`;
+        const hasExpRoot = Boolean(classifyCache && classifyCache.experience_root);
+        const hasTplRoot = Boolean(classifyCache && classifyCache.template_root);
+        const expBtn = document.getElementById("btn-batch-exp");
+        const tplBtn = document.getElementById("btn-batch-tpl");
+        expBtn.disabled = hasExpRoot;
+        expBtn.title = hasExpRoot ? `已配置唯一经验目录「${classifyCache.experience_root}」，请将经验文件移入该目录` : "";
+        tplBtn.disabled = hasTplRoot;
+        tplBtn.title = hasTplRoot ? `已配置唯一模板目录「${classifyCache.template_root}」，请将模板文件移入该目录` : "";
+        bar.style.display = "flex";
+      } else {
+        bar.style.display = "none";
+      }
+    }
+
+    function toggleClassifySelect(docId, checked) {
+      if (checked) classifySelectedIds.add(docId);
+      else classifySelectedIds.delete(docId);
+      updateClassifyBatchBar();
+    }
+
+    function toggleClassifySelectAll(checked) {
+      document.querySelectorAll(".cls-row-check").forEach(cb => {
+        cb.checked = checked;
+        const id = cb.dataset.docId;
+        if (checked) classifySelectedIds.add(id);
+        else classifySelectedIds.delete(id);
+      });
+      updateClassifyBatchBar();
+    }
+
+    function setClassifyKindFilter(kind) {
+      classifyKindFilter = kind;
+      classifySelectedIds.clear();
+      renderClassifications();
+    }
+
+    async function loadClassifications(notify = false) {
+      const res = await fetch("/api/classifications");
+      classifyCache = await res.json();
+      classifySelectedIds.clear();
+      renderClassifications();
+      if (notify) {
+        showToast(`分类清单已刷新 · 共 ${classifyCache.total_documents} 篇（待分类 ${classifyCache.counts_by_kind.unclassified || 0} 篇）`, "ok");
+      }
+    }
+
+    function renderClassifications() {
+      if (!classifyCache) return;
+      const counts = classifyCache.counts_by_kind || {};
+      const unclsCount = Number(counts.unclassified || 0);
+      updateClassifyNavBadge(unclsCount);
+
+      const chipDefs = [
+        { k: "", label: "全部", count: classifyCache.total_documents || 0, color: "#94a3b8" },
+        { k: "unclassified", label: "待分类", count: counts.unclassified || 0, color: "#fb923c" },
+        { k: "experience", label: "经验正文", count: counts.experience || 0, color: "#34d399" },
+        { k: "template", label: "复用模板", count: counts.template || 0, color: "#a78bfa" },
+        { k: "meta", label: "仓库元数据", count: counts.meta || 0, color: "#fbbf24" },
+      ];
+      document.getElementById("classify-kind-chips").innerHTML = chipDefs.map(c => `
+        <span class="legend-chip ${classifyKindFilter === c.k ? "" : "off"}" onclick="setClassifyKindFilter('${c.k}')">
+          <span class="legend-dot" style="background:${c.color}"></span>
+          <span>${esc(c.label)}</span>
+          <span class="mono" style="color:var(--muted)">(${c.count})</span>
+        </span>
+      `).join("");
+
+      const stale = classifyCache.stale_entries || [];
+      const staleBtn = document.getElementById("btn-classify-clean-stale");
+      const staleCard = document.getElementById("classify-stale-card");
+      if (stale.length > 0) {
+        staleBtn.textContent = `清理失效条目 (${stale.length})`;
+        staleBtn.style.display = "inline-flex";
+        staleCard.style.display = "block";
+        document.getElementById("classify-stale-list").innerHTML =
+          `<table><thead><tr><th>原路径</th><th>记录类型</th><th>备注</th><th>操作</th></tr></thead><tbody>` +
+          stale.map(s => `
+            <tr>
+              <td class="mono">${esc(s.doc_id)}</td>
+              <td>${formatDocKindBadge(s.kind)}</td>
+              <td class="mono">${esc(s.note || "-")}</td>
+              <td><button class="btn secondary" style="padding:3px 9px;font-size:12px;" onclick="removeSingleClassification('${esc(s.doc_id)}')">移除</button></td>
+            </tr>`).join("") + `</tbody></table>`;
+      } else {
+        staleBtn.style.display = "none";
+        staleCard.style.display = "none";
+      }
+
+      const expRoot = classifyCache.experience_root || "";
+      const tplRoot = classifyCache.template_root || "";
+      const expSummary = expRoot
+        ? `唯一经验目录：${expRoot}/（分类${classifyCache.experience_categories_enabled ? "开启" : "关闭"}）`
+        : `经验辅助目录：[${(classifyCache.experience_dirs || []).join(", ") || "无"}]（分类关闭）`;
+      const tplSummary = tplRoot
+        ? `唯一模板目录：${tplRoot}/（分类${classifyCache.template_categories_enabled ? "开启" : "关闭"}）`
+        : `模板辅助目录：[${(classifyCache.template_dirs || []).join(", ") || "无"}]（分类关闭）`;
+      document.getElementById("classify-manifest-meta").textContent = `${expSummary} · ${tplSummary}`;
+
+      const sourceFilter = document.getElementById("classify-source-filter").value;
+      const q = document.getElementById("classify-search-input").value.trim().toLowerCase();
+      const filtered = (classifyCache.documents || []).filter(d => {
+        if (classifyKindFilter && d.doc_kind !== classifyKindFilter) return false;
+        if (sourceFilter && d.classification_source !== sourceFilter) return false;
+        if (q && !d.rel_path.toLowerCase().includes(q) && !d.title.toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      const wrap = document.getElementById("classify-table-wrap");
+      if (!filtered.length) {
+        wrap.innerHTML = `<div class="mono" style="color:var(--muted);padding:12px 0;">当前筛选条件下暂无文档。</div>`;
+        updateClassifyBatchBar();
+        return;
+      }
+
+      wrap.innerHTML =
+        `<table><thead><tr>` +
+        `<th style="width:28px;"><input type="checkbox" onchange="toggleClassifySelectAll(this.checked)" /></th>` +
+        `<th>文档路径</th>` +
+        `<th style="width:160px;">文档类型</th>` +
+        `<th style="width:130px;">分类 (只读)</th>` +
+        `<th style="width:118px;">判定来源</th>` +
+        `<th style="width:155px;">操作</th>` +
+        `</tr></thead><tbody>` +
+        filtered.map(d => {
+          const lockedByRoot = Boolean(d.locked_by_root);
+          const lockedByFm = !lockedByRoot && Boolean(d.frontmatter_kind);
+          const locked = lockedByRoot || lockedByFm;
+          const checked = classifySelectedIds.has(d.doc_id) ? "checked" : "";
+          const blockExp = Boolean(expRoot) && !lockedByRoot;
+          const blockTpl = Boolean(tplRoot) && !lockedByRoot;
+
+          let kindSelect = "";
+          if (lockedByRoot) {
+            kindSelect = `${formatDocKindBadge(d.doc_kind)}`;
+          } else if (lockedByFm) {
+            kindSelect = `${formatDocKindBadge(d.doc_kind)} <span class="mono" style="color:var(--muted);font-size:11px;" title="该文档顶部 YAML Frontmatter 已显式声明 kind，优先级高于清单">FM 锁定</span>`;
+          } else {
+            kindSelect = `<select class="inline-select" onchange="saveSingleClassification('${jsAttr(d.doc_id)}', this.value)">
+                 ${d.doc_kind === "unclassified" ? `<option value="unclassified" selected>待分类</option>` : ""}
+                 <option value="experience" ${d.doc_kind === "experience" ? "selected" : ""} ${blockExp ? "disabled" : ""}>${blockExp ? "经验正文（须放唯一目录内）" : "经验正文"}</option>
+                 <option value="template" ${d.doc_kind === "template" ? "selected" : ""} ${blockTpl ? "disabled" : ""}>${blockTpl ? "复用模板（须放唯一目录内）" : "复用模板"}</option>
+                 <option value="meta" ${d.doc_kind === "meta" ? "selected" : ""}>仓库元数据</option>
+               </select>`;
+          }
+          const catCell = d.category
+            ? `<span class="mono">${esc(d.category)}</span>`
+            : `<span class="mono" style="color:var(--muted);">-</span>`;
+          const resetBtn = d.has_manifest_override
+            ? `<button class="btn secondary" style="padding:3px 8px;font-size:12px;" onclick="removeSingleClassification('${jsAttr(d.doc_id)}')">恢复自动</button>`
+            : "";
+          return `
+            <tr>
+              <td>${locked ? "" : `<input type="checkbox" class="cls-row-check" data-doc-id="${esc(d.doc_id)}" ${checked} onchange="toggleClassifySelect('${jsAttr(d.doc_id)}', this.checked)" />`}</td>
+              <td>
+                <a class="clickable mono" onclick="openDoc('${jsAttr(d.doc_id)}')">${esc(d.rel_path)}</a>
+                ${d.manifest_note ? `<div class="mono" style="color:var(--muted);font-size:11px;margin-top:2px;">备注：${esc(d.manifest_note)}</div>` : ""}
+              </td>
+              <td>${kindSelect}</td>
+              <td>${catCell}</td>
+              <td>${formatSourceBadge(d.classification_source)}</td>
+              <td style="display:flex;gap:6px;align-items:center;">
+                ${resetBtn}
+                <button class="btn secondary" style="padding:3px 8px;font-size:12px;" onclick="revealFile('${jsAttr(d.doc_id)}')">定位</button>
+              </td>
+            </tr>`;
+        }).join("") + `</tbody></table>`;
+      updateClassifyBatchBar();
+    }
+
+    async function sendClassificationUpdate(payload, successMsg) {
+      const res = await fetch("/api/classifications/update", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast("更新分类失败：" + (data.error || "unknown"), "err");
+        loadClassifications(false);
+        return;
+      }
+      classifyCache = data.classifications;
+      classifySelectedIds.clear();
+      renderClassifications();
+      loadOverview();
+      if (data.warnings && data.warnings.length) {
+        showToast(data.warnings[0], "warn");
+      } else {
+        showToast(successMsg, "ok");
+      }
+    }
+
+    async function saveSingleClassification(docId, kind) {
+      if (kind === "unclassified") return;
+      await sendClassificationUpdate({ items: [{ doc_id: docId, kind }] }, `已保存「${docId}」为 ${kind} 并刷入 SQLite`);
+    }
+
+    async function removeSingleClassification(docId) {
+      await sendClassificationUpdate({ remove_doc_ids: [docId] }, `已移除「${docId}」的清单覆盖并恢复自动规则`);
+    }
+
+    async function applyBatchClassification(kind) {
+      const ids = [...classifySelectedIds];
+      if (!ids.length) return;
+      const items = ids.map(id => ({ doc_id: id, kind }));
+      await sendClassificationUpdate({ items }, `已批量将 ${ids.length} 篇文档设为 ${kind} 并刷入 SQLite`);
+    }
+
+    async function resetBatchClassification() {
+      const ids = [...classifySelectedIds];
+      if (!ids.length) return;
+      await sendClassificationUpdate({ remove_doc_ids: ids }, `已批量恢复 ${ids.length} 篇文档为自动规则`);
+    }
+
+    async function cleanStaleClassifications() {
+      if (!classifyCache || !(classifyCache.stale_entries || []).length) return;
+      const ids = classifyCache.stale_entries.map(s => s.doc_id);
+      await sendClassificationUpdate({ remove_doc_ids: ids }, `已清理 ${ids.length} 条失效分类记录`);
+    }
+
+    async function copyClassifyPromptForAgent() {
+      if (!classifyCache) {
+        const res = await fetch("/api/classifications");
+        classifyCache = await res.json();
+      }
+      const uncls = (classifyCache.documents || []).filter(d => d.doc_kind === "unclassified");
+      const listPreview = uncls.length
+        ? uncls.slice(0, 30).map((d, i) => `${i + 1}. \`${d.rel_path}\``).join("\n")
+        : "（当前没有待分类文档，你也可以审阅全库分类是否正确。）";
+      const rootNotes = [];
+      if (classifyCache.experience_root) {
+        rootNotes.push(`- 已配置唯一经验目录 \`${classifyCache.experience_root}/\`（目录外文档不能直接标为 experience，如需归入经验请移至 \`${classifyCache.experience_root}/<分类>/\` 或 \`${classifyCache.experience_root}/\`，最多嵌套 1 层文件夹）。`);
+      }
+      if (classifyCache.template_root) {
+        rootNotes.push(`- 已配置唯一模板目录 \`${classifyCache.template_root}/\`（目录外文档不能直接标为 template，如需归入模板请移至该目录内，最多嵌套 1 层文件夹）。`);
+      }
+      const prompt = [
+        "请协助整理当前 ExpHub 经验库的文档类型：",
+        "1. 先调用 `list_documents(doc_kind='unclassified', include_outline=True)` 获取所有待分类文档的标题、摘要与 H1/H2 提纲（如有模糊文档再按需调 `get_experience_detail` 查看全文）；",
+        "2. 将每篇文档归类为 `experience`（可复用经验）、`template`（复用模板）或 `meta`（仓库元数据/规范说明）；",
+        ...rootNotes,
+        "3. 向我展示分类建议清单并确认后，调用 `classify_documents(items=[...])` 将结果持久化到 `.exphub/classification.toml` 并即时刷入 SQLite（无需改动原 Markdown 文件）；",
+        "4. 完成后调用 `lint_experience_base` 复检确认通过。",
+        "",
+        `当前待分类文档（共 ${uncls.length} 篇）：`,
+        listPreview,
+      ].join("\n");
+      try {
+        await navigator.clipboard.writeText(prompt);
+        showToast(`已复制 Agent 分类提示词（含 ${uncls.length} 篇待分类文档）`, "ok");
+      } catch (_) {
+        showToast("剪贴板写入失败，请检查权限", "warn");
+      }
+    }
+
+    async function probeOnboardingRepo() {
+      const errEl = document.getElementById("onboard-err");
+      const hintEl = document.getElementById("onboard-probe-hint");
+      const repoPath = document.getElementById("onboard-repo-input").value.trim();
+      errEl.textContent = "";
+      hintEl.textContent = "";
+      if (!repoPath) {
+        errEl.textContent = "请先填写本地 Markdown 仓库路径。";
+        return;
+      }
+      const res = await fetch("/api/probe-repo?path=" + encodeURIComponent(repoPath));
+      const data = await res.json();
+      if (!res.ok) {
+        errEl.textContent = data.error || "探测失败";
+        return;
+      }
+      const d = data.detected;
+      document.getElementById("onboard-exp-root").value = d.experience_root || "";
+      document.getElementById("onboard-tpl-root").value = d.template_root || "";
+      document.getElementById("onboard-exp-dirs").value = (d.experience_dirs || []).join(", ");
+      document.getElementById("onboard-tpl-dirs").value = (d.template_dirs || []).join(", ");
+      syncOnboardingRootControls();
+      hintEl.textContent = `已预填建议（子目录：${(data.subfolders || []).join(", ") || "无"}）— 请确认是否符合唯一目录/辅助目录要求，不需要可直接清空。`;
     }
 
     async function submitOnboarding() {
@@ -1938,18 +2465,30 @@
       const btn = document.getElementById("btn-onboard-submit");
       const repoPath = document.getElementById("onboard-repo-input").value.trim();
       const mode = document.getElementById("onboard-mode-select").value;
+      const expRoot = document.getElementById("onboard-exp-root").value.trim();
+      const tplRoot = document.getElementById("onboard-tpl-root").value.trim();
+      const expDirs = expRoot ? "" : document.getElementById("onboard-exp-dirs").value.trim();
+      const tplDirs = tplRoot ? "" : document.getElementById("onboard-tpl-dirs").value.trim();
       errEl.textContent = "";
       if (!repoPath) {
         errEl.textContent = "请先填写本地 Markdown 仓库路径。";
         return;
       }
       btn.disabled = true;
-      btn.textContent = "正在探测并建索引...";
+      btn.textContent = "正在建索引...";
       try {
         const res = await fetch("/api/onboard", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ repo_path: repoPath, embedder_mode: mode }),
+          body: JSON.stringify({
+            repo_path: repoPath,
+            embedder_mode: mode,
+            experience_root: expRoot,
+            template_root: tplRoot,
+            experience_dirs: expDirs,
+            template_dirs: tplDirs,
+            use_form_dirs: true,
+          }),
         });
         const data = await res.json();
         if (!res.ok) {
@@ -1957,23 +2496,56 @@
           return;
         }
         document.getElementById("onboarding-banner").style.display = "none";
+        const unclsMsg = data.unclassified_count > 0 ? `，其中 ${data.unclassified_count} 篇待分类` : "";
         showToast(
-          `接入完成！已识别风格 ${data.detected.schema_profile}，索引 ${data.reindex.total_files} 篇文档（${data.reindex.latency_ms} ms）`,
-          "ok"
+          `接入完成！已识别风格 ${data.detected.schema_profile}，索引 ${data.reindex.total_files} 篇文档${unclsMsg}（${data.reindex.latency_ms} ms）`,
+          data.unclassified_count > 0 ? "warn" : "ok"
         );
         loadOverview();
         if (document.getElementById("tab-graph").classList.contains("active")) loadGraph();
+        if (document.getElementById("tab-classify").classList.contains("active")) loadClassifications();
         if (document.getElementById("tab-lint").classList.contains("active")) loadLintAndRules(false);
         if (document.getElementById("tab-guidance").classList.contains("active")) loadGuidance();
         if (document.getElementById("tab-sync").classList.contains("active")) loadSyncPreview();
       } finally {
         btn.disabled = false;
-        btn.textContent = "自动探测并接入";
+        btn.textContent = "确认并接入";
       }
     }
 
+    document.getElementById("btn-onboard-probe").addEventListener("click", probeOnboardingRepo);
     document.getElementById("btn-onboard-submit").addEventListener("click", submitOnboarding);
     document.getElementById("onboard-repo-input").addEventListener("keydown", e => { if (e.key === "Enter") submitOnboarding(); });
+    document.getElementById("onboard-exp-root").addEventListener("input", syncOnboardingRootControls);
+    document.getElementById("onboard-tpl-root").addEventListener("input", syncOnboardingRootControls);
+    document.getElementById("cfg-exp-root").addEventListener("input", () => {
+      const has = Boolean(document.getElementById("cfg-exp-root").value.trim());
+      if (has && document.getElementById("cfg-exp-cat-enabled").disabled) {
+        document.getElementById("cfg-exp-cat-enabled").checked = true;
+      }
+      syncSettingsRootControls();
+    });
+    document.getElementById("cfg-tpl-root").addEventListener("input", () => {
+      const has = Boolean(document.getElementById("cfg-tpl-root").value.trim());
+      if (has && document.getElementById("cfg-tpl-cat-enabled").disabled) {
+        document.getElementById("cfg-tpl-cat-enabled").checked = true;
+      }
+      syncSettingsRootControls();
+    });
+    document.getElementById("btn-overview-goto-classify").addEventListener("click", () => switchTab("classify"));
+    document.getElementById("btn-overview-copy-classify").addEventListener("click", copyClassifyPromptForAgent);
+    document.getElementById("btn-classify-refresh").addEventListener("click", () => loadClassifications(true));
+    document.getElementById("btn-classify-copy-prompt").addEventListener("click", copyClassifyPromptForAgent);
+    document.getElementById("btn-classify-clean-stale").addEventListener("click", cleanStaleClassifications);
+    document.getElementById("btn-classify-clean-stale-2").addEventListener("click", cleanStaleClassifications);
+    document.getElementById("classify-source-filter").addEventListener("change", () => {
+      classifySelectedIds.clear();
+      renderClassifications();
+    });
+    document.getElementById("classify-search-input").addEventListener("input", () => {
+      classifySelectedIds.clear();
+      renderClassifications();
+    });
     document.getElementById("btn-open-settings").addEventListener("click", openSettingsDrawer);
     document.getElementById("btn-sync-settings-shortcut").addEventListener("click", openSettingsDrawer);
     document.getElementById("settings-close").addEventListener("click", closeSettingsDrawer);

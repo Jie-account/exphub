@@ -1,43 +1,49 @@
 # ExpHub
 
-面向多编码智能体（Coding Harness）的本地个人经验与引导生命周期管理引擎。
+面向多编码智能体（Coding Harness）的本地个人经验与引导生命周期管理引擎（**v0.4.3**）。
 
-以现有 **Git + Markdown 经验库**为单一真相源（零侵入、零数据锁死），围绕三大对称 SPI 扩展架构构建：
-- **`Embedder` SPI**：SQLite 中英混合 FTS5 + 可插拔 `none / local / api` 语义向量 + RRF 融合（`local` 模式内置按需懒加载、闲置 TTL 自动释放内存与自动降级 FTS5）；
-- **`LintRule` SPI + 声明式规则引擎**：内置原子规则（断链、孤儿条目、字段完整、零依赖词法查重、语义查重）支持动态开关/调参，可通过 `config.toml` 动态增删自定义规则，并提供 `generic` / `zh-k-rules` / `none` 预设集；
-- **`HarnessAdapter` SPI**：首期内置 `CodexAdapter`（幂等 `AGENTS.md` + TOML MCP 配置）与 `AntigravityAdapter`（`.agent/skills/exphub/SKILL.md` + JSON MCP 配置），可低成本接入更多角色/Harness；
-- **渐进展开 MCP Server（MCP SDK v2）**：握手阶段动态注入受控长度的经验库元数据地图，提供 `search_experiences`、`get_experience_detail`、`get_entry_template`、`lint_experience_base`、`record_feedback`、`get_index_status`。
+以现有 **Git + Markdown 经验库**为单一真相源（零侵入、零数据锁死），围绕三大对称 SPI 扩展架构与原生桌面工作台构建：
+- **`Embedder` SPI**：SQLite 中英混合 FTS5 + 可插拔 `none / local / api` 语义向量 + RRF 融合（`local` 模式内置按需懒加载、闲置 TTL 自动释放内存、缺失索引自动冷启动重建与自动降级 FTS5）；
+- **`LintRule` SPI + 声明式规则引擎**：12 条内置原子规则（断链、外部路径、孤儿条目、字段完整、词法/语义查重、唯一集中目录层级约束 `ROOT-1`、未分类/失效分类清单提示 `CLS-1`/`CLS-2`）支持桌面端就地启停与调级，并可通过 `config.toml` 动态增删自定义规则，提供 `generic` / `zh-k-rules` / `none` 预设集；
+- **`HarnessAdapter` SPI + 个人指令中心**：以 `<repo>/.exphub/guidance.toml` 为单一指令真相源，首期内置 `CodexAdapter`（幂等 `AGENTS.md` + TOML MCP 配置）与 `AntigravityAdapter`（对齐官方 `~/.gemini/config/rules/` 行为准则 + `skills/exphub/SKILL.md` 执行技能 + JSON MCP 配置），支持低成本扩展更多客户端；
+- **通用双轨分类与无侵入清单**：清晰区分**唯一集中目录**（`experience_root` / `template_root`，可选开启 1 层子目录 `category`、直属文件为 `root`）与**多路径辅助打标目录**（`experience_dirs` / `template_dirs`，不限制外部存放、不开启分类）；未匹配文档显式进入 `unclassified`，通过 `<repo>/.exphub/classification.toml` 与 MCP 原子刷入 SQLite（零污染原 Markdown）；
+- **渐进展开 MCP Server（MCP SDK v2）**：8 个高内聚工具（带标准 `ToolAnnotations` 与 `config.toml` `mtime` 自动热重载），握手阶段动态注入受控长度的领域地图、`[Templates]` 复用模板与条件 `[Unclassified]` 提示：`search_experiences`、`get_experience_detail`、`list_documents`、`classify_documents`、`get_entry_template`、`lint_experience_base`、`record_feedback`、`get_index_status`；
+- **零命令行原生桌面客户端**：基于 Starlette + `pywebview`（自动降级 Edge `--app`）+ 纯 Win32 启动卡与零终端启动，提供 7 标签专业工作台（运行总览 / 经验检索 / 知识图谱 / 文档分类 / 质量体检 / Agent 指令 / 接入与同步）+ 右上角「⚙ 设置」抽屉与首启探测接入向导。
 
-## 快速开始（v0.2）
+## 快速开始（v0.4.3）
 
 ```powershell
-# 1. 安装核心依赖与测试依赖
+# 1. 安装核心依赖、开发依赖与可选桌面端/本地语义依赖
 uv sync --extra dev
+uv sync --extra desktop --extra local   # 可选：原生桌面窗口 (pywebview) + 本地 ONNX 语义检索
 
-# 2. 初始化指向你的 Markdown 经验库（自动探测目录布局与规则预设）
-uv run exphub init --repo E:\workspace\项目经验库 --mode none
+# 2. 方式 A：零命令行直接启动桌面端（首启支持「探测建议目录」一键接入任意 Markdown 仓库）
+uv run exphub desktop
+uv run exphub shortcut                  # 生成桌面与开始菜单快捷方式（可右键固定到任务栏）
 
-# 3. 增量构建索引 & 检索经验（渐进摘要卡片）
+# 2. 方式 B：CLI 初始化（支持唯一集中目录 --experience-root / 辅助目录 --experience-dir，或留空自动探测）
+uv run exphub init --repo E:\workspace\项目经验库 --mode local
+# 自定义结构示例：
+# uv run exphub init --repo E:\workspace\my-notes --experience-root lessons --template-dir snippets
+
+# 3. 增量构建索引 & 渐进检索（默认覆盖经验正文、复用模板与待分类文档）
 uv run exphub reindex
 uv run exphub search "Gradle 缓存 移动失败"
 uv run exphub show "经验/工程与环境/Windows下Gradle缓存目录无法移动时怎样处理.md"
 
-# 4. 动态规则 Linter 与模板引导
+# 4. 动态规则 Linter、模板引导与状态查看
 uv run exphub rules
 uv run exphub template
 uv run exphub lint
+uv run exphub status
 
-# 5. 生成/同步 Codex 与 Antigravity 规则及 MCP 配置（默认 dry-run 预览，加 --apply 落盘）
-uv run exphub sync --harness all --project .
+# 5. 个人指令中心与多 Harness 幂等同步（Codex / Antigravity）
+uv run exphub guidance init
+uv run exphub sync --harness all --scope user --apply
 
-# 6. 遥测统计洞察、桌面客户端与快捷方式安装（零黑框原生窗口，支持固定到任务栏）
+# 6. 遥测统计与本地 MCP Server（支持 --default-harness 固化遥测归属）
 uv run exphub stats
 uv run exphub ui
-uv sync --extra desktop         # 安装可选原生桌面窗口依赖 pywebview
-uv run exphub desktop           # 启动单实例桌面客户端（关闭窗口自动停服）
-uv run exphub shortcut          # 生成桌面与开始菜单快捷方式（可右键固定到任务栏）
-
-# 7. 启动本地 MCP Server（支持 --default-harness 固化遥测归属）
 uv run exphub serve-mcp --default-harness codex
 ```
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from exphub.core.linter.base import LintContext, LintFinding, LintRule, ResolvedRuleSpec
-from exphub.core.parser import is_navigation_file
+from exphub.core.parser import canonical_root_subparts, inspect_document_classification, is_navigation_file
 from exphub.core.search import cosine_similarity
 from exphub.core.store import StoredDocument, tokenize_for_fts
 
@@ -433,6 +433,200 @@ class SemanticDuplicateRule(LintRule):
         return findings
 
 
+class UnclassifiedDocumentsRule(LintRule):
+    """Advisory check highlighting documents awaiting explicit classification."""
+
+    @property
+    def rule_id(self) -> str:
+        return "unclassified-documents"
+
+    @property
+    def default_code(self) -> str:
+        return "CLS-1"
+
+    @property
+    def default_severity(self) -> str:  # type: ignore[override]
+        return "info"
+
+    @property
+    def description(self) -> str:
+        return "Flag documents that did not match any convention or classification override."
+
+    def check(self, ctx: LintContext, spec: ResolvedRuleSpec) -> list[LintFinding]:
+        return [
+            LintFinding(
+                rule_id=self.rule_id,
+                code=spec.code,
+                severity=spec.severity,
+                doc_id=doc.doc_id,
+                message="Document is currently unclassified (`doc_kind=unclassified`).",
+                detail="Unclassified files remain searchable with lower weight and skip experience-only lint rules.",
+                suggestion="可在桌面端「文档分类」页手动归类，或让 Agent 调用 `list_documents(doc_kind='unclassified')` 与 `classify_documents` 批量打标。",
+            )
+            for doc in ctx.scoped_documents(("unclassified",))
+        ]
+
+
+class StaleClassificationEntriesRule(LintRule):
+    """Advisory check detecting manifest entries whose target Markdown files no longer exist."""
+
+    @property
+    def rule_id(self) -> str:
+        return "stale-classification-entries"
+
+    @property
+    def default_code(self) -> str:
+        return "CLS-2"
+
+    @property
+    def default_severity(self) -> str:  # type: ignore[override]
+        return "info"
+
+    @property
+    def description(self) -> str:
+        return "Detect stale paths in .exphub/classification.toml pointing to deleted or renamed files."
+
+    def check(self, ctx: LintContext, spec: ResolvedRuleSpec) -> list[LintFinding]:
+        if not ctx.config.repo_path.strip():
+            return []
+        from exphub.core.classification import find_stale_classifications, load_classification_manifest
+
+        repo_root = ctx.config.resolved_repo_path()
+        if not repo_root.exists():
+            return []
+        overrides = load_classification_manifest(repo_root)
+        if not overrides:
+            return []
+        stale = find_stale_classifications(overrides, (doc.rel_path for doc in ctx.documents))
+        findings: list[LintFinding] = []
+        for entry in stale:
+            if ctx.target_doc_ids is not None and entry.doc_id not in ctx.target_doc_ids:
+                continue
+            findings.append(
+                LintFinding(
+                    rule_id=self.rule_id,
+                    code=spec.code,
+                    severity=spec.severity,
+                    doc_id=entry.doc_id,
+                    message=f"Stale classification entry in `.exphub/classification.toml` (kind={entry.kind}).",
+                    detail="Target Markdown file no longer exists in the repository (renamed or deleted).",
+                    suggestion="可在桌面端「文档分类」页一键清理失效条目，或调用 `classify_documents(remove_doc_ids=[...])` 移除。",
+                )
+            )
+        return findings
+
+
+class CanonicalRootStructureRule(LintRule):
+    """Validate single-level nesting and kind consistency when canonical roots are configured."""
+
+    @property
+    def rule_id(self) -> str:
+        return "canonical-root-structure"
+
+    @property
+    def default_code(self) -> str:
+        return "ROOT-1"
+
+    @property
+    def default_severity(self) -> str:  # type: ignore[override]
+        return "warning"
+
+    @property
+    def description(self) -> str:
+        return "Enforce max 1 subfolder level and exclusive kind containment for configured canonical root directories."
+
+    def check(self, ctx: LintContext, spec: ResolvedRuleSpec) -> list[LintFinding]:
+        exp_root = ctx.config.clean_experience_root()
+        tpl_root = ctx.config.clean_template_root()
+        if not exp_root and not tpl_root:
+            ctx.skipped_rules[self.rule_id] = "No canonical experience_root or template_root configured."
+            return []
+
+        findings: list[LintFinding] = []
+        for doc in ctx.scoped_documents():
+            is_nav = is_navigation_file(doc.rel_path)
+            exp_sub = canonical_root_subparts(doc.rel_path, exp_root)
+            tpl_sub = canonical_root_subparts(doc.rel_path, tpl_root)
+            _, _, _, fm_kind = inspect_document_classification(doc.rel_path, ctx.config, doc.content, {})
+
+            if exp_sub is not None and not is_nav:
+                if len(exp_sub) > 2:
+                    findings.append(
+                        LintFinding(
+                            rule_id=self.rule_id,
+                            code=spec.code,
+                            severity=spec.severity,
+                            doc_id=doc.doc_id,
+                            message=f"Nested {len(exp_sub) - 1} levels under canonical experience_root `{exp_root}/` (max 1 subfolder allowed).",
+                            detail=f"Current path `{doc.rel_path}` exceeds the 1-level category folder rule.",
+                            suggestion=f"唯一经验目录 `{exp_root}/` 下仅允许最多嵌套 1 层分类文件夹，请将文件扁平化至 `{exp_root}/{exp_sub[0]}/{exp_sub[-1]}` 或 `{exp_root}/{exp_sub[-1]}`。",
+                        )
+                    )
+                if fm_kind is not None and fm_kind != "experience":
+                    findings.append(
+                        LintFinding(
+                            rule_id=self.rule_id,
+                            code=spec.code,
+                            severity=spec.severity,
+                            doc_id=doc.doc_id,
+                            message=f"Frontmatter `kind: {fm_kind}` conflicts with canonical experience_root `{exp_root}/`.",
+                            detail="Canonical experience_root may only hold experience entries (aside from README/index navigation pages).",
+                            suggestion=f"请将该文档移出 `{exp_root}/`，或移除其顶部冲突的 `kind: {fm_kind}` 声明。",
+                        )
+                    )
+            elif tpl_sub is not None and not is_nav:
+                if len(tpl_sub) > 2:
+                    findings.append(
+                        LintFinding(
+                            rule_id=self.rule_id,
+                            code=spec.code,
+                            severity=spec.severity,
+                            doc_id=doc.doc_id,
+                            message=f"Nested {len(tpl_sub) - 1} levels under canonical template_root `{tpl_root}/` (max 1 subfolder allowed).",
+                            detail=f"Current path `{doc.rel_path}` exceeds the 1-level category folder rule.",
+                            suggestion=f"唯一模板目录 `{tpl_root}/` 下仅允许最多嵌套 1 层分类文件夹，请将文件扁平化至 `{tpl_root}/{tpl_sub[0]}/{tpl_sub[-1]}` 或 `{tpl_root}/{tpl_sub[-1]}`。",
+                        )
+                    )
+                if fm_kind is not None and fm_kind != "template":
+                    findings.append(
+                        LintFinding(
+                            rule_id=self.rule_id,
+                            code=spec.code,
+                            severity=spec.severity,
+                            doc_id=doc.doc_id,
+                            message=f"Frontmatter `kind: {fm_kind}` conflicts with canonical template_root `{tpl_root}/`.",
+                            detail="Canonical template_root may only hold reusable templates (aside from README/index navigation pages).",
+                            suggestion=f"请将该文档移出 `{tpl_root}/`，或移除其顶部冲突的 `kind: {fm_kind}` 声明。",
+                        )
+                    )
+            else:
+                if exp_root and doc.doc_kind == "experience":
+                    findings.append(
+                        LintFinding(
+                            rule_id=self.rule_id,
+                            code=spec.code,
+                            severity=spec.severity,
+                            doc_id=doc.doc_id,
+                            message=f"Experience document lies outside configured canonical experience_root `{exp_root}/`.",
+                            detail="When experience_root is configured, all experience entries must be placed inside it.",
+                            suggestion=f"请将该文件移入 `{exp_root}/`（或其下 1 层分类目录），或在设置中取消唯一经验目录限制。",
+                        )
+                    )
+                if tpl_root and doc.doc_kind == "template":
+                    findings.append(
+                        LintFinding(
+                            rule_id=self.rule_id,
+                            code=spec.code,
+                            severity=spec.severity,
+                            doc_id=doc.doc_id,
+                            message=f"Template document lies outside configured canonical template_root `{tpl_root}/`.",
+                            detail="When template_root is configured, all reusable templates must be placed inside it.",
+                            suggestion=f"请将该文件移入 `{tpl_root}/`（或其下 1 层分类目录），或在设置中取消唯一模板目录限制。",
+                        )
+                    )
+        return findings
+
+
 def builtin_rules() -> list[LintRule]:
     """Return all built-in atomic lint rules."""
     return [
@@ -445,4 +639,7 @@ def builtin_rules() -> list[LintRule]:
         MissingVerificationStatusRule(),
         LexicalDuplicateRule(),
         SemanticDuplicateRule(),
+        CanonicalRootStructureRule(),
+        UnclassifiedDocumentsRule(),
+        StaleClassificationEntriesRule(),
     ]

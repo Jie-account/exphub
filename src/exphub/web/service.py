@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from exphub.adapters import create_default_registry
+from exphub.core.classification import find_stale_classifications, load_classification_manifest
 from exphub.core.config import (
     ExpHubConfig,
     LintConfig,
@@ -18,6 +19,7 @@ from exphub.core.config import (
     normalize_path,
     save_config,
 )
+from exphub.core.embedder import NoneEmbedder
 from exphub.core.guidance import (
     GuidanceRule,
     collect_compiled_guidance,
@@ -28,10 +30,14 @@ from exphub.core.guidance import (
     toggle_guidance_rule,
     upsert_guidance_rule,
 )
-from exphub.core.indexer import ensure_index_populated, reindex_repository
+from exphub.core.indexer import (
+    apply_document_classifications,
+    ensure_index_populated,
+    reindex_repository,
+)
 from exphub.core.linter import resolve_rule_plan, run_lint
-from exphub.core.parser import is_navigation_file
-from exphub.core.search import HybridSearchEngine
+from exphub.core.parser import inspect_document_classification, is_navigation_file
+from exphub.core.search import DEFAULT_SEARCH_KINDS, HybridSearchEngine
 from exphub.core.store import ExpHubStore
 from exphub.core.telemetry import summarize_telemetry
 
@@ -80,6 +86,7 @@ class DashboardService:
             "lint_preset": self.config.lint.preset,
             "embedder_mode": self.config.embedder.mode,
             "embedder_loaded": self.search_engine.embedder.is_loaded,
+            "unclassified_count": self.store.get_unclassified_count(),
             "stats": stats,
             "lint_summary": {
                 "passed": lint_report.passed,
@@ -105,10 +112,10 @@ class DashboardService:
             cleaned_kind = "meta"
         if all_kinds or cleaned_kind == "all":
             doc_kinds: tuple[str, ...] | None = None
-        elif cleaned_kind in ("experience", "template", "meta"):
+        elif cleaned_kind in ("experience", "template", "meta", "unclassified"):
             doc_kinds = (cleaned_kind,)
         else:
-            doc_kinds = ("experience", "template")
+            doc_kinds = DEFAULT_SEARCH_KINDS
         resp = self.search_engine.search(
             query,
             top_k=max(1, min(top_k, 20)),
@@ -214,18 +221,24 @@ class DashboardService:
         """Validate, persist to config.toml, and hot-reload the search engine in place."""
         merged = self.config.model_dump()
 
-        for scalar_key in ("repo_path", "db_path", "guidance_path", "schema_profile"):
+        for scalar_key in ("repo_path", "db_path", "guidance_path", "schema_profile", "experience_root", "template_root"):
             if scalar_key in patch and patch[scalar_key] is not None:
                 merged[scalar_key] = str(patch[scalar_key]).strip()
+
+        for bool_key in ("experience_categories_enabled", "template_categories_enabled"):
+            if bool_key in patch and patch[bool_key] is not None:
+                merged[bool_key] = bool(patch[bool_key])
 
         for list_key in ("experience_dirs", "template_dirs", "meta_files", "ignored_dirs"):
             if list_key in patch and patch[list_key] is not None:
                 raw_val = patch[list_key]
                 if isinstance(raw_val, str):
-                    items = [s.strip() for s in raw_val.split(",") if s.strip()]
+                    items = [s.strip().replace("\\", "/").strip("/") or "." for s in raw_val.split(",") if s.strip()]
+                    if list_key in ("meta_files", "ignored_dirs"):
+                        items = [s.strip() for s in raw_val.split(",") if s.strip()]
                 else:
                     items = [str(s).strip() for s in raw_val if str(s).strip()]
-                if items or list_key in ("template_dirs", "meta_files"):
+                if items or list_key in ("experience_dirs", "template_dirs", "meta_files"):
                     merged[list_key] = items
 
         if isinstance(patch.get("embedder"), dict):
@@ -263,6 +276,17 @@ class DashboardService:
                 lint_cur["overrides"] = lint_patch["overrides"]
             merged["lint"] = lint_cur
 
+        prev_layout = (
+            self.config.repo_path,
+            self.config.clean_experience_root(),
+            self.config.clean_template_root(),
+            self.config.experience_categories_enabled,
+            self.config.template_categories_enabled,
+            tuple(self.config.experience_dirs),
+            tuple(self.config.template_dirs),
+            tuple(self.config.meta_files),
+            self.config.schema_profile,
+        )
         new_config = ExpHubConfig.model_validate(merged)
         save_config(new_config, self.config_path)
 
@@ -276,12 +300,28 @@ class DashboardService:
             old_engine.close()
         self.search_engine = HybridSearchEngine(self.config, self.store)
 
+        new_layout = (
+            new_config.repo_path,
+            new_config.clean_experience_root(),
+            new_config.clean_template_root(),
+            new_config.experience_categories_enabled,
+            new_config.template_categories_enabled,
+            tuple(new_config.experience_dirs),
+            tuple(new_config.template_dirs),
+            tuple(new_config.meta_files),
+            new_config.schema_profile,
+        )
+        if new_layout != prev_layout and new_config.repo_path.strip():
+            repo_root = new_config.resolved_repo_path()
+            if repo_root.exists() and repo_root.is_dir():
+                reindex_repository(new_config, self.store, embedder=NoneEmbedder())
+
         payload = self.get_config()
         payload["saved"] = True
         payload["needs_vector_reindex"] = (
             self.config.embedder.mode != "none"
             and payload["total_documents"] > 0
-            and payload["cached_vectors"] == 0
+            and payload["cached_vectors"] < payload["total_documents"]
         )
         return payload
 
@@ -294,18 +334,97 @@ class DashboardService:
             "embedder_mode": self.config.embedder.mode,
         }
 
+    def probe_repository(self, repo_path: str) -> dict[str, Any]:
+        """Inspect a candidate local directory and suggest canonical roots or auxiliary dirs without saving."""
+        resolved_repo = normalize_path(repo_path)
+        if not resolved_repo.exists() or not resolved_repo.is_dir():
+            raise ValueError(f"目标目录不存在或不是文件夹：{resolved_repo}")
+        detected = detect_repository_layout(resolved_repo)
+        subfolders = sorted(
+            p.name for p in resolved_repo.iterdir() if p.is_dir() and not p.name.startswith(".")
+        )
+        return {
+            "repo_path": str(resolved_repo),
+            "subfolders": subfolders,
+            "detected": {
+                "schema_profile": detected.schema_profile,
+                "lint_preset": detected.lint_preset,
+                "experience_root": detected.experience_root,
+                "template_root": detected.template_root,
+                "experience_dirs": detected.experience_dirs,
+                "template_dirs": detected.template_dirs,
+                "meta_files": detected.meta_files,
+                "reason": detected.reason,
+            },
+        }
+
+    @staticmethod
+    def _clean_optional_dirs(raw_dirs: list[str] | str | None) -> list[str] | None:
+        if raw_dirs is None:
+            return None
+        if isinstance(raw_dirs, str):
+            parts = [s.strip() for s in raw_dirs.split(",") if s.strip()]
+        else:
+            parts = [str(s).strip() for s in raw_dirs if str(s).strip()]
+        if not parts:
+            return []
+        cleaned: list[str] = []
+        for part in parts:
+            norm = part.replace("\\", "/").strip("/")
+            cleaned.append(norm or ".")
+        return cleaned
+
     def onboard_repository(
         self,
         repo_path: str,
         *,
         embedder_mode: str = "none",
+        experience_root: str | None = None,
+        template_root: str | None = None,
+        experience_dirs: list[str] | str | None = None,
+        template_dirs: list[str] | str | None = None,
+        experience_categories_enabled: bool | None = None,
+        template_categories_enabled: bool | None = None,
+        use_form_dirs: bool = False,
     ) -> dict[str, Any]:
-        """Auto-detect repository layout, persist config.toml, hot-reload engine, and build initial index."""
+        """Auto-detect (or apply explicit user-configured) layout, persist config.toml, and build initial index."""
         resolved_repo = normalize_path(repo_path)
         if not resolved_repo.exists() or not resolved_repo.is_dir():
             raise ValueError(f"目标目录不存在或不是文件夹：{resolved_repo}")
 
         detected = detect_repository_layout(resolved_repo)
+        chosen_exp_dirs = self._clean_optional_dirs(experience_dirs)
+        chosen_tpl_dirs = self._clean_optional_dirs(template_dirs)
+
+        if use_form_dirs:
+            effective_exp_root = (experience_root or "").strip()
+            effective_tpl_root = (template_root or "").strip()
+            effective_exp_dirs = [] if effective_exp_root else (chosen_exp_dirs or [])
+            effective_tpl_dirs = [] if effective_tpl_root else (chosen_tpl_dirs or [])
+        else:
+            if experience_root is not None:
+                effective_exp_root = experience_root.strip()
+                effective_exp_dirs = [] if effective_exp_root else (chosen_exp_dirs or [])
+            elif chosen_exp_dirs is not None:
+                effective_exp_root = ""
+                effective_exp_dirs = chosen_exp_dirs
+            else:
+                effective_exp_root = detected.experience_root
+                effective_exp_dirs = detected.experience_dirs
+
+            if template_root is not None:
+                effective_tpl_root = template_root.strip()
+                effective_tpl_dirs = [] if effective_tpl_root else (chosen_tpl_dirs or [])
+            elif chosen_tpl_dirs is not None:
+                effective_tpl_root = ""
+                effective_tpl_dirs = chosen_tpl_dirs
+            else:
+                effective_tpl_root = detected.template_root
+                effective_tpl_dirs = detected.template_dirs
+
+        exp_cat_on = True if experience_categories_enabled is None else bool(experience_categories_enabled)
+        tpl_cat_on = True if template_categories_enabled is None else bool(template_categories_enabled)
+
         embedder_cfg = self.config.embedder.model_copy(update={"mode": embedder_mode})
         new_config = ExpHubConfig.model_validate(
             {
@@ -313,8 +432,12 @@ class DashboardService:
                 "db_path": str(self.store.db_path),
                 "guidance_path": "",
                 "schema_profile": detected.schema_profile,
-                "experience_dirs": detected.experience_dirs,
-                "template_dirs": detected.template_dirs,
+                "experience_root": effective_exp_root,
+                "template_root": effective_tpl_root,
+                "experience_categories_enabled": exp_cat_on,
+                "template_categories_enabled": tpl_cat_on,
+                "experience_dirs": effective_exp_dirs,
+                "template_dirs": effective_tpl_dirs,
                 "meta_files": detected.meta_files,
                 "ignored_dirs": list(self.config.ignored_dirs),
                 "embedder": embedder_cfg.model_dump(),
@@ -339,11 +462,16 @@ class DashboardService:
             "detected": {
                 "schema_profile": detected.schema_profile,
                 "lint_preset": detected.lint_preset,
-                "experience_dirs": detected.experience_dirs,
-                "template_dirs": detected.template_dirs,
+                "experience_root": new_config.clean_experience_root(),
+                "template_root": new_config.clean_template_root(),
+                "experience_categories_enabled": new_config.effective_experience_categories_enabled(),
+                "template_categories_enabled": new_config.effective_template_categories_enabled(),
+                "experience_dirs": new_config.experience_dirs,
+                "template_dirs": new_config.template_dirs,
                 "meta_files": detected.meta_files,
                 "reason": detected.reason,
             },
+            "unclassified_count": self.store.get_unclassified_count(),
             "reindex": asdict(reindex_res),
             "config": self.get_config(),
         }
@@ -440,7 +568,9 @@ class DashboardService:
                 return 1 if ("/" in rel_path and is_navigation_file(rel_path)) else 0
             if doc_kind == "experience":
                 return 2
-            return 3  # template
+            if doc_kind == "template":
+                return 3
+            return 4  # unclassified
 
         # Display exact filenames for all graph nodes; fall back to full relative path on collisions
         name_counts: dict[str, int] = {}
@@ -467,7 +597,100 @@ class DashboardService:
             for doc in docs
         ]
 
-        return {"nodes": nodes, "edges": edges}
+        return {
+            "nodes": nodes,
+            "edges": edges,
+            "experience_categories_enabled": self.config.effective_experience_categories_enabled(),
+            "template_categories_enabled": self.config.effective_template_categories_enabled(),
+        }
+
+    def get_classifications(self) -> dict[str, Any]:
+        """Return all indexed documents with effective classification, source, and stale manifest entries."""
+        docs = self.store.list_documents()
+        repo_path_str = self.config.repo_path.strip()
+        repo_exists = bool(repo_path_str and Path(repo_path_str).expanduser().is_dir())
+        overrides = load_classification_manifest(self.config.resolved_repo_path()) if repo_exists else {}
+        stale = find_stale_classifications(overrides, (d.rel_path for d in docs))
+
+        counts_by_kind = {"experience": 0, "template": 0, "meta": 0, "unclassified": 0}
+        counts_by_source = {
+            "canonical_root": 0,
+            "frontmatter": 0,
+            "manifest": 0,
+            "convention": 0,
+            "unclassified": 0,
+        }
+        items: list[dict[str, Any]] = []
+
+        for doc in docs:
+            _, _, source, fm_kind = inspect_document_classification(
+                doc.rel_path,
+                self.config,
+                doc.content,
+                overrides,
+            )
+            override = overrides.get(doc.rel_path)
+            counts_by_kind[doc.doc_kind] = counts_by_kind.get(doc.doc_kind, 0) + 1
+            counts_by_source[source] = counts_by_source.get(source, 0) + 1
+            items.append(
+                {
+                    "doc_id": doc.doc_id,
+                    "rel_path": doc.rel_path,
+                    "title": doc.title,
+                    "doc_kind": doc.doc_kind,
+                    "category": doc.category,
+                    "classification_source": source,
+                    "locked_by_root": source == "canonical_root",
+                    "frontmatter_kind": fm_kind,
+                    "has_manifest_override": override is not None,
+                    "manifest_note": override.note if override is not None else "",
+                    "summary": doc.summary[:160],
+                }
+            )
+
+        # Sort unclassified first for immediate triage, then alphabetically by path
+        items.sort(key=lambda it: (0 if it["doc_kind"] == "unclassified" else 1, it["rel_path"]))
+
+        return {
+            "repo_path": self.config.repo_path,
+            "manifest_path": str(self.config.resolved_classification_path()) if repo_exists else "",
+            "experience_root": self.config.clean_experience_root(),
+            "template_root": self.config.clean_template_root(),
+            "experience_categories_enabled": self.config.effective_experience_categories_enabled(),
+            "template_categories_enabled": self.config.effective_template_categories_enabled(),
+            "experience_dirs": list(self.config.experience_dirs),
+            "template_dirs": list(self.config.template_dirs),
+            "meta_files": list(self.config.meta_files),
+            "total_documents": len(docs),
+            "counts_by_kind": counts_by_kind,
+            "counts_by_source": counts_by_source,
+            "documents": items,
+            "stale_entries": [
+                {
+                    "doc_id": s.doc_id,
+                    "kind": s.kind,
+                    "category": s.category or "",
+                    "note": s.note,
+                }
+                for s in stale
+            ],
+        }
+
+    def update_classifications(
+        self,
+        *,
+        items: list[dict[str, Any]] | None = None,
+        remove_doc_ids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Persist classification updates to `.exphub/classification.toml` and flush into SQLite."""
+        result = apply_document_classifications(
+            self.config,
+            self.store,
+            items=items,
+            remove_doc_ids=remove_doc_ids,
+        )
+        result["classifications"] = self.get_classifications()
+        return result
 
     def submit_feedback(
         self,

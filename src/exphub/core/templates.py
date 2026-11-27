@@ -66,7 +66,9 @@ Source: <Project / reference> | Updated: YYYY-MM-DD
 @dataclass(frozen=True)
 class EntryTemplateGuidance:
     profile: SchemaProfile
+    experience_root: str
     experience_dirs: list[str]
+    experience_categories_enabled: bool
     lint_preset: str
     template_markdown: str
     active_rules: list[dict[str, object]]
@@ -99,17 +101,33 @@ def render_entry_template(
         else _GENERIC_FRONTMATTER_TEMPLATE
     )
 
+    exp_root = config.clean_experience_root()
+    if exp_root:
+        if config.effective_experience_categories_enabled():
+            placement_hint = (
+                f"2. Place new entries strictly inside `{exp_root}/<category>/` (max 1 subfolder level; "
+                f"files placed directly under `{exp_root}/` get category=`root`).\n"
+            )
+        else:
+            placement_hint = f"2. Place new entries strictly inside `{exp_root}/`.\n"
+    elif config.experience_dirs:
+        placement_hint = f"2. Place new entries under auxiliary directories {config.experience_dirs} (or tag via `classify_documents`).\n"
+    else:
+        placement_hint = "2. Place new entries anywhere in the repository and tag them via `classify_documents`.\n"
+
     workflow_hint = (
         "1. First call `search_experiences` to check whether an existing entry covers this problem "
         "(update existing entry instead of creating duplicates).\n"
-        f"2. Place new entries under {config.experience_dirs} following the template above.\n"
+        f"{placement_hint}"
         "3. If the repository uses README/index pages, add a link in the relevant index.\n"
         "4. After saving, call `lint_experience_base` to verify all active rules pass."
     )
 
     return EntryTemplateGuidance(
         profile=effective_profile,
+        experience_root=exp_root,
         experience_dirs=list(config.experience_dirs),
+        experience_categories_enabled=config.effective_experience_categories_enabled(),
         lint_preset=config.lint.preset,
         template_markdown=template,
         active_rules=active_rules,

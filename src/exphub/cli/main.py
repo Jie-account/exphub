@@ -96,6 +96,36 @@ def init(
     repo: Path = typer.Option(..., "--repo", "-r", help="Path to your Git + Markdown experience repo."),
     db: Optional[Path] = typer.Option(None, "--db", help="Optional custom SQLite index path."),
     mode: EmbedderMode = typer.Option("none", "--mode", "-m", help="Default embedder mode: none, local, or api."),
+    experience_root: Optional[str] = typer.Option(
+        None,
+        "--experience-root",
+        help="Optional single canonical directory holding all and only experience entries (enables 1-level categories).",
+    ),
+    template_root: Optional[str] = typer.Option(
+        None,
+        "--template-root",
+        help="Optional single canonical directory holding all and only reusable templates (enables 1-level categories).",
+    ),
+    experience_dir: Optional[list[str]] = typer.Option(
+        None,
+        "--experience-dir",
+        help="Optional auxiliary directory auto-tagged as experience when --experience-root is unset (repeatable).",
+    ),
+    template_dir: Optional[list[str]] = typer.Option(
+        None,
+        "--template-dir",
+        help="Optional auxiliary directory auto-tagged as template when --template-root is unset (repeatable).",
+    ),
+    no_experience_categories: bool = typer.Option(
+        False,
+        "--no-experience-categories",
+        help="Disable subfolder-based categories even when experience_root is configured.",
+    ),
+    no_template_categories: bool = typer.Option(
+        False,
+        "--no-template-categories",
+        help="Disable subfolder-based categories even when template_root is configured.",
+    ),
     profile: Optional[SchemaProfile] = typer.Option(
         None,
         "--profile",
@@ -118,12 +148,37 @@ def init(
 
     detected = detect_repository_layout(resolved_repo)
     db_path = normalize_path(db) if db else (default_data_dir() / "index.db")
+
+    if experience_root is not None:
+        final_exp_root = experience_root.strip()
+        final_exp_dirs: list[str] = []
+    elif experience_dir is not None:
+        final_exp_root = ""
+        final_exp_dirs = [d.strip().replace("\\", "/").strip("/") or "." for d in experience_dir if d.strip()]
+    else:
+        final_exp_root = detected.experience_root
+        final_exp_dirs = detected.experience_dirs
+
+    if template_root is not None:
+        final_tpl_root = template_root.strip()
+        final_tpl_dirs: list[str] = []
+    elif template_dir is not None:
+        final_tpl_root = ""
+        final_tpl_dirs = [d.strip().replace("\\", "/").strip("/") for d in template_dir if d.strip()]
+    else:
+        final_tpl_root = detected.template_root
+        final_tpl_dirs = detected.template_dirs
+
     cfg = ExpHubConfig(
         repo_path=str(resolved_repo),
         db_path=str(db_path),
         schema_profile=profile or detected.schema_profile,
-        experience_dirs=detected.experience_dirs,
-        template_dirs=detected.template_dirs,
+        experience_root=final_exp_root,
+        template_root=final_tpl_root,
+        experience_categories_enabled=not no_experience_categories,
+        template_categories_enabled=not no_template_categories,
+        experience_dirs=final_exp_dirs,
+        template_dirs=final_tpl_dirs,
         meta_files=detected.meta_files,
         lint=LintConfig(preset=lint_preset or detected.lint_preset),
     )
@@ -135,6 +190,8 @@ def init(
     typer.echo(f"  db_path         : {cfg.db_path}")
     typer.echo(f"  schema_profile  : {cfg.schema_profile} ({detected.reason})")
     typer.echo(f"  lint.preset     : {cfg.lint.preset}")
+    typer.echo(f"  experience_root : {cfg.experience_root or '(none)'} (categories={cfg.effective_experience_categories_enabled()})")
+    typer.echo(f"  template_root   : {cfg.template_root or '(none)'} (categories={cfg.effective_template_categories_enabled()})")
     typer.echo(f"  experience_dirs : {cfg.experience_dirs}")
     typer.echo(f"  template_dirs   : {cfg.template_dirs}")
     typer.echo(f"  embedder.mode   : {cfg.embedder.mode}")
@@ -169,13 +226,17 @@ def search(
     query: str = typer.Argument(..., help="Search query (Chinese/English/error codes)."),
     top_k: int = typer.Option(5, "--top-k", "-k", min=1, max=20, help="Maximum hits to return."),
     category: Optional[str] = typer.Option(None, "--category", help="Filter by experience category."),
-    kind: Optional[str] = typer.Option(None, "--kind", help="Filter by document kind: experience, template, or meta."),
-    all_kinds: bool = typer.Option(False, "--all-kinds", help="Include all document kinds (experience, template, and meta)."),
+    kind: Optional[str] = typer.Option(
+        None,
+        "--kind",
+        help="Filter by document kind: experience, template, meta, or unclassified.",
+    ),
+    all_kinds: bool = typer.Option(False, "--all-kinds", help="Include all document kinds."),
     mode: Optional[EmbedderMode] = typer.Option(None, "--mode", "-m", help="Override embedder mode."),
     as_json: bool = typer.Option(False, "--json", help="Output structured JSON."),
     config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.toml."),
 ) -> None:
-    """Search experiences and reusable templates and print progressive-disclosure summary cards."""
+    """Search experiences, reusable templates, and unclassified docs."""
     _configure_utf8_io()
     cfg = _load_effective_config(config, mode_override=mode)
     cleaned_kind = (kind or "").strip().lower()
@@ -183,10 +244,10 @@ def search(
         cleaned_kind = "meta"
     if all_kinds:
         doc_kinds: tuple[str, ...] | None = None
-    elif cleaned_kind in ("experience", "template", "meta"):
+    elif cleaned_kind in ("experience", "template", "meta", "unclassified"):
         doc_kinds = (cleaned_kind,)
     else:
-        doc_kinds = ("experience", "template")
+        doc_kinds = ("experience", "template", "unclassified")
 
     with ExpHubStore(cfg.resolved_db_path()) as store:
         engine = HybridSearchEngine(cfg, store)
@@ -606,7 +667,15 @@ def status(
     typer.echo(f"Config path     : {cfg_path} ({'exists' if cfg_path.exists() else 'default/not saved'})")
     typer.echo(f"Repo path       : {cfg.repo_path or '(not configured)'}")
     typer.echo(f"DB path         : {cfg.db_path}")
-    typer.echo(f"Schema profile  : {cfg.schema_profile} (experience_dirs={cfg.experience_dirs})")
+    typer.echo(f"Schema profile  : {cfg.schema_profile}")
+    typer.echo(
+        f"Experience dirs : experience_root={cfg.clean_experience_root() or '(none)'} "
+        f"(categories={cfg.effective_experience_categories_enabled()}) | aux={cfg.experience_dirs}"
+    )
+    typer.echo(
+        f"Template dirs   : template_root={cfg.clean_template_root() or '(none)'} "
+        f"(categories={cfg.effective_template_categories_enabled()}) | aux={cfg.template_dirs}"
+    )
     typer.echo(f"Lint preset     : {cfg.lint.preset} (custom_rules={len(cfg.lint.custom_rules)})")
     typer.echo(f"Embedder mode   : {cfg.embedder.mode}")
 

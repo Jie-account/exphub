@@ -32,12 +32,23 @@ _ZH_META_CANDIDATES: tuple[str, ...] = ("来源与维护.md", "新项目复用.m
 class DetectedRepoLayout:
     """Repository directory layout and recommended schema/lint profile inferred on init."""
 
+    experience_root: str
+    template_root: str
     experience_dirs: list[str]
     template_dirs: list[str]
     meta_files: list[str]
     schema_profile: SchemaProfile
     lint_preset: LintPreset
     reason: str
+
+
+def normalize_rel_dir(raw: str) -> str:
+    """Normalize a repository-relative directory string to clean POSIX format."""
+    cleaned = raw.strip().replace("\\", "/")
+    while cleaned.startswith("./"):
+        cleaned = cleaned[2:]
+    cleaned = cleaned.strip("/")
+    return cleaned
 
 
 def default_data_dir() -> Path:
@@ -59,12 +70,15 @@ def to_posix_relpath(file_path: Path, root: Path) -> str:
 
 
 def detect_repository_layout(repo_root: Path) -> DetectedRepoLayout:
-    """Auto-detect experience/template directories, root meta files, and schema profile for any Markdown repo."""
+    """Auto-detect canonical roots or auxiliary dirs, root meta files, and schema profile."""
     root = normalize_path(repo_root)
     existing_dirs = {p.name for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")}
     existing_root_files = {p.name for p in root.iterdir() if p.is_file()}
 
     detected_templates = [name for name in _KNOWN_TEMPLATE_DIRS if name in existing_dirs]
+    template_root = detected_templates[0] if len(detected_templates) == 1 else ""
+    template_dirs = [] if len(detected_templates) <= 1 else detected_templates
+
     detected_meta = list(DEFAULT_META_FILES)
     for zh_meta in _ZH_META_CANDIDATES:
         if zh_meta in existing_root_files and zh_meta not in detected_meta:
@@ -72,32 +86,49 @@ def detect_repository_layout(repo_root: Path) -> DetectedRepoLayout:
 
     if "经验" in existing_dirs:
         return DetectedRepoLayout(
-            experience_dirs=["经验"],
-            template_dirs=detected_templates,
+            experience_root="经验",
+            template_root=template_root,
+            experience_dirs=[],
+            template_dirs=template_dirs,
             meta_files=detected_meta,
             schema_profile="zh-natural",
             lint_preset="zh-k-rules",
-            reason="Detected Chinese structured experience directory (`经验/`).",
+            reason="Detected Chinese canonical experience directory (`经验/`).",
         )
 
     matched_exp = [name for name in _KNOWN_EXPERIENCE_DIRS if name in existing_dirs]
-    if matched_exp:
+    if len(matched_exp) == 1:
         return DetectedRepoLayout(
-            experience_dirs=matched_exp,
-            template_dirs=detected_templates,
+            experience_root=matched_exp[0],
+            template_root=template_root,
+            experience_dirs=[],
+            template_dirs=template_dirs,
             meta_files=detected_meta,
             schema_profile="generic",
             lint_preset="generic",
-            reason=f"Detected standard experience directory ({', '.join(matched_exp)}).",
+            reason=f"Detected standard canonical experience directory (`{matched_exp[0]}/`).",
+        )
+    if len(matched_exp) > 1:
+        return DetectedRepoLayout(
+            experience_root="",
+            template_root=template_root,
+            experience_dirs=matched_exp,
+            template_dirs=template_dirs,
+            meta_files=detected_meta,
+            schema_profile="generic",
+            lint_preset="generic",
+            reason=f"Detected multiple experience directories ({', '.join(matched_exp)}); configured as auxiliary tagging dirs.",
         )
 
     return DetectedRepoLayout(
-        experience_dirs=["."],
-        template_dirs=detected_templates,
+        experience_root="",
+        template_root=template_root,
+        experience_dirs=[],
+        template_dirs=template_dirs,
         meta_files=detected_meta,
         schema_profile="generic",
         lint_preset="generic",
-        reason="No conventional subfolder found; indexing all non-index/non-meta Markdown files under root (`.`).",
+        reason="No conventional subfolder found; unmatched Markdown files are marked 'unclassified' for guided or Agent classification.",
     )
 
 
@@ -213,13 +244,29 @@ class ExpHubConfig(BaseModel):
         default="generic",
         description="Document style profile: 'generic' (Frontmatter-friendly) or 'zh-natural'.",
     )
+    experience_root: str = Field(
+        default="",
+        description="Optional single canonical directory holding all and only experience entries (enables 1-level categories).",
+    )
+    template_root: str = Field(
+        default="",
+        description="Optional single canonical directory holding all and only reusable templates (enables 1-level categories).",
+    )
+    experience_categories_enabled: bool = Field(
+        default=True,
+        description="Enable subfolder-based categories under experience_root (only effective when experience_root is set).",
+    )
+    template_categories_enabled: bool = Field(
+        default=True,
+        description="Enable subfolder-based categories under template_root (only effective when template_root is set).",
+    )
     experience_dirs: list[str] = Field(
         default_factory=lambda: ["."],
-        description="Subdirectories treated as primary experience entries (use ['.'] for whole repo).",
+        description="Auxiliary directories auto-tagged as experience when experience_root is not set (does not enable categories).",
     )
     template_dirs: list[str] = Field(
         default_factory=lambda: ["复用材料", "templates"],
-        description="Subdirectories treated as reusable templates.",
+        description="Auxiliary directories auto-tagged as template when template_root is not set (does not enable categories).",
     )
     meta_files: list[str] = Field(
         default_factory=lambda: list(DEFAULT_META_FILES),
@@ -231,6 +278,36 @@ class ExpHubConfig(BaseModel):
     )
     embedder: EmbedderConfig = Field(default_factory=EmbedderConfig)
     lint: LintConfig = Field(default_factory=LintConfig)
+
+    def model_post_init(self, __context: object) -> None:
+        exp_root = normalize_rel_dir(self.experience_root)
+        tpl_root = normalize_rel_dir(self.template_root)
+        if exp_root == ".":
+            raise ValueError("唯一经验目录 (experience_root) 必须为独立子目录，不能设为仓库根目录 '.'。")
+        if tpl_root == ".":
+            raise ValueError("唯一模板目录 (template_root) 必须为独立子目录，不能设为仓库根目录 '.'。")
+        if exp_root and tpl_root and (
+            exp_root == tpl_root
+            or exp_root.startswith(tpl_root + "/")
+            or tpl_root.startswith(exp_root + "/")
+        ):
+            raise ValueError(
+                f"唯一经验目录 ({exp_root!r}) 与唯一模板目录 ({tpl_root!r}) 不能相同或互相嵌套。"
+            )
+        object.__setattr__(self, "experience_root", exp_root)
+        object.__setattr__(self, "template_root", tpl_root)
+
+    def clean_experience_root(self) -> str:
+        return normalize_rel_dir(self.experience_root)
+
+    def clean_template_root(self) -> str:
+        return normalize_rel_dir(self.template_root)
+
+    def effective_experience_categories_enabled(self) -> bool:
+        return bool(self.clean_experience_root()) and bool(self.experience_categories_enabled)
+
+    def effective_template_categories_enabled(self) -> bool:
+        return bool(self.clean_template_root()) and bool(self.template_categories_enabled)
 
     def resolved_repo_path(self) -> Path:
         if not self.repo_path:
@@ -247,6 +324,10 @@ class ExpHubConfig(BaseModel):
         if self.repo_path.strip():
             return self.resolved_repo_path() / ".exphub" / "guidance.toml"
         return default_data_dir() / "guidance.toml"
+
+    def resolved_classification_path(self) -> Path:
+        """Resolve `<repo_path>/.exphub/classification.toml`."""
+        return self.resolved_repo_path() / ".exphub" / "classification.toml"
 
 
 def default_config_path() -> Path:
@@ -282,6 +363,10 @@ def serialize_config_toml(config: ExpHubConfig) -> str:
             else []
         ),
         f'schema_profile = "{config.schema_profile}"',
+        f'experience_root = "{_toml_escape(config.clean_experience_root())}"',
+        f'template_root = "{_toml_escape(config.clean_template_root())}"',
+        f"experience_categories_enabled = {'true' if config.experience_categories_enabled else 'false'}",
+        f"template_categories_enabled = {'true' if config.template_categories_enabled else 'false'}",
         f"experience_dirs = {_toml_list(config.experience_dirs)}",
         f"template_dirs = {_toml_list(config.template_dirs)}",
         f"meta_files = {_toml_list(config.meta_files)}",

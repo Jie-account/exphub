@@ -202,3 +202,67 @@ def test_broken_external_path_rule_optional_in_zh_k_rules(tmp_path: Path) -> Non
 
     assert report.passed is True
     assert any(f.rule_id == "broken-external-path" and f.code == "K2-EXT" for f in report.findings)
+
+
+def test_unclassified_and_stale_classification_lint_rules(tmp_path: Path) -> None:
+    from exphub.core.classification import ClassificationOverride, save_classification_manifest
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "loose-note.md").write_text("# Loose Note\n\nNo sections yet.\n", encoding="utf-8")
+    save_classification_manifest(
+        repo,
+        {
+            "deleted-folder/old-file.md": ClassificationOverride(
+                doc_id="deleted-folder/old-file.md",
+                kind="meta",
+                note="legacy",
+            )
+        },
+    )
+    cfg = ExpHubConfig(
+        repo_path=str(repo),
+        db_path=str(tmp_path / "index.db"),
+        experience_dirs=[],
+        lint=LintConfig(preset="zh-k-rules"),
+    )
+    with ExpHubStore(cfg.resolved_db_path()) as store:
+        reindex_repository(cfg, store)
+        report = run_lint(cfg, store)
+
+    assert report.passed is True
+    rule_ids = {f.rule_id for f in report.findings}
+    assert "unclassified-documents" in rule_ids
+    assert "stale-classification-entries" in rule_ids
+    # Experience-only rules must NOT spam unclassified documents
+    assert "missing-conditions" not in rule_ids
+    assert "missing-source" not in rule_ids
+
+
+def test_canonical_root_structure_lint_rule(tmp_path: Path) -> None:
+    repo = tmp_path / "root_repo"
+    (repo / "经验" / "工程与环境" / "Windows子层").mkdir(parents=True)
+    (repo / "经验" / "错误类型.md").write_text("---\nkind: meta\n---\n# 错放文档\n\n摘要。\n", encoding="utf-8")
+    (repo / "经验" / "工程与环境" / "Windows子层" / "过深文档.md").write_text(
+        "# 过深文档\n\n摘要。\n",
+        encoding="utf-8",
+    )
+    (repo / "杂项.md").write_text("---\nkind: experience\n---\n# 目录外经验\n\n摘要。\n", encoding="utf-8")
+
+    cfg = ExpHubConfig(
+        repo_path=str(repo),
+        db_path=str(tmp_path / "root.db"),
+        experience_root="经验",
+        experience_dirs=[],
+        lint=LintConfig(preset="generic"),
+    )
+    with ExpHubStore(cfg.resolved_db_path()) as store:
+        reindex_repository(cfg, store)
+        report = run_lint(cfg, store)
+
+    root_findings = [f for f in report.findings if f.rule_id == "canonical-root-structure"]
+    assert len(root_findings) == 3
+    flagged_ids = {f.doc_id for f in root_findings}
+    assert "经验/工程与环境/Windows子层/过深文档.md" in flagged_ids
+    assert "经验/错误类型.md" in flagged_ids
+    assert "杂项.md" in flagged_ids

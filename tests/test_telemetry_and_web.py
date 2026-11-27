@@ -246,18 +246,56 @@ def test_web_first_run_onboarding_on_flat_vault(tmp_path: Path) -> None:
     web_app, service, store = create_web_app(config=empty_cfg, config_path=cfg_path)
     try:
         route_paths = {route.path for route in web_app.routes}
+        assert "/api/probe-repo" in route_paths
         assert "/api/onboard" in route_paths
+        assert "/api/classifications" in route_paths
+        assert "/api/classifications/update" in route_paths
         assert service.get_overview()["repo_exists"] is False
 
         vault = tmp_path / "obsidian_vault"
-        vault.mkdir()
+        (vault / "snippets").mkdir(parents=True)
         (vault / "redis-timeout.md").write_text("# Redis Timeout Fix\n\nRaise socket timeout.\n", encoding="utf-8")
-        onboarded = service.onboard_repository(str(vault), embedder_mode="none")
+        (vault / "snippets" / "pr.md").write_text("# PR Template\n\nChecklist.\n", encoding="utf-8")
+
+        probed = service.probe_repository(str(vault))
+        assert "snippets" in probed["subfolders"]
+        assert probed["detected"]["experience_root"] == ""
+
+        # 1. Onboarding with auxiliary template_dirs and no experience_root -> unmatched files stay `unclassified`, categories OFF
+        onboarded = service.onboard_repository(
+            str(vault),
+            embedder_mode="none",
+            template_dirs="snippets",
+            use_form_dirs=True,
+        )
         assert onboarded["initialized"] is True
-        assert onboarded["detected"]["experience_dirs"] == ["."]
-        assert onboarded["reindex"]["total_files"] == 1
+        assert onboarded["detected"]["experience_root"] == ""
+        assert onboarded["detected"]["experience_categories_enabled"] is False
+        assert onboarded["detected"]["template_dirs"] == ["snippets"]
+        assert onboarded["unclassified_count"] == 1
+        assert onboarded["reindex"]["total_files"] == 2
         assert service.get_overview()["repo_exists"] is True
+        assert service.get_overview()["unclassified_count"] == 1
         assert load_config(cfg_path).repo_path == str(vault.resolve())
+
+        # 2. Classification management API inspects & updates classifications atomically (category stays "" without experience_root)
+        cls_before = service.get_classifications()
+        assert cls_before["counts_by_kind"]["unclassified"] == 1
+        assert cls_before["counts_by_kind"]["template"] == 1
+        assert cls_before["experience_categories_enabled"] is False
+
+        cls_after = service.update_classifications(
+            items=[{"doc_id": "redis-timeout.md", "kind": "experience", "note": "web UI"}],
+        )
+        assert cls_after["updated_count"] == 1
+        assert cls_after["unclassified_count"] == 0
+        assert cls_after["classifications"]["counts_by_kind"]["experience"] == 1
+        assert cls_after["classifications"]["counts_by_source"]["manifest"] == 1
+
+        # 3. Switching to canonical template_root enables template categories (`root` for direct child)
+        service.update_config({"template_root": "snippets", "template_dirs": ""})
+        assert store.get_document("snippets/pr.md").category == "root"  # type: ignore[union-attr]
+        assert service.get_classifications()["template_categories_enabled"] is True
     finally:
         service.close()
         store.close()

@@ -95,7 +95,9 @@ def default_exphub_guidance() -> list[GuidanceItem]:
             body=(
                 "When recording or updating an experience entry, call `exphub.get_entry_template` "
                 "to inspect the repository style and active rules, then run "
-                "`exphub.lint_experience_base` after editing to verify links, index sync, and duplicates."
+                "`exphub.lint_experience_base` after editing to verify links, index sync, and duplicates. "
+                "When organizing unclassified documents, call `exphub.list_documents(doc_kind='unclassified')`, "
+                "confirm types with the user, and apply them via `exphub.classify_documents`."
             ),
             scope="global",
             category="workflow",

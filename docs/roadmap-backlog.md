@@ -1,7 +1,7 @@
 # ExpHub 待做事项与扩展方向清单（Roadmap & Backlog）
 
 > **文档职责**：集中维护 ExpHub 的**已规划待做项**与**可选扩展方向**（单一真相源），便于随个人长期使用与 SRTP 推进按优先级勾选迭代；架构现状见 [architecture.md](architecture.md)，工程评测数据见 [`eval/`](../eval/README.md)，汇报材料仅引用本清单。  
-> **最近更新**：2026-11-26（基于 v0.4.0 个人引导中心与客户端可视化设置完成状态）
+> **最近更新**：2026-11-27（基于 v0.4.3 通用双轨分类体系、文档分类管理台与 6 类仓库集中测试完成状态）
 
 ---
 
@@ -13,7 +13,7 @@
 - [ ] **GitHub Release 打包与发布流程**：补齐 `.whl` / 可执行发行包构建脚本与发布说明（关联：[architecture.md#5](architecture.md)）。
 
 ### 1.2 工程评测与数据补齐（沉淀至 `eval/`）
-- [ ] **实验 6：100+ 规模模拟扩容与基线对比评测**：构造 100+ 条目模拟仓库，在 `eval/` 中量化对比基线（纯文档嵌套库）vs ExpHub 的 Token 消耗、文件读取轮次、扩容后召回延迟/准确率及动态规则 Linter 检出率。
+- [ ] **实验 7：100+ 规模模拟扩容与基线对比评测**：构造 100+ 条目模拟仓库，在 `eval/` 中量化对比基线（纯文档嵌套库）vs ExpHub 的 Token 消耗、文件读取轮次、扩容后召回延迟/准确率及动态规则 Linter 检出率。
 - [ ] **`api` 模式对比实测（可选）**：接入兼容 OpenAI 协议的 Embedding API，补齐 `none` vs `local` vs `api` 三档在同查询集下的召回与延迟对比。
 - [ ] **多 Harness 适配与长期自用统计回填**：记录新增项目或切换 Codex / Antigravity 的配置同步耗时与出错率，并汇总真实使用周期内的总召回次数、有效采纳率与修订闭环次数。
 
@@ -25,17 +25,18 @@
 ## 二、可选扩展方向（长期自用增强与工程打磨）
 
 ### 2.1 日常长期自用体验增强
-- [x] **Antigravity 真实挂载与双端实测**：已完成（对齐官方全局目录 `~/.gemini/config/`、补齐 MCP `ToolAnnotations(read_only_hint=True)`、完成 Codex × Antigravity 同题盲测双端 `hybrid(local)` 完整闭环，详见 `report/evaluation-log.md` 实验 5）。
-- [x] **个人引导规则（Guidance）集中管理源**：已完成 v0.4（`<repo>/.exphub/guidance.toml`、`exphub guidance` CLI、`CodexAdapter`/`AntigravityAdapter` 按 `rule`/`workflow` 语义分流编译，以及桌面客户端独立「个人引导」管理与同步预览/写入面板）。
+- [x] **Antigravity 真实挂载与双端实测**：已完成 v0.4.1（对齐官方全局目录 `~/.gemini/config/`、补齐 MCP `ToolAnnotations(read_only_hint=True)`、完成 Codex × Antigravity 同题盲测双端 `hybrid(local)` 完整闭环，详见 `report/evaluation-log.md` 实验 5）。
+- [x] **个人引导规则（Guidance）集中管理源**：已完成 v0.4.0（`<repo>/.exphub/guidance.toml`、`exphub guidance` CLI、`CodexAdapter`/`AntigravityAdapter` 按 `rule`/`workflow` 语义分流编译，以及桌面客户端独立「Agent 指令」管理与同步预览/写入面板）。
 - [x] **桌面客户端可视化配置编辑**：已完成 v0.4.0（顶栏右上角「⚙ 设置」抽屉支持 `none / local / api` 检索模式切换、模型空闲卸载与即时释放内存、仓库路径与解析风格编辑；「质量体检」页支持就地启停/调级单条检测项与切换预设；MCP Server 自动监听 `config.toml` `mtime` 热生效）。
+- [x] **通用仓库首启接入、无侵入分类清单与 Agent 批量打标闭环**：已完成 v0.4.2–v0.4.3（区分唯一集中目录 `experience_root`/`template_root` 与多路径辅助打标目录 `*_dirs`；唯一目录默认开启 1 层子目录 `category`、直属文件为 `root`；未匹配文档进 `unclassified`；新增 `<repo>/.exphub/classification.toml` + MCP `list_documents`/`classify_documents` 原子刷库 + 桌面端「文档分类」管理页 + 缺失索引冷启动自愈 + 复用模板一等召回；通过 6 类模拟库集中测试并修复 BOM/GBK/`*.md` 目录等 8 项边界问题）。
 - [ ] **经验库文件变动自动监听（Auto-Reindex）**：在 MCP 会话或桌面客户端运行期间监听经验库 `.md` 变动，保存后自动触发增量 `reindex` 与向量更新。
 - [ ] **多语言本地 ONNX 模型对照实验**：测试轻量多语言模型（如 `intfloat/multilingual-e5-small` 等）与 `BAAI/bge-small-zh-v1.5` 的对比，评估中英混排报错与长语义题（如 Q10）的召回提升空间。
 
 ### 2.2 工程健壮性与长期维护
-- [ ] **同步刷新 [docs/architecture.md](architecture.md)**：将 v0.3.1 实际落地的 `src/exphub/desktop/` 桌面客户端、4 层知识关联图谱、6 个 MCP 工具面与动态元数据握手注入补齐至架构文档，保持文档与代码严格同步。
+- [x] **同步刷新 [docs/architecture.md](architecture.md)**：已完成（v0.4.3 同步补齐桌面端、8 个 MCP 工具面、个人指令中心、四态双轨分类与唯一目录体系、12 条原子 Lint 规则及实际目录树）。
 - [ ] **GitHub Actions CI 工作流（`.github/workflows/ci.yml`）**：每次 push 自动运行 `pytest` 回归测试；打版本 tag 时自动构建并发布 GitHub Release。
 - [ ] **遥测备份与清理命令（`exphub telemetry export / clear`）**：支持导出历史遥测便于换机迁移，以及清理开发调试阶段产生的测试事件。
-- [ ] **补齐原生 `exphub-app.exe` 同步**：重启 Codex 释放 `.venv/Scripts/exphub.exe` 文件锁后，运行 `uv sync --extra dev --extra desktop` 正式生成 `exphub-app.exe` 并更新 `uv.lock`。
+- [ ] **补齐原生 `exphub-app.exe` 同步**：重启占用 `.venv/Scripts/exphub.exe` 的进程后，运行 `uv sync --extra dev --extra desktop` 正式生成 `exphub-app.exe` 并更新 `uv.lock`。
 
 ### 2.3 答辩视觉与演示加分项
 - [ ] **评测图表自动生成脚本（`eval/scripts/plot_charts.py`）**：直接读取 `eval/results/*.json` 自动导出高清召回分组柱状图与 `local` 内存生命周期阶梯曲线图，便于答辩 PPT 直接插图。

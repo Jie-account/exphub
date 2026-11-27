@@ -161,7 +161,8 @@ def test_mcp_dynamic_metadata_instructions_and_default_harness(tmp_path: Path) -
     cfg = ExpHubConfig(
         repo_path=str(repo),
         db_path=str(tmp_path / "index.db"),
-        experience_dirs=["经验"],
+        experience_root="经验",
+        experience_dirs=[],
     )
 
     with ExpHubStore(cfg.resolved_db_path()) as store:
@@ -190,11 +191,90 @@ def test_mcp_dynamic_metadata_instructions_and_default_harness(tmp_path: Path) -
 
         status_data = tools["get_index_status"].fn()
         assert status_data["default_harness"] == "codex"
+        assert status_data["experience_root"] == "经验"
+        assert status_data["experience_categories_enabled"] is True
 
         rows = runtime.store._conn.execute(
             "SELECT harness, event_type FROM telemetry_events ORDER BY id"
         ).fetchall()
         assert len(rows) == 2
         assert all(row["harness"] == "codex" for row in rows)
+    finally:
+        runtime.close()
+
+
+def test_mcp_list_documents_and_classify_documents_and_cli_init_dirs(tmp_path: Path) -> None:
+    import pytest
+
+    repo = tmp_path / "custom_repo"
+    (repo / "lessons" / "ci").mkdir(parents=True)
+    (repo / "snippets").mkdir(parents=True)
+    (repo / "misc").mkdir(parents=True)
+    (repo / "lessons" / "ci" / "fix.md").write_text("# Build Fix\n\nSummary.\n", encoding="utf-8")
+    (repo / "lessons" / "direct.md").write_text("# Direct Lesson\n\nSummary.\n", encoding="utf-8")
+    (repo / "snippets" / "tpl.md").write_text("# PR Template\n\nChecklist.\n", encoding="utf-8")
+    (repo / "misc" / "guide.md").write_text(
+        "# Team Guide\n\nOverview of repo conventions.\n\n## Rules\n\nKeep PRs small.\n",
+        encoding="utf-8",
+    )
+
+    cfg_path = tmp_path / "custom_config.toml"
+    db_path = tmp_path / "custom.db"
+    runner = CliRunner()
+    r_init = runner.invoke(
+        app,
+        [
+            "init",
+            "--repo",
+            str(repo),
+            "--db",
+            str(db_path),
+            "--experience-root",
+            "lessons",
+            "--template-dir",
+            "snippets",
+            "--config",
+            str(cfg_path),
+        ],
+    )
+    assert r_init.exit_code == 0, r_init.output
+
+    mcp, runtime = build_mcp_server(config_path=cfg_path, default_harness="antigravity")
+    try:
+        assert "[Unclassified]" in (mcp.instructions or "")
+        tools = {t.name: t for t in mcp._tool_manager.list_tools()}
+        assert tools["list_documents"].annotations.read_only_hint is True
+        assert tools["classify_documents"].annotations.read_only_hint is False
+        assert tools["classify_documents"].annotations.idempotent_hint is True
+
+        # Canonical experience_root derives 1-level folder category and `root` for direct children
+        assert runtime.store.get_document("lessons/ci/fix.md").category == "ci"  # type: ignore[union-attr]
+        assert runtime.store.get_document("lessons/direct.md").category == "root"  # type: ignore[union-attr]
+        # Auxiliary template_dir does NOT enable categories
+        assert runtime.store.get_document("snippets/tpl.md").category == ""  # type: ignore[union-attr]
+
+        listed = tools["list_documents"].fn(doc_kind="unclassified", include_outline=True)
+        assert listed["total_matched"] == 1
+        assert listed["experience_root"] == "lessons"
+        assert listed["experience_categories_enabled"] is True
+        assert listed["template_categories_enabled"] is False
+        assert listed["documents"][0]["doc_id"] == "misc/guide.md"
+        assert "## Rules" in listed["documents"][0]["headings"]
+
+        # Tagging an external doc as `experience` is blocked because `experience_root="lessons"` is active
+        with pytest.raises(ValueError, match="唯一经验目录"):
+            tools["classify_documents"].fn(items=[{"doc_id": "misc/guide.md", "kind": "experience"}])
+
+        # Tagging as `meta` succeeds and flushes immediately into SQLite
+        res = tools["classify_documents"].fn(
+            items=[{"doc_id": "misc/guide.md", "kind": "meta", "note": "team doc"}],
+        )
+        assert res["updated_count"] == 1
+        assert res["unclassified_count"] == 0
+        assert runtime.store.get_document("misc/guide.md").doc_kind == "meta"  # type: ignore[union-attr]
+
+        status = tools["get_index_status"].fn()
+        assert status["unclassified_count"] == 0
+        assert status["stale_classification_count"] == 0
     finally:
         runtime.close()

@@ -4,10 +4,26 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
+from typing import Any, Sequence
 
+from exphub.core.classification import (
+    ASSIGNABLE_DOC_KINDS,
+    ClassificationOverride,
+    load_classification_manifest,
+    normalize_doc_id,
+    save_classification_manifest,
+)
 from exphub.core.config import ExpHubConfig
 from exphub.core.embedder import Embedder, EmbedderError, NoneEmbedder, create_embedder
-from exphub.core.parser import ParsedDocument, parse_markdown_file, scan_markdown_files
+from exphub.core.parser import (
+    ParsedDocument,
+    canonical_root_subparts,
+    inspect_document_classification,
+    is_navigation_file,
+    parse_markdown_file,
+    read_markdown_text,
+    scan_markdown_files,
+)
 from exphub.core.store import ExpHubStore
 
 
@@ -52,7 +68,8 @@ def reindex_repository(
     if not repo_root.exists():
         raise FileNotFoundError(f"Experience repository not found: {repo_root}")
 
-    existing_hashes = store.get_document_hashes()
+    existing_state = store.get_document_index_state()
+    classification_overrides = load_classification_manifest(repo_root)
     seen_ids: set[str] = set()
     parsed_docs: dict[str, ParsedDocument] = {}
 
@@ -61,21 +78,26 @@ def reindex_repository(
     unchanged = 0
 
     for md_file in scan_markdown_files(repo_root, config):
-        doc = parse_markdown_file(md_file, repo_root, config)
+        doc = parse_markdown_file(
+            md_file,
+            repo_root,
+            config,
+            classification_overrides=classification_overrides,
+        )
         seen_ids.add(doc.doc_id)
         parsed_docs[doc.doc_id] = doc
 
-        prev_hash = existing_hashes.get(doc.doc_id)
-        if prev_hash is None:
+        prev = existing_state.get(doc.doc_id)
+        if prev is None:
             store.upsert_document(doc)
             added += 1
-        elif force or prev_hash != doc.content_hash:
+        elif force or prev != (doc.content_hash, doc.doc_kind, doc.category):
             store.upsert_document(doc)
             updated += 1
         else:
             unchanged += 1
 
-    removed_ids = [doc_id for doc_id in existing_hashes if doc_id not in seen_ids]
+    removed_ids = [doc_id for doc_id in existing_state if doc_id not in seen_ids]
     removed = store.delete_documents(removed_ids)
 
     owns_embedder = embedder is None
@@ -152,3 +174,157 @@ def ensure_index_populated(
 
     active_embedder = embedder if include_embeddings else NoneEmbedder()
     return reindex_repository(config, store, embedder=active_embedder)
+
+
+def apply_document_classifications(
+    config: ExpHubConfig,
+    store: ExpHubStore,
+    *,
+    items: Sequence[dict[str, Any]] | None = None,
+    remove_doc_ids: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    """Persist explicit document classifications to `.exphub/classification.toml` and flush into SQLite."""
+    if not config.repo_path.strip():
+        raise ValueError("repo_path is not configured.")
+    repo_root = config.resolved_repo_path()
+    if not repo_root.exists() or not repo_root.is_dir():
+        raise FileNotFoundError(f"Experience repository not found: {repo_root}")
+
+    ensure_index_populated(config, store, include_embeddings=False)
+    manifest_file = config.resolved_classification_path()
+    manifest_existed = manifest_file.exists()
+    overrides = load_classification_manifest(repo_root)
+
+    touched_ids: set[str] = set()
+    removed: list[str] = []
+    warnings: list[str] = []
+
+    for raw_id in remove_doc_ids or ():
+        doc_id = normalize_doc_id(str(raw_id))
+        if not doc_id:
+            continue
+        if doc_id in overrides:
+            del overrides[doc_id]
+            removed.append(doc_id)
+            touched_ids.add(doc_id)
+
+    exp_root = config.clean_experience_root()
+    tpl_root = config.clean_template_root()
+
+    for entry in items or ():
+        if not isinstance(entry, dict):
+            raise ValueError("Each classification item must be an object with 'doc_id' and 'kind'.")
+        doc_id = normalize_doc_id(str(entry.get("doc_id", "")))
+        if not doc_id:
+            raise ValueError("Classification item is missing 'doc_id'.")
+        raw_kind = str(entry.get("kind", "")).strip().lower()
+        if raw_kind == "index":
+            raw_kind = "meta"
+        if raw_kind not in (*ASSIGNABLE_DOC_KINDS, "unclassified"):
+            raise ValueError(
+                f"Invalid kind {raw_kind!r} for {doc_id!r}. "
+                f"Expected one of: {', '.join(ASSIGNABLE_DOC_KINDS)} (or 'unclassified' to reset)."
+            )
+
+        target_file = (repo_root / doc_id).resolve()
+        if not target_file.is_relative_to(repo_root):
+            raise ValueError(f"Access denied: target path escapes repository: {doc_id}")
+        if not target_file.exists() or not target_file.is_file():
+            raise FileNotFoundError(f"Document not found in repository: {doc_id}")
+
+        is_nav = is_navigation_file(doc_id)
+        in_exp_root = (not is_nav) and (canonical_root_subparts(doc_id, exp_root) is not None)
+        in_tpl_root = (not is_nav) and (canonical_root_subparts(doc_id, tpl_root) is not None)
+
+        if in_exp_root and raw_kind != "experience":
+            raise ValueError(
+                f"文档 `{doc_id}` 位于唯一经验目录 `{exp_root}/` 内，类型已由目录锁定为 experience，不可改为 {raw_kind}。"
+            )
+        if in_tpl_root and raw_kind != "template":
+            raise ValueError(
+                f"文档 `{doc_id}` 位于唯一模板目录 `{tpl_root}/` 内，类型已由目录锁定为 template，不可改为 {raw_kind}。"
+            )
+        if raw_kind == "experience" and exp_root and not in_exp_root:
+            raise ValueError(
+                f"已配置唯一经验目录 `{exp_root}/`，所有经验正文必须放在该目录内；请将 `{doc_id}` 移入 `{exp_root}/`。"
+            )
+        if raw_kind == "template" and tpl_root and not in_tpl_root:
+            raise ValueError(
+                f"已配置唯一模板目录 `{tpl_root}/`，所有复用模板必须放在该目录内；请将 `{doc_id}` 移入 `{tpl_root}/`。"
+            )
+
+        content = read_markdown_text(target_file)
+        base_kind, _, _, frontmatter_kind = inspect_document_classification(doc_id, config, content, {})
+        if frontmatter_kind is not None and frontmatter_kind != raw_kind:
+            warnings.append(
+                f"`{doc_id}` 已在 YAML Frontmatter 中声明 `kind: {frontmatter_kind}`（优先级高于清单），"
+                "如需更改请直接编辑文档头部 Frontmatter。"
+            )
+            continue
+
+        if raw_kind == "unclassified":
+            if doc_id in overrides:
+                del overrides[doc_id]
+                removed.append(doc_id)
+            touched_ids.add(doc_id)
+            continue
+
+        prev_override = overrides.get(doc_id)
+        if "note" in entry:
+            raw_note = entry.get("note")
+            note = str(raw_note).strip() if isinstance(raw_note, str) else ""
+        else:
+            note = prev_override.note if prev_override is not None else ""
+
+        # Auto-converge redundant manifest overrides when target kind matches default convention/root
+        if base_kind == raw_kind and not note:
+            if doc_id in overrides:
+                del overrides[doc_id]
+                removed.append(doc_id)
+            touched_ids.add(doc_id)
+            continue
+
+        overrides[doc_id] = ClassificationOverride(
+            doc_id=doc_id,
+            kind=raw_kind,  # type: ignore[arg-type]
+            category=None,
+            note=note,
+        )
+        touched_ids.add(doc_id)
+
+    if overrides or manifest_existed:
+        saved_path = save_classification_manifest(repo_root, overrides)
+    else:
+        saved_path = manifest_file
+
+    applied: list[dict[str, Any]] = []
+    for doc_id in sorted(touched_ids):
+        target_file = (repo_root / doc_id).resolve()
+        if target_file.exists() and target_file.is_file():
+            parsed = parse_markdown_file(
+                target_file,
+                repo_root,
+                config,
+                classification_overrides=overrides,
+            )
+            store.upsert_document(parsed)
+            applied.append(
+                {
+                    "doc_id": parsed.doc_id,
+                    "doc_kind": parsed.doc_kind,
+                    "category": parsed.category,
+                }
+            )
+        else:
+            store.delete_documents([doc_id])
+
+    return {
+        "manifest_path": str(saved_path),
+        "updated_count": len(applied),
+        "removed_count": len(removed),
+        "applied": applied,
+        "removed": removed,
+        "warnings": warnings,
+        "unclassified_count": store.get_unclassified_count(),
+        "stats": store.get_stats(),
+    }

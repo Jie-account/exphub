@@ -57,13 +57,15 @@ class SearchResponse:
     hits: list[SearchHit]
 
 
-DEFAULT_SEARCH_KINDS: tuple[str, ...] = ("experience", "template")
+DEFAULT_SEARCH_KINDS: tuple[str, ...] = ("experience", "template", "unclassified")
 # Gentle tie-breaking weights calibrated for RRF (k=60, ~1.6% gap per rank):
-# Rank-1 templates still win on template queries, while experiences win ties and normal queries.
+# Rank-1 templates still win on template queries, while experiences win ties and normal queries,
+# and unclassified docs remain discoverable on Day 1 without outranking curated entries.
 _KIND_WEIGHTS: dict[str, float] = {
     "experience": 1.0,
     "template": 0.99,
     "meta": 0.96,
+    "unclassified": 0.90,
 }
 
 

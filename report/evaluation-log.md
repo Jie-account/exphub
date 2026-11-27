@@ -149,6 +149,37 @@
 
 ---
 
+## 实验 6：多形态经验库通用接入与对抗性边界集中测试（2026-11-27，v0.4.3）
+
+### 6.1 测试目标与范围
+面向开源/通用分发与个人长期演进目标，对 ExpHub v0.4.3 的**唯一集中目录 / 辅助打标目录双模式、可选单层 `category`、`unclassified` + `classification.toml` + MCP 批量打标闭环、以及 7 标签 Web/桌面端 HTTP 接口**开展集中端到端与对抗性边界测试，覆盖 **6 类典型仓库形态**与 **9 项极端边界用例**。
+
+### 6.2 六类模拟与实库端到端测试结果（12/12 通过）
+
+| 测试形态 | 核心验证链路 | 实测结果 |
+|---|---|---|
+| **1. 中文结构化经验库**（唯一经验/模板目录 + 超深嵌套 + 散落文档） | `/api/probe-repo` 预填 → `/api/onboard` → 1 层子目录 `category` 与直属文件 `root` 派生 → 唯一目录锁定与目录外禁止打标拦截 → Lint `ROOT-1` 捕获 >1 层嵌套 | ✅ 3/3 通过 |
+| **2. 扁平 Obsidian 笔记库**（全堆根目录 + `.obsidian` 忽略） | 留空接入 → 忽略 `.obsidian` → 未匹配文档进 `unclassified` 且首日检索命中 Top-1 → MCP `list_documents` + `classify_documents` 批量落盘刷库 → 无 `general` 假分类 → 删文件触发 `CLS-2` 并一键清理 | ✅ 2/2 通过 |
+| **3. 多辅助目录混合库**（无唯一目录、多分散经验/模板目录 + 散落文件） | 辅助目录自动打标且关闭 `category`（`""`）→ 外部散落文件可自由标为 `experience`/`template` → 图谱自动以无分组框平铺渲染 | ✅ 1/1 通过 |
+| **4. 传统多 README 英文 Frontmatter 库**（含旧 `kind: index`） | 唯一目录内多层级 `README.md` 保留为 `meta` 导航例外 → 跨目录重名图谱节点自动回退完整相对路径、唯一名显示原文件名 → `hierarchy`/`cross_ref` 边分类准确 | ✅ 1/1 通过 |
+| **5. 空仓库 / 中文空格路径 / 删库自愈 / 安全防护** | 0 文档空库 11 个 HTTP 接口全部 200 → 非法路径 / `experience_root="."` / 重叠根目录 / `../../` 路径穿越全部 400 拦截 → 缺失 `index.db` 自动冷启动重建 → 在线开关 `experience_categories_enabled` 即时刷库 | ✅ 3/3 通过 |
+| **6. 实库全链路**（`E:\workspace\项目经验库`，28 篇 + `local` ONNX） | Web HTTP（总览 / 模板与经验混合检索 Top-1 / 图谱 / 文档分类 / 指令库 / 同步预览）+ CLI（`status`/`lint`/`search`）全绿，`0 errors, 0 warnings` | ✅ 2/2 通过 |
+
+### 6.3 对抗性边界测试暴露并修复的 8 项真实问题
+在对抗性测试中主动构造 Windows 典型脏数据与边界操作，共定位并当场修复 **8 项问题**（回归单测同步锁定）：
+1. **UTF-8 BOM（`\ufeff`）导致 YAML Frontmatter 失效** → 解析读取层改为 `utf-8-sig` 剥离 BOM；
+2. **单篇历史 GBK 编码 `.md` 导致整库接入/重建崩溃** → 增加 `utf-8-sig` → `gb18030` → `utf-8 (replace)` 容错解码；
+3. **目录名以 `.md` 结尾导致 `rglob("*.md")` 抛 `PermissionError`** → `scan_markdown_files()` 增加 `path.is_file()` 过滤；
+4. **部分向量缓存存在时未触发 `needs_vector_reindex` 提醒** → 将判定由 `cached_vectors == 0` 修正为 `cached_vectors < total_documents`；
+5. **CLI `exphub status` 未展示唯一集中目录与分类开关** → 补齐 `experience_root` / `template_root` 与分类开关展示；
+6. **空 `category` 时搜索结果出现双圆点（`·  ·`）及零命中表留空** → 前端按需隐藏分隔符并回退 `-`；
+7. **「文档分类」页切换筛选条件时未清空隐藏勾选** → 切换筛选/搜索自动清空勾选集合防止误操作；
+8. **含单引号文件名破坏前端内联 `onclick` 字符串** → 新增 `jsAttr()` 统一转义单引号与反斜杠。
+
+- **最终复测**：对抗边界测试 **9/9 通过（0 Bug）**、6 类库 E2E **12/12 通过**、前端嵌入式 JS `node --check` 退出码 `0`、全量单元测试 **47 passed（14.33s）**。
+
+---
+
 ## 后续计划记录的实验
 
-- **实验 6**：基线（纯文档嵌套库）vs ExpHub（扩容至 100+ 模拟条目）的 Token 消耗、检索轮次与动态规则 Linter 检出率对比（工程数据同样独立沉淀至 `eval/`）。
+- **实验 7**：基线（纯文档嵌套库）vs ExpHub（扩容至 100+ 模拟条目）的 Token 消耗、检索轮次与动态规则 Linter 检出率对比（工程数据同样独立沉淀至 `eval/`）。

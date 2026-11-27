@@ -11,11 +11,17 @@ from typing import Any, Literal
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
+from exphub.core.classification import find_stale_classifications, load_classification_manifest
 from exphub.core.config import ExpHubConfig, load_config
 from exphub.core.embedder import Embedder, create_embedder
-from exphub.core.indexer import ensure_index_populated, reindex_repository
+from exphub.core.indexer import (
+    apply_document_classifications,
+    ensure_index_populated,
+    reindex_repository,
+)
 from exphub.core.linter import run_lint
-from exphub.core.search import HybridSearchEngine
+from exphub.core.parser import extract_headings, inspect_document_classification
+from exphub.core.search import DEFAULT_SEARCH_KINDS, HybridSearchEngine
 from exphub.core.store import ExpHubStore
 from exphub.core.templates import entry_template_as_dict
 
@@ -38,6 +44,7 @@ def build_dynamic_instructions(
     template_overview = store.get_template_overview(max_titles=8)
     total_experiences = sum(int(info["count"]) for info in overview.values())
     total_templates = int(template_overview["count"])
+    total_unclassified = store.get_unclassified_count()
 
     lines = [
         "ExpHub indexes the user's verified personal experience base and reusable templates (Git + Markdown).",
@@ -52,7 +59,7 @@ def build_dynamic_instructions(
         "call `lint_experience_base` to verify links, index sync, metadata, and duplicates.",
     ]
 
-    if total_experiences == 0 and total_templates == 0:
+    if total_experiences == 0 and total_templates == 0 and total_unclassified == 0:
         lines.append("Current experience index: empty (ask the user to run `exphub reindex`).")
     else:
         if total_experiences > 0:
@@ -62,11 +69,17 @@ def build_dynamic_instructions(
                 sample_titles = list(info["sample_titles"])  # type: ignore[arg-type]
                 suffix = " ..." if count > len(sample_titles) else ""
                 joined = " | ".join(sample_titles)
-                lines.append(f"- {category} ({count}): {joined}{suffix}")
+                label = category if category else "经验正文"
+                lines.append(f"- {label} ({count}): {joined}{suffix}")
         if total_templates > 0:
             tpl_titles = list(template_overview["sample_titles"])  # type: ignore[arg-type]
             suffix = " ..." if total_templates > len(tpl_titles) else ""
             lines.append(f"- [Templates] 复用模板 ({total_templates}): {' | '.join(tpl_titles)}{suffix}")
+        if total_unclassified > 0:
+            lines.append(
+                f"- [Unclassified] 待分类文档 ({total_unclassified}): call `list_documents(doc_kind='unclassified')` "
+                "to inspect outlines and `classify_documents` after confirming with the user."
+            )
 
     return "\n".join(lines)
 
@@ -170,13 +183,19 @@ def build_mcp_server(
         idempotent_hint=False,
         open_world_hint=False,
     )
+    _CLASSIFY_WRITE = ToolAnnotations(
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=True,
+        open_world_hint=False,
+    )
 
     @mcp.tool(annotations=_READ_ONLY_LOCAL)
     def search_experiences(
         query: str,
         category: str | None = None,
         tags: list[str] | None = None,
-        doc_kinds: list[Literal["experience", "template", "meta"]] | None = None,
+        doc_kinds: list[Literal["experience", "template", "meta", "unclassified"]] | None = None,
         include_all_kinds: bool = False,
         top_k: int = 5,
         harness: str | None = None,
@@ -186,8 +205,9 @@ def build_mcp_server(
         Call this FIRST whenever troubleshooting OS/build/environment errors, creating project
         scaffolds/templates, checking workflow or documentation conventions, or making design
         trade-offs—before giving generic advice or searching the web. Defaults to searching
-        both `experience` and `template` docs (with experience gently prioritized). Full Markdown
-        bodies are omitted to save context; call `get_experience_detail` ONLY on matching hits.
+        `experience`, `template`, and `unclassified` docs (with curated experiences prioritized).
+        Full Markdown bodies are omitted to save context; call `get_experience_detail` ONLY on
+        matching hits.
         """
         runtime.reload_if_changed()
         if include_all_kinds:
@@ -195,7 +215,7 @@ def build_mcp_server(
         elif doc_kinds:
             resolved_kinds = tuple(doc_kinds)
         else:
-            resolved_kinds = ("experience", "template")
+            resolved_kinds = DEFAULT_SEARCH_KINDS
         effective_harness = (harness or "").strip() or runtime.default_harness
         response = runtime.search_engine.search(
             query,
@@ -212,6 +232,101 @@ def build_mcp_server(
             "latency_ms": response.latency_ms,
             "hits": [asdict(hit) for hit in response.hits],
         }
+
+    @mcp.tool(annotations=_READ_ONLY_LOCAL)
+    def list_documents(
+        doc_kind: Literal["experience", "template", "meta", "unclassified"] | None = None,
+        category: str | None = None,
+        include_outline: bool = True,
+        limit: int = 50,
+    ) -> dict[str, Any]:
+        """List indexed repository documents without requiring a search query.
+
+        Ideal for auditing unclassified documents (`doc_kind="unclassified"`) or listing all
+        templates/meta docs. Returns compact summaries and H1/H2 outlines for progressive
+        disclosure so you can propose classifications without reading every file in full.
+        """
+        runtime.reload_if_changed()
+        ensure_index_populated(runtime.config, runtime.store, include_embeddings=False)
+        overrides = (
+            load_classification_manifest(runtime.config.resolved_repo_path())
+            if runtime.config.repo_path.strip() and runtime.config.resolved_repo_path().exists()
+            else {}
+        )
+        docs = runtime.store.list_documents(
+            doc_kinds=(doc_kind,) if doc_kind else None,
+            category=category,
+        )
+        bounded_limit = max(1, min(limit, 200))
+        sliced = docs[:bounded_limit]
+        items: list[dict[str, Any]] = []
+        for doc in sliced:
+            _, _, source, fm_kind = inspect_document_classification(
+                doc.rel_path,
+                runtime.config,
+                doc.content,
+                overrides,
+            )
+            entry: dict[str, Any] = {
+                "doc_id": doc.doc_id,
+                "rel_path": doc.rel_path,
+                "title": doc.title,
+                "doc_kind": doc.doc_kind,
+                "classification_source": source,
+                "frontmatter_kind": fm_kind,
+                "category": doc.category,
+                "summary": doc.summary[:240],
+                "line_count": len(doc.content.splitlines()),
+            }
+            if include_outline:
+                entry["headings"] = extract_headings(doc.content)
+            items.append(entry)
+
+        return {
+            "total_matched": len(docs),
+            "returned": len(items),
+            "experience_root": runtime.config.clean_experience_root(),
+            "template_root": runtime.config.clean_template_root(),
+            "experience_categories_enabled": runtime.config.effective_experience_categories_enabled(),
+            "template_categories_enabled": runtime.config.effective_template_categories_enabled(),
+            "experience_dirs": list(runtime.config.experience_dirs),
+            "template_dirs": list(runtime.config.template_dirs),
+            "meta_files": list(runtime.config.meta_files),
+            "documents": items,
+        }
+
+    @mcp.tool(annotations=_CLASSIFY_WRITE)
+    def classify_documents(
+        items: list[dict[str, Any]] | None = None,
+        remove_doc_ids: list[str] | None = None,
+        harness: str | None = None,
+    ) -> dict[str, Any]:
+        """Persist document kind assignments to `.exphub/classification.toml` and flush into SQLite.
+
+        Each entry in `items` should contain:
+        - `doc_id`: repository-relative POSIX path (e.g. `notes/docker.md`)
+        - `kind`: one of `experience`, `template`, or `meta`
+        - `note` (optional): concise rationale for the assignment
+
+        Note: If `experience_root` (or `template_root`) is configured, documents inside it are
+        locked to that kind (except README/index), and files outside it cannot be tagged as that
+        kind—move them into the canonical root instead. Pass `remove_doc_ids` to remove overrides
+        or prune stale paths. Always confirm proposed classifications with the user first.
+        """
+        runtime.reload_if_changed()
+        effective_harness = (harness or "").strip() or runtime.default_harness
+        result = apply_document_classifications(
+            runtime.config,
+            runtime.store,
+            items=items,
+            remove_doc_ids=remove_doc_ids,
+        )
+        runtime.store.record_telemetry(
+            harness=effective_harness,
+            event_type="classify",
+            outcome=f"updated={result['updated_count']},removed={result['removed_count']}",
+        )
+        return result
 
     @mcp.tool(annotations=_READ_ONLY_LOCAL)
     def get_experience_detail(entry_id: str, harness: str | None = None) -> dict[str, Any]:
@@ -319,15 +434,29 @@ def build_mcp_server(
         """Inspect ExpHub index counts, metadata categories, embedder state, and default harness."""
         runtime.reload_if_changed()
         stats = runtime.store.get_stats()
+        stale_count = 0
+        if runtime.config.repo_path.strip():
+            repo_root = runtime.config.resolved_repo_path()
+            if repo_root.exists():
+                overrides = load_classification_manifest(repo_root)
+                if overrides:
+                    existing = {d.rel_path for d in runtime.store.list_documents()}
+                    stale_count = len(find_stale_classifications(overrides, existing))
         return {
             "repo_path": runtime.config.repo_path,
             "db_path": str(runtime.store.db_path),
             "schema_profile": runtime.config.schema_profile,
             "lint_preset": runtime.config.lint.preset,
+            "experience_root": runtime.config.clean_experience_root(),
+            "template_root": runtime.config.clean_template_root(),
+            "experience_categories_enabled": runtime.config.effective_experience_categories_enabled(),
+            "template_categories_enabled": runtime.config.effective_template_categories_enabled(),
             "default_harness": runtime.default_harness,
             "embedder_mode": runtime.embedder.provider,
             "embedder_model": runtime.embedder.model_name,
             "embedder_loaded": runtime.embedder.is_loaded,
+            "unclassified_count": runtime.store.get_unclassified_count(),
+            "stale_classification_count": stale_count,
             "stats": stats,
         }
 

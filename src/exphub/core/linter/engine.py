@@ -32,6 +32,9 @@ _PRESETS: dict[LintPreset, dict[str, _PresetEntry]] = {
         "missing-summary": _PresetEntry(severity="warning", code="META-1"),
         "lexical-duplicate": _PresetEntry(severity="warning", code="DUP-1"),
         "semantic-duplicate": _PresetEntry(severity="warning", code="DUP-2"),
+        "canonical-root-structure": _PresetEntry(severity="warning", code="ROOT-1"),
+        "unclassified-documents": _PresetEntry(severity="info", code="CLS-1"),
+        "stale-classification-entries": _PresetEntry(severity="info", code="CLS-2"),
     },
     "zh-k-rules": {
         "missing-conditions": _PresetEntry(severity="warning", code="K2-COND"),
@@ -43,6 +46,9 @@ _PRESETS: dict[LintPreset, dict[str, _PresetEntry]] = {
         "broken-internal-link": _PresetEntry(severity="error", code="K4-LINK"),
         "broken-external-path": _PresetEntry(severity="info", code="K2-EXT"),
         "orphan-experience": _PresetEntry(severity="warning", code="K4-IDX"),
+        "canonical-root-structure": _PresetEntry(severity="warning", code="ROOT-1"),
+        "unclassified-documents": _PresetEntry(severity="info", code="CLS-1"),
+        "stale-classification-entries": _PresetEntry(severity="info", code="CLS-2"),
     },
     "none": {},
 }
