@@ -99,6 +99,8 @@ def reindex_repository(
 
     removed_ids = [doc_id for doc_id in existing_state if doc_id not in seen_ids]
     removed = store.delete_documents(removed_ids)
+    if added > 0 or removed > 0 or force:
+        store.refresh_internal_link_validity(repo_root)
 
     owns_embedder = embedder is None
     active_embedder = embedder or create_embedder(config.embedder)

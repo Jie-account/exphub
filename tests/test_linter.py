@@ -266,3 +266,50 @@ def test_canonical_root_structure_lint_rule(tmp_path: Path) -> None:
     assert "经验/工程与环境/Windows子层/过深文档.md" in flagged_ids
     assert "经验/错误类型.md" in flagged_ids
     assert "杂项.md" in flagged_ids
+
+
+def test_incremental_reindex_refreshes_inbound_links_on_move_and_restore(tmp_path: Path) -> None:
+    repo = tmp_path / "move_repo"
+    (repo / "经验" / "工程与环境").mkdir(parents=True)
+    (repo / "经验" / "协作与文档").mkdir(parents=True)
+
+    target_old = repo / "经验" / "工程与环境" / "目标条目.md"
+    target_old.write_text("# 目标条目\n\n摘要。\n", encoding="utf-8")
+    referrer = repo / "经验" / "协作与文档" / "引用方.md"
+    referrer.write_text(
+        "# 引用方\n\n参考[目标](../工程与环境/目标条目.md)。\n",
+        encoding="utf-8",
+    )
+
+    cfg = ExpHubConfig(
+        repo_path=str(repo),
+        db_path=str(tmp_path / "move.db"),
+        experience_root="经验",
+        experience_dirs=[],
+        lint=LintConfig(preset="generic"),
+    )
+    with ExpHubStore(cfg.resolved_db_path()) as store:
+        reindex_repository(cfg, store)
+        assert run_lint(cfg, store).passed is True
+        assert store.get_stats()["broken_internal_links"] == 0
+
+        # Move target to another category WITHOUT touching referrer
+        target_new = repo / "经验" / "协作与文档" / "目标条目.md"
+        target_old.rename(target_new)
+
+        # Incremental reindex (force=False) must still invalidate referrer's cached link immediately
+        res_move = reindex_repository(cfg, store, force=False)
+        assert res_move.added == 1 and res_move.removed == 1 and res_move.unchanged == 1
+        assert store.get_stats()["broken_internal_links"] == 1
+        report_broken = run_lint(cfg, store)
+        assert report_broken.passed is False
+        assert any(
+            f.rule_id == "broken-internal-link" and f.doc_id == "经验/协作与文档/引用方.md"
+            for f in report_broken.findings
+        )
+
+        # Moving target back heals referrer's link automatically on incremental reindex
+        target_new.rename(target_old)
+        reindex_repository(cfg, store, force=False)
+        assert store.get_stats()["broken_internal_links"] == 0
+        assert run_lint(cfg, store).passed is True

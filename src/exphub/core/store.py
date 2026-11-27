@@ -481,6 +481,31 @@ class ExpHubStore:
             for row in rows
         ]
 
+    def refresh_internal_link_validity(self, repo_root: Path) -> int:
+        """Re-verify cached internal link targets against disk so moves/deletes update untouched referrers."""
+        resolved_root = repo_root.resolve()
+        rows = self._conn.execute(
+            "SELECT id, resolved_rel_path, is_valid FROM links WHERE target_kind = 'internal'"
+        ).fetchall()
+        updates: list[tuple[int, int]] = []
+        for row in rows:
+            rel = row["resolved_rel_path"]
+            if not rel:
+                now_valid = 0
+            else:
+                try:
+                    candidate = (resolved_root / str(rel)).resolve()
+                    now_valid = 1 if (candidate.is_relative_to(resolved_root) and candidate.exists()) else 0
+                except OSError:
+                    now_valid = 0
+            if int(row["is_valid"]) != now_valid:
+                updates.append((now_valid, int(row["id"])))
+
+        if updates:
+            with self._conn:
+                self._conn.executemany("UPDATE links SET is_valid = ? WHERE id = ?", updates)
+        return len(updates)
+
     def record_telemetry(
         self,
         harness: str,
