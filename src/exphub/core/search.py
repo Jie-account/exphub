@@ -9,7 +9,7 @@ from typing import Sequence
 
 from exphub.core.config import ExpHubConfig
 from exphub.core.embedder import Embedder, EmbedderError, create_embedder
-from exphub.core.indexer import ensure_index_populated, reindex_repository
+from exphub.core.indexer import ensure_index_populated, sync_dirty_embeddings
 from exphub.core.store import ExpHubStore, StoredDocument
 
 
@@ -133,28 +133,15 @@ class HybridSearchEngine:
         fallback_reason: str | None = None
 
         if self._embedder.is_enabled:
+            _, embed_warn = sync_dirty_embeddings(self._config, self._store, self._embedder)
+            if embed_warn:
+                fallback_reason = embed_warn
             stored_embeddings = self._store.list_embeddings(
                 self._embedder.provider,
                 self._embedder.model_name,
                 doc_kinds=doc_kinds,
                 category=category,
             )
-            if not stored_embeddings and self._config.repo_path.strip():
-                repo_root = self._config.resolved_repo_path()
-                if repo_root.is_dir() and self._store.get_document_hashes():
-                    emb_res = reindex_repository(
-                        self._config,
-                        self._store,
-                        embedder=self._embedder,
-                    )
-                    if emb_res.embed_warning:
-                        fallback_reason = emb_res.embed_warning
-                    stored_embeddings = self._store.list_embeddings(
-                        self._embedder.provider,
-                        self._embedder.model_name,
-                        doc_kinds=doc_kinds,
-                        category=category,
-                    )
             if not stored_embeddings:
                 fallback_reason = fallback_reason or (
                     f"No cached embeddings found for {self._embedder.provider}:"

@@ -11,6 +11,7 @@ from typing import Any, Literal
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
+from exphub import __version__
 from exphub.core.classification import find_stale_classifications, load_classification_manifest
 from exphub.core.config import ExpHubConfig, load_config
 from exphub.core.embedder import Embedder, create_embedder
@@ -24,6 +25,7 @@ from exphub.core.parser import extract_headings, inspect_document_classification
 from exphub.core.search import DEFAULT_SEARCH_KINDS, HybridSearchEngine
 from exphub.core.store import ExpHubStore
 from exphub.core.templates import entry_template_as_dict
+from exphub.core.watcher import RepoFingerprint, sync_repository_if_dirty
 
 
 def resolve_default_harness(explicit: str | None = None) -> str:
@@ -104,9 +106,11 @@ class ExpHubRuntime:
         self.config_path = config_path.expanduser().resolve() if config_path is not None else None
         self._config_mtime_ns: int | None = self._read_config_mtime()
         self._custom_embedder = embedder is not None
+        self._last_fingerprint: RepoFingerprint | None = None
         self.default_harness = resolve_default_harness(default_harness)
         self.store = ExpHubStore(config.resolved_db_path())
-        ensure_index_populated(config, self.store, include_embeddings=False)
+        # Sync both empty DB and any offline disk moves/edits before building handshake instructions
+        _, self._last_fingerprint = sync_repository_if_dirty(config, self.store, last_fingerprint=None)
         self.embedder = embedder or create_embedder(config.embedder)
         self.search_engine = HybridSearchEngine(config, self.store, embedder=self.embedder)
 
@@ -129,6 +133,7 @@ class ExpHubRuntime:
             return False
 
         self._config_mtime_ns = current_mtime
+        self._last_fingerprint = None
         embedder_changed = (not self._custom_embedder) and (new_config.embedder != self.config.embedder)
         db_changed = new_config.resolved_db_path() != self.store.db_path
 
@@ -142,6 +147,16 @@ class ExpHubRuntime:
         self.config = new_config
         self.search_engine = HybridSearchEngine(self.config, self.store, embedder=self.embedder)
         return True
+
+    def ensure_fresh(self) -> bool:
+        """Fast on-demand disk check (~1-2 ms) refreshing metadata/FTS5/links without loading ONNX."""
+        res, fp = sync_repository_if_dirty(
+            self.config,
+            self.store,
+            last_fingerprint=self._last_fingerprint,
+        )
+        self._last_fingerprint = fp
+        return res is not None
 
     def close(self) -> None:
         self.embedder.close()
@@ -210,6 +225,7 @@ def build_mcp_server(
         matching hits.
         """
         runtime.reload_if_changed()
+        runtime.ensure_fresh()
         if include_all_kinds:
             resolved_kinds: tuple[str, ...] | None = None
         elif doc_kinds:
@@ -247,7 +263,7 @@ def build_mcp_server(
         disclosure so you can propose classifications without reading every file in full.
         """
         runtime.reload_if_changed()
-        ensure_index_populated(runtime.config, runtime.store, include_embeddings=False)
+        runtime.ensure_fresh()
         overrides = (
             load_classification_manifest(runtime.config.resolved_repo_path())
             if runtime.config.repo_path.strip() and runtime.config.resolved_repo_path().exists()
@@ -321,6 +337,7 @@ def build_mcp_server(
             items=items,
             remove_doc_ids=remove_doc_ids,
         )
+        runtime._last_fingerprint = None
         runtime.store.record_telemetry(
             harness=effective_harness,
             event_type="classify",
@@ -331,6 +348,8 @@ def build_mcp_server(
     @mcp.tool(annotations=_READ_ONLY_LOCAL)
     def get_experience_detail(entry_id: str, harness: str | None = None) -> dict[str, Any]:
         """Expand the full Markdown content of a specific experience entry by doc_id/rel_path."""
+        runtime.reload_if_changed()
+        runtime.ensure_fresh()
         doc = runtime.store.get_document(entry_id)
         if doc is None:
             return {"found": False, "entry_id": entry_id, "error": "Experience entry not found."}
@@ -433,6 +452,7 @@ def build_mcp_server(
     def get_index_status() -> dict[str, Any]:
         """Inspect ExpHub index counts, metadata categories, embedder state, and default harness."""
         runtime.reload_if_changed()
+        runtime.ensure_fresh()
         stats = runtime.store.get_stats()
         stale_count = 0
         if runtime.config.repo_path.strip():
@@ -443,6 +463,7 @@ def build_mcp_server(
                     existing = {d.rel_path for d in runtime.store.list_documents()}
                     stale_count = len(find_stale_classifications(overrides, existing))
         return {
+            "server_version": __version__,
             "repo_path": runtime.config.repo_path,
             "db_path": str(runtime.store.db_path),
             "schema_profile": runtime.config.schema_profile,

@@ -1,7 +1,7 @@
 # ExpHub 待做事项与扩展方向清单（Roadmap & Backlog）
 
 > **文档职责**：集中维护 ExpHub 的**已规划待做项**与**可选扩展方向**（单一真相源），便于随个人长期使用与 SRTP 推进按优先级勾选迭代；架构现状见 [architecture.md](architecture.md)，工程评测数据见 [`eval/`](../eval/README.md)，汇报材料仅引用本清单。  
-> **最近更新**：2026-11-27（基于 v0.4.3 通用双轨分类体系、文档分类管理台与 6 类仓库集中测试完成状态）
+> **最近更新**：2026-11-27（基于 v0.4.4 双轨自动文件监听与冷路径增量同步完成状态）
 
 ---
 
@@ -29,7 +29,7 @@
 - [x] **个人引导规则（Guidance）集中管理源**：已完成 v0.4.0（`<repo>/.exphub/guidance.toml`、`exphub guidance` CLI、`CodexAdapter`/`AntigravityAdapter` 按 `rule`/`workflow` 语义分流编译，以及桌面客户端独立「Agent 指令」管理与同步预览/写入面板）。
 - [x] **桌面客户端可视化配置编辑**：已完成 v0.4.0（顶栏右上角「⚙ 设置」抽屉支持 `none / local / api` 检索模式切换、模型空闲卸载与即时释放内存、仓库路径与解析风格编辑；「质量体检」页支持就地启停/调级单条检测项与切换预设；MCP Server 自动监听 `config.toml` `mtime` 热生效）。
 - [x] **通用仓库首启接入、无侵入分类清单与 Agent 批量打标闭环**：已完成 v0.4.2–v0.4.3（区分唯一集中目录 `experience_root`/`template_root` 与多路径辅助打标目录 `*_dirs`；唯一目录默认开启 1 层子目录 `category`、直属文件为 `root`；未匹配文档进 `unclassified`；新增 `<repo>/.exphub/classification.toml` + MCP `list_documents`/`classify_documents` 原子刷库 + 桌面端「文档分类」管理页 + 缺失索引冷启动自愈 + 复用模板一等召回；通过 6 类模拟库集中测试并修复 BOM/GBK/`*.md` 目录等 8 项边界问题）。
-- [ ] **经验库文件变动自动监听（Auto-Reindex）**：在 MCP 会话或桌面客户端运行期间监听经验库 `.md` 变动，保存后自动触发增量 `reindex` 与向量更新。
+- [x] **经验库文件变动自动监听（Auto-Reindex）**：已完成 v0.4.4（纯标准库 `os.scandir` 零外部依赖双轨同步：桌面端启动先对齐离线改动 + 单线程防抖后台监听 + `[watcher]` 设置开关 + 顶部非侵入式刷新提示条；MCP 端启动及高频调用前毫秒级按需冷路径同步，后台全程 **0 MB** ONNX 内存占用，语义检索时通过 `sync_dirty_embeddings()` 按需补算增量脏向量；同步补齐入向断链实时重算、SQLite `busy_timeout`/`RLock` 并发防护与 Windows CRLF→LF 换行归一化）。
 - [ ] **多语言本地 ONNX 模型对照实验**：测试轻量多语言模型（如 `intfloat/multilingual-e5-small` 等）与 `BAAI/bge-small-zh-v1.5` 的对比，评估中英混排报错与长语义题（如 Q10）的召回提升空间。
 
 ### 2.2 工程健壮性与长期维护

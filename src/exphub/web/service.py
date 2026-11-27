@@ -40,6 +40,7 @@ from exphub.core.parser import inspect_document_classification, is_navigation_fi
 from exphub.core.search import DEFAULT_SEARCH_KINDS, HybridSearchEngine
 from exphub.core.store import ExpHubStore
 from exphub.core.telemetry import summarize_telemetry
+from exphub.core.watcher import RepoWatcher, sync_repository_if_dirty
 
 
 class DashboardService:
@@ -56,15 +57,37 @@ class DashboardService:
         *,
         config_path: Path | None = None,
         exphub_command: str = "exphub",
+        start_watcher: bool = True,
     ) -> None:
         self.config = config
         self.store = store
         self.config_path = config_path or default_config_path()
         self.exphub_command = exphub_command
-        ensure_index_populated(self.config, self.store, include_embeddings=False)
+        # Sync both missing/empty index.db AND any offline edits/moves made while client was closed
+        sync_repository_if_dirty(self.config, self.store, last_fingerprint=None)
         self.search_engine = HybridSearchEngine(config, store)
+        self._watcher = RepoWatcher(
+            get_config=lambda: self.config,
+            run_cold_sync=self._run_watcher_cold_sync,
+        )
+        if start_watcher and self.config.watcher.enabled:
+            self._watcher.start()
+
+    def _run_watcher_cold_sync(self):
+        if not self.config.repo_path.strip():
+            return None
+        return reindex_repository(
+            self.config,
+            self.store,
+            embedder=NoneEmbedder(),
+            force=False,
+        )
+
+    def get_watcher_status(self) -> dict[str, Any]:
+        return self._watcher.get_status()
 
     def close(self) -> None:
+        self._watcher.stop()
         self.search_engine.close()
 
     def get_overview(
@@ -276,6 +299,17 @@ class DashboardService:
                 lint_cur["overrides"] = lint_patch["overrides"]
             merged["lint"] = lint_cur
 
+        if isinstance(patch.get("watcher"), dict):
+            w_patch = patch["watcher"]
+            w_cur = dict(merged.get("watcher") or {})
+            if "enabled" in w_patch:
+                w_cur["enabled"] = bool(w_patch["enabled"])
+            if "poll_interval_seconds" in w_patch:
+                w_cur["poll_interval_seconds"] = float(w_patch["poll_interval_seconds"])
+            if "debounce_seconds" in w_patch:
+                w_cur["debounce_seconds"] = float(w_patch["debounce_seconds"])
+            merged["watcher"] = w_cur
+
         prev_layout = (
             self.config.repo_path,
             self.config.clean_experience_root(),
@@ -315,6 +349,14 @@ class DashboardService:
             repo_root = new_config.resolved_repo_path()
             if repo_root.exists() and repo_root.is_dir():
                 reindex_repository(new_config, self.store, embedder=NoneEmbedder())
+
+        if self.config.watcher.enabled:
+            if self._watcher.is_running:
+                self._watcher.reset_baseline()
+            else:
+                self._watcher.start()
+        else:
+            self._watcher.stop()
 
         payload = self.get_config()
         payload["saved"] = True
@@ -442,6 +484,7 @@ class DashboardService:
                 "ignored_dirs": list(self.config.ignored_dirs),
                 "embedder": embedder_cfg.model_dump(),
                 "lint": LintConfig(preset=detected.lint_preset).model_dump(),
+                "watcher": self.config.watcher.model_dump(),
             }
         )
         save_config(new_config, self.config_path)
@@ -457,6 +500,7 @@ class DashboardService:
             embedder=self.search_engine.embedder,
             force=True,
         )
+        self._watcher.reset_baseline()
         return {
             "initialized": True,
             "detected": {
@@ -689,6 +733,7 @@ class DashboardService:
             items=items,
             remove_doc_ids=remove_doc_ids,
         )
+        self._watcher.reset_baseline()
         result["classifications"] = self.get_classifications()
         return result
 
@@ -716,17 +761,19 @@ class DashboardService:
             embedder=self.search_engine.embedder,
             force=force,
         )
+        self._watcher.reset_baseline()
         return asdict(res)
 
     def _guidance_feedback_map(self) -> dict[str, dict[str, int]]:
-        rows = self.store._conn.execute(
-            """
-            SELECT doc_id, outcome, COUNT(*) AS cnt
-            FROM telemetry_events
-            WHERE event_type = 'feedback' AND doc_id IS NOT NULL AND outcome IS NOT NULL
-            GROUP BY doc_id, outcome
-            """
-        ).fetchall()
+        with self.store._lock:
+            rows = self.store._conn.execute(
+                """
+                SELECT doc_id, outcome, COUNT(*) AS cnt
+                FROM telemetry_events
+                WHERE event_type = 'feedback' AND doc_id IS NOT NULL AND outcome IS NOT NULL
+                GROUP BY doc_id, outcome
+                """
+            ).fetchall()
         result: dict[str, dict[str, int]] = {}
         for row in rows:
             doc_id = str(row["doc_id"])
@@ -753,6 +800,7 @@ class DashboardService:
     def init_guidance(self, *, force: bool = False) -> dict[str, Any]:
         g_path = self.config.resolved_guidance_path()
         _, created = init_guidance_book(g_path, force=force)
+        self._watcher.reset_baseline()
         payload = self.get_guidance()
         payload["created"] = created
         return payload
@@ -763,6 +811,7 @@ class DashboardService:
         book = load_guidance_book(g_path)
         updated = upsert_guidance_rule(book, rule)
         save_guidance_book(updated, g_path)
+        self._watcher.reset_baseline()
         return self.get_guidance()
 
     def toggle_guidance(
@@ -785,6 +834,7 @@ class DashboardService:
         if rule_id:
             book, _ = toggle_guidance_rule(book, rule_id, enabled=enabled)
         save_guidance_book(book, g_path)
+        self._watcher.reset_baseline()
         return self.get_guidance()
 
     def delete_guidance(self, rule_id: str) -> dict[str, Any]:
@@ -793,6 +843,7 @@ class DashboardService:
         updated, removed = remove_guidance_rule(book, rule_id)
         if removed:
             save_guidance_book(updated, g_path)
+            self._watcher.reset_baseline()
         payload = self.get_guidance()
         payload["removed"] = removed
         return payload

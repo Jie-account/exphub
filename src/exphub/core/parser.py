@@ -442,14 +442,17 @@ def _extract_links(body: str, file_path: Path, repo_root: Path) -> list[ParsedLi
 
 
 def read_markdown_text(file_path: Path) -> str:
-    """Read Markdown text safely: UTF-8 (stripping BOM) first, graceful GB18030/replace fallback."""
+    """Read Markdown text safely: UTF-8 (stripping BOM) first, GB18030 fallback, normalized to LF."""
     raw = file_path.read_bytes()
     for encoding in ("utf-8-sig", "gb18030"):
         try:
-            return raw.decode(encoding)
+            text = raw.decode(encoding)
+            break
         except UnicodeDecodeError:
             continue
-    return raw.decode("utf-8", errors="replace")
+    else:
+        text = raw.decode("utf-8", errors="replace")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def parse_markdown_file(

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import threading
 from array import array
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -118,12 +119,14 @@ class ExpHubStore:
     def __init__(self, db_path: Path) -> None:
         self.db_path = db_path
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
+        self._lock = threading.RLock()
+        self._conn = sqlite3.connect(str(self.db_path), timeout=5.0, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._init_schema()
 
     def close(self) -> None:
-        self._conn.close()
+        with self._lock:
+            self._conn.close()
 
     def __enter__(self) -> ExpHubStore:
         return self
@@ -132,10 +135,11 @@ class ExpHubStore:
         self.close()
 
     def _init_schema(self) -> None:
-        with self._conn:
+        with self._lock, self._conn:
             self._conn.executescript(
                 """
                 PRAGMA journal_mode = WAL;
+                PRAGMA busy_timeout = 5000;
                 PRAGMA foreign_keys = ON;
 
                 CREATE TABLE IF NOT EXISTS documents (
@@ -200,24 +204,33 @@ class ExpHubStore:
             )
 
     def get_document_hashes(self) -> dict[str, str]:
-        rows = self._conn.execute("SELECT id, content_hash FROM documents").fetchall()
-        return {row["id"]: row["content_hash"] for row in rows}
+        with self._lock:
+            rows = self._conn.execute("SELECT id, content_hash FROM documents").fetchall()
+            return {row["id"]: row["content_hash"] for row in rows}
 
     def get_document_index_state(self) -> dict[str, tuple[str, str, str]]:
         """Return `{doc_id: (content_hash, doc_kind, category)}` for incremental sync."""
-        rows = self._conn.execute("SELECT id, content_hash, doc_kind, category FROM documents").fetchall()
-        return {
-            str(row["id"]): (str(row["content_hash"]), str(row["doc_kind"]), str(row["category"]))
-            for row in rows
-        }
+        with self._lock:
+            rows = self._conn.execute("SELECT id, content_hash, doc_kind, category FROM documents").fetchall()
+            return {
+                str(row["id"]): (str(row["content_hash"]), str(row["doc_kind"]), str(row["category"]))
+                for row in rows
+            }
+
+    def get_document_mtimes(self) -> dict[str, float]:
+        """Return `{doc_id: mtime}` for fast disk-vs-DB freshness checks."""
+        with self._lock:
+            rows = self._conn.execute("SELECT id, mtime FROM documents").fetchall()
+            return {str(row["id"]): float(row["mtime"]) for row in rows}
 
     def get_unclassified_count(self) -> int:
-        row = self._conn.execute("SELECT COUNT(*) FROM documents WHERE doc_kind = 'unclassified'").fetchone()
-        return int(row[0]) if row else 0
+        with self._lock:
+            row = self._conn.execute("SELECT COUNT(*) FROM documents WHERE doc_kind = 'unclassified'").fetchone()
+            return int(row[0]) if row else 0
 
     def upsert_document(self, doc: ParsedDocument) -> None:
         now = utc_now_iso()
-        with self._conn:
+        with self._lock, self._conn:
             self._conn.execute(
                 """
                 INSERT INTO documents (
@@ -296,7 +309,7 @@ class ExpHubStore:
     def delete_documents(self, doc_ids: Sequence[str]) -> int:
         if not doc_ids:
             return 0
-        with self._conn:
+        with self._lock, self._conn:
             for doc_id in doc_ids:
                 self._conn.execute("DELETE FROM documents_fts WHERE doc_id = ?", (doc_id,))
                 self._conn.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
@@ -321,11 +334,12 @@ class ExpHubStore:
         )
 
     def get_document(self, doc_id: str) -> StoredDocument | None:
-        row = self._conn.execute(
-            "SELECT * FROM documents WHERE id = ? OR rel_path = ?",
-            (doc_id, doc_id),
-        ).fetchone()
-        return self._row_to_document(row) if row else None
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM documents WHERE id = ? OR rel_path = ?",
+                (doc_id, doc_id),
+            ).fetchone()
+            return self._row_to_document(row) if row else None
 
     def list_documents(
         self,
@@ -343,11 +357,12 @@ class ExpHubStore:
             params.append(category)
 
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-        rows = self._conn.execute(
-            f"SELECT * FROM documents {where} ORDER BY rel_path",
-            params,
-        ).fetchall()
-        return [self._row_to_document(row) for row in rows]
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT * FROM documents {where} ORDER BY rel_path",
+                params,
+            ).fetchall()
+            return [self._row_to_document(row) for row in rows]
 
     def search_fts(
         self,
@@ -380,15 +395,17 @@ class ExpHubStore:
             ORDER BY score ASC
             LIMIT ?
         """
-        rows = self._conn.execute(sql, params).fetchall()
-        return [FtsMatch(doc_id=row["doc_id"], bm25_score=float(row["score"])) for row in rows]
+        with self._lock:
+            rows = self._conn.execute(sql, params).fetchall()
+            return [FtsMatch(doc_id=row["doc_id"], bm25_score=float(row["score"])) for row in rows]
 
     def get_embedding_hashes(self, provider: str, model_name: str) -> dict[str, str]:
-        rows = self._conn.execute(
-            "SELECT doc_id, content_hash FROM embeddings WHERE provider = ? AND model_name = ?",
-            (provider, model_name),
-        ).fetchall()
-        return {row["doc_id"]: row["content_hash"] for row in rows}
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT doc_id, content_hash FROM embeddings WHERE provider = ? AND model_name = ?",
+                (provider, model_name),
+            ).fetchall()
+            return {row["doc_id"]: row["content_hash"] for row in rows}
 
     def upsert_embedding(
         self,
@@ -399,7 +416,7 @@ class ExpHubStore:
         content_hash: str,
     ) -> None:
         now = utc_now_iso()
-        with self._conn:
+        with self._lock, self._conn:
             self._conn.execute(
                 """
                 INSERT INTO embeddings (
@@ -445,66 +462,69 @@ class ExpHubStore:
             JOIN documents d ON d.id = e.doc_id
             WHERE {' AND '.join(clauses)}
         """
-        rows = self._conn.execute(sql, params).fetchall()
-        return [
-            EmbeddingRecord(
-                doc_id=row["doc_id"],
-                provider=row["provider"],
-                model_name=row["model_name"],
-                dim=int(row["dim"]),
-                vector=unpack_vector(row["vector_blob"]),
-                content_hash=row["content_hash"],
-            )
-            for row in rows
-        ]
+        with self._lock:
+            rows = self._conn.execute(sql, params).fetchall()
+            return [
+                EmbeddingRecord(
+                    doc_id=row["doc_id"],
+                    provider=row["provider"],
+                    model_name=row["model_name"],
+                    dim=int(row["dim"]),
+                    vector=unpack_vector(row["vector_blob"]),
+                    content_hash=row["content_hash"],
+                )
+                for row in rows
+            ]
 
     def list_links(self, *, source_doc_id: str | None = None) -> list[StoredLink]:
-        if source_doc_id:
-            rows = self._conn.execute(
-                "SELECT source_doc_id, raw_target, target_kind, resolved_rel_path, is_valid "
-                "FROM links WHERE source_doc_id = ? ORDER BY id",
-                (source_doc_id,),
-            ).fetchall()
-        else:
-            rows = self._conn.execute(
-                "SELECT source_doc_id, raw_target, target_kind, resolved_rel_path, is_valid "
-                "FROM links ORDER BY source_doc_id, id"
-            ).fetchall()
-        return [
-            StoredLink(
-                source_doc_id=row["source_doc_id"],
-                raw_target=row["raw_target"],
-                target_kind=row["target_kind"],
-                resolved_rel_path=row["resolved_rel_path"],
-                is_valid=bool(row["is_valid"]),
-            )
-            for row in rows
-        ]
+        with self._lock:
+            if source_doc_id:
+                rows = self._conn.execute(
+                    "SELECT source_doc_id, raw_target, target_kind, resolved_rel_path, is_valid "
+                    "FROM links WHERE source_doc_id = ? ORDER BY id",
+                    (source_doc_id,),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT source_doc_id, raw_target, target_kind, resolved_rel_path, is_valid "
+                    "FROM links ORDER BY source_doc_id, id"
+                ).fetchall()
+            return [
+                StoredLink(
+                    source_doc_id=row["source_doc_id"],
+                    raw_target=row["raw_target"],
+                    target_kind=row["target_kind"],
+                    resolved_rel_path=row["resolved_rel_path"],
+                    is_valid=bool(row["is_valid"]),
+                )
+                for row in rows
+            ]
 
     def refresh_internal_link_validity(self, repo_root: Path) -> int:
         """Re-verify cached internal link targets against disk so moves/deletes update untouched referrers."""
         resolved_root = repo_root.resolve()
-        rows = self._conn.execute(
-            "SELECT id, resolved_rel_path, is_valid FROM links WHERE target_kind = 'internal'"
-        ).fetchall()
-        updates: list[tuple[int, int]] = []
-        for row in rows:
-            rel = row["resolved_rel_path"]
-            if not rel:
-                now_valid = 0
-            else:
-                try:
-                    candidate = (resolved_root / str(rel)).resolve()
-                    now_valid = 1 if (candidate.is_relative_to(resolved_root) and candidate.exists()) else 0
-                except OSError:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id, resolved_rel_path, is_valid FROM links WHERE target_kind = 'internal'"
+            ).fetchall()
+            updates: list[tuple[int, int]] = []
+            for row in rows:
+                rel = row["resolved_rel_path"]
+                if not rel:
                     now_valid = 0
-            if int(row["is_valid"]) != now_valid:
-                updates.append((now_valid, int(row["id"])))
+                else:
+                    try:
+                        candidate = (resolved_root / str(rel)).resolve()
+                        now_valid = 1 if (candidate.is_relative_to(resolved_root) and candidate.exists()) else 0
+                    except OSError:
+                        now_valid = 0
+                if int(row["is_valid"]) != now_valid:
+                    updates.append((now_valid, int(row["id"])))
 
-        if updates:
-            with self._conn:
-                self._conn.executemany("UPDATE links SET is_valid = ? WHERE id = ?", updates)
-        return len(updates)
+            if updates:
+                with self._conn:
+                    self._conn.executemany("UPDATE links SET is_valid = ? WHERE id = ?", updates)
+            return len(updates)
 
     def record_telemetry(
         self,
@@ -517,7 +537,7 @@ class ExpHubStore:
         note: str | None = None,
         latency_ms: float | None = None,
     ) -> None:
-        with self._conn:
+        with self._lock, self._conn:
             self._conn.execute(
                 """
                 INSERT INTO telemetry_events (
@@ -537,32 +557,33 @@ class ExpHubStore:
             )
 
     def get_stats(self) -> dict[str, object]:
-        total_docs = self._conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
-        kind_rows = self._conn.execute(
-            "SELECT doc_kind, COUNT(*) AS cnt FROM documents GROUP BY doc_kind ORDER BY doc_kind"
-        ).fetchall()
-        cat_rows = self._conn.execute(
-            "SELECT category, COUNT(*) AS cnt FROM documents WHERE doc_kind = 'experience' GROUP BY category ORDER BY cnt DESC"
-        ).fetchall()
-        emb_rows = self._conn.execute(
-            "SELECT provider, model_name, COUNT(*) AS cnt FROM embeddings GROUP BY provider, model_name"
-        ).fetchall()
-        broken_links = self._conn.execute(
-            "SELECT COUNT(*) FROM links WHERE target_kind = 'internal' AND is_valid = 0"
-        ).fetchone()[0]
-        telemetry_count = self._conn.execute("SELECT COUNT(*) FROM telemetry_events").fetchone()[0]
+        with self._lock:
+            total_docs = self._conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+            kind_rows = self._conn.execute(
+                "SELECT doc_kind, COUNT(*) AS cnt FROM documents GROUP BY doc_kind ORDER BY doc_kind"
+            ).fetchall()
+            cat_rows = self._conn.execute(
+                "SELECT category, COUNT(*) AS cnt FROM documents WHERE doc_kind = 'experience' GROUP BY category ORDER BY cnt DESC"
+            ).fetchall()
+            emb_rows = self._conn.execute(
+                "SELECT provider, model_name, COUNT(*) AS cnt FROM embeddings GROUP BY provider, model_name"
+            ).fetchall()
+            broken_links = self._conn.execute(
+                "SELECT COUNT(*) FROM links WHERE target_kind = 'internal' AND is_valid = 0"
+            ).fetchone()[0]
+            telemetry_count = self._conn.execute("SELECT COUNT(*) FROM telemetry_events").fetchone()[0]
 
-        return {
-            "total_documents": total_docs,
-            "by_kind": {row["doc_kind"]: row["cnt"] for row in kind_rows},
-            "experience_by_category": {row["category"]: row["cnt"] for row in cat_rows},
-            "embeddings": [
-                {"provider": row["provider"], "model_name": row["model_name"], "count": row["cnt"]}
-                for row in emb_rows
-            ],
-            "broken_internal_links": broken_links,
-            "telemetry_events": telemetry_count,
-        }
+            return {
+                "total_documents": total_docs,
+                "by_kind": {row["doc_kind"]: row["cnt"] for row in kind_rows},
+                "experience_by_category": {row["category"]: row["cnt"] for row in cat_rows},
+                "embeddings": [
+                    {"provider": row["provider"], "model_name": row["model_name"], "count": row["cnt"]}
+                    for row in emb_rows
+                ],
+                "broken_internal_links": broken_links,
+                "telemetry_events": telemetry_count,
+            }
 
     def get_metadata_overview(
         self,

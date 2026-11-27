@@ -178,6 +178,46 @@ def ensure_index_populated(
     return reindex_repository(config, store, embedder=active_embedder)
 
 
+def sync_dirty_embeddings(
+    config: ExpHubConfig,
+    store: ExpHubStore,
+    embedder: Embedder,
+) -> tuple[int, str | None]:
+    """Incrementally compute embeddings ONLY for documents missing or stale in SQLite.
+
+    Keeps background auto-sync at 0 MB model memory while ensuring semantic search
+    always reflects newly created or edited Markdown documents.
+    """
+    if not embedder.is_enabled:
+        return 0, None
+
+    docs = store.list_documents()
+    if not docs:
+        return 0, None
+
+    existing_emb = store.get_embedding_hashes(embedder.provider, embedder.model_name)
+    dirty_docs = [doc for doc in docs if existing_emb.get(doc.doc_id) != doc.content_hash]
+    if not dirty_docs:
+        return 0, None
+
+    try:
+        texts = [_build_embedding_text(doc) for doc in dirty_docs]  # type: ignore[arg-type]
+        vectors = embedder.embed_texts(texts)
+        for doc, vec in zip(dirty_docs, vectors, strict=True):
+            store.upsert_embedding(
+                doc_id=doc.doc_id,
+                provider=embedder.provider,
+                model_name=embedder.model_name,
+                vector=vec,
+                content_hash=doc.content_hash,
+            )
+        return len(dirty_docs), None
+    except EmbedderError as exc:
+        if not config.embedder.fallback_to_fts:
+            raise
+        return 0, f"Embedding skipped (fallback to FTS5): {exc}"
+
+
 def apply_document_classifications(
     config: ExpHubConfig,
     store: ExpHubStore,

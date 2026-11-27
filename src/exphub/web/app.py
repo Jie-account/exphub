@@ -68,7 +68,7 @@ def create_web_app(
     async def api_heartbeat(_: Request) -> JSONResponse:
         if on_heartbeat is not None:
             on_heartbeat()
-        return JSONResponse({"ok": True})
+        return JSONResponse({"ok": True, **service.get_watcher_status()})
 
     async def api_overview(request: Request) -> JSONResponse:
         days_raw = request.query_params.get("days")

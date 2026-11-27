@@ -1,11 +1,11 @@
 # ExpHub 系统架构设计与迭代路线图
 
 > **项目名**：`ExpHub`（CLI 命令：`exphub`；桌面入口：`exphub-app` / `exphub desktop`）  
-> **当前版本**：`v0.4.3`  
+> **当前版本**：`v0.4.4`  
 > **定位**：面向多编码智能体（Coding Harness）的本地个人经验与引导生命周期管理引擎  
 > **技术栈**：Python 3.11+（`uv` 管理）+ MCP SDK v2 (`MCPServer`) + SQLite（内置 FTS5 + 向量 BLOB 缓存 + 遥测）+ `fastembed` (ONNX) + Typer（CLI）+ Starlette/Uvicorn + `pywebview` 原生桌面工作台  
 > **首期适配**：Codex、Antigravity（通过插件化 Adapter SPI 保持高可扩展性）  
-> **创建日期**：2026-11-24 ｜ **最近同步**：2026-11-27（同步至 v0.4.3 实际架构）
+> **创建日期**：2026-11-24 ｜ **最近同步**：2026-11-27（同步至 v0.4.4 实际架构）
 
 ---
 
@@ -51,23 +51,24 @@ flowchart TD
 
 ---
 
-## 2. 项目目录结构（v0.4.3 实际布局）
+## 2. 项目目录结构（v0.4.4 实际布局）
 
 ```text
 srtp-project/
 ├── pyproject.toml                       # uv 项目配置、可选 extras (dev/local/web/desktop) 与入口
 ├── src/exphub/
 │   ├── cli/main.py                      # Typer CLI (init/reindex/search/show/lint/rules/template/guidance/sync/status/stats/ui/desktop/shortcut/serve-mcp)
-│   ├── mcp/server.py                    # MCP SDK v2 Server（8 工具 + ToolAnnotations + 动态握手指令 + config mtime 热重载）
+│   ├── mcp/server.py                    # MCP SDK v2 Server（8 工具 + ToolAnnotations + 动态握手指令 + mtime 热重载 + 按需脏同步 + server_version）
 │   ├── core/
-│   │   ├── config.py                    # config.toml 模型、布局自动探测、唯一目录与分类开关校验
+│   │   ├── config.py                    # config.toml 模型（含 [watcher]）、布局自动探测、唯一目录与分类开关校验
 │   │   ├── classification.py            # <repo>/.exphub/classification.toml 无侵入分类清单与失效路径检测
 │   │   ├── guidance.py                  # <repo>/.exphub/guidance.toml 集中式个人指令与技能库
-│   │   ├── parser.py                    # 多级优先级分类解析、H1/H2 提纲提取、BOM/GB18030 容错读取、链接解析
-│   │   ├── indexer.py                   # 增量索引同步、空/缺失库自愈 (ensure_index_populated)、原子刷库 (apply_document_classifications)
-│   │   ├── store.py                     # SQLite 存储层（documents / FTS5 / embeddings / links / telemetry_events）
+│   │   ├── parser.py                    # 多级优先级分类解析、H1/H2 提纲提取、BOM/GB18030+LF 规范化读取、链接解析
+│   │   ├── indexer.py                   # 增量索引同步、入向断链实时刷新、空库自愈、懒加载脏向量补算 (sync_dirty_embeddings)、原子分类刷库
+│   │   ├── watcher.py                   # 零外部依赖 os.scandir 指纹快照、冷路径按需脏同步与桌面端单线程防抖监听 (RepoWatcher)
+│   │   ├── store.py                     # SQLite 存储层（WAL + busy_timeout + RLock 并发防护、FTS5 / embeddings / links / telemetry）
 │   │   ├── embedder/                    # Embedder SPI：none / local (ONNX 懒加载+闲置 TTL 卸载) / api
-│   │   ├── search.py                    # FTS5 + 语义向量 RRF 混合检索（含 experience/template/unclassified 权重校准）
+│   │   ├── search.py                    # FTS5 + 语义向量 RRF 混合检索（热检索前自动触发 sync_dirty_embeddings）
 │   │   ├── templates.py                 # 契约模板渲染（结合唯一目录/分类约束与生效规则）
 │   │   ├── telemetry.py                 # 跨 Harness 遥测汇总、覆盖率、采纳率、P95 延迟与零命中条目识别
 │   │   └── linter/                      # LintRule SPI：12 条内置原子规则 + 声明式自定义规则 + Preset
@@ -76,11 +77,11 @@ srtp-project/
 │   │   ├── codex.py                     # Codex 适配器（~/.codex/AGENTS.md + TOML MCP 配置）
 │   │   └── antigravity.py               # Antigravity 适配器（~/.gemini/config/rules/ + skills/exphub/SKILL.md + JSON MCP 配置）
 │   ├── web/
-│   │   ├── service.py                   # 冷路径零模型加载业务服务（总览/检索/图谱/分类管理/体检/指令/同步/探测接入）
-│   │   ├── app.py                       # 轻量本地 Starlette HTTP API 路由
-│   │   └── static/index.html            # 离线零外部依赖 7 标签单页工作台 + 「⚙ 设置」抽屉
+│   │   ├── service.py                   # 冷路径零模型加载业务服务（含启动离线对齐、RepoWatcher 生命周期与内部写基线重置）
+│   │   ├── app.py                       # 轻量本地 Starlette HTTP API 路由（含 /api/heartbeat 推送外部变动状态）
+│   │   └── static/index.html            # 离线零外部依赖 7 标签单页工作台 + 顶部非侵入式变动提示条 + 「⚙ 设置」抽屉
 │   └── desktop/                         # Windows 原生桌面客户端（单实例探活、纯 Win32 ctypes 启动卡、.ico 与快捷方式生成）
-├── tests/                               # pytest 单元测试（47 项，强制覆盖 Windows 中文/空格路径、BOM/GBK 与多形态仓库）
+├── tests/                               # pytest 单元测试（53 项，覆盖中文/空格路径、BOM/GBK/CRLF、多形态仓库与双轨自动监听）
 ├── eval/                                # 工程评测数据与复现脚本（查询集、原始 JSON 与摘要 MD）
 ├── docs/                                # 工程与架构文档（本文件 + roadmap-backlog.md）
 └── report/                              # SRTP 汇报与答辩材料（仅引用 docs/ 与 eval/）
@@ -105,10 +106,10 @@ srtp-project/
 5. `get_entry_template(profile=None)`：返回符合当前风格与唯一目录约束的合规条目模板及生效规则清单。
 6. `lint_experience_base(target_path=None, reindex_first=True, harness=None)`：自动增量重建后执行动态规则校验并返回结构化报告。
 7. `record_feedback(entry_id, outcome, harness=None, note="")`：回写采纳、有帮助或待修订反馈。
-8. `get_index_status()`：查看索引计数、唯一目录/分类开关状态、未分类/失效清单数量与 Embedder 驻留状态。
+8. `get_index_status()`：查看 `server_version`、索引计数、唯一目录/分类开关状态、未分类/失效清单数量与 Embedder 驻留状态。
 
-### 3.3 SQLite 核心表结构（可随时重建、缺失自愈）
-索引库默认存放在仓库外或 `.gitignore` 忽略目录中（如 `~/.exphub/index.db`），确保 Git 仓库零污染；当 `index.db` 缺失或为空时，`ensure_index_populated()` 会在冷路径毫秒级自动建好元数据/FTS5/链接索引，热语义检索按需补建向量缓存：
+### 3.3 SQLite 核心表结构（可随时重建、并发安全）
+索引库默认存放在仓库外或 `.gitignore` 忽略目录中（如 `~/.exphub/index.db`），确保 Git 仓库零污染；SQLite 启用 `WAL` 模式、`busy_timeout = 5000` 与进程内 `RLock` 并发防护；当 `index.db` 缺失、为空或发生离线改动时，`sync_repository_if_dirty()` 会在冷路径毫秒级自动对齐元数据/FTS5/入向链接状态，热语义检索前再由 `sync_dirty_embeddings()` 按需增量补算脏向量：
 - `documents`：`id`, `rel_path`, `title`, `doc_kind`, `category`, `summary`, `conditions`, `source_line`, `verification_status`, `tags_json`, `content`, `content_hash`, `mtime`, `updated_at`
 - `documents_fts`：SQLite FTS5 虚拟表（中英双语 bigram + ASCII 子词分词）
 - `embeddings`：`doc_id`, `provider`, `model_name`, `dim`, `vector_blob`, `content_hash`, `updated_at`
@@ -125,16 +126,19 @@ srtp-project/
 3. **6 级判定优先级与零侵入打标闭环**：
    - `唯一集中目录锁定` > `README/index 导航例外` > `Frontmatter kind:`（兼容旧 `index`→`meta`） > `.exphub/classification.toml` 清单覆盖 > `辅助目录 / 根 meta_files 约定` > **`unclassified`（待分类）**；
    - 未分类文档首日仍以低权重参与默认检索并跳过经验专属 Lint 规则；用户可在桌面端「文档分类」页或交由 Agent 调用 `list_documents` + `classify_documents` 完成批量整理，全程不改写原 Markdown 文件；
-   - 读取层采用 `utf-8-sig` → `gb18030` → `utf-8 (replace)` 容错解码，自动兼容 Windows UTF-8 BOM 与历史 GBK 文件，并跳过误命名为 `*.md` 的目录。
+   - 读取层采用 `utf-8-sig` → `gb18030` → `utf-8 (replace)` 容错解码并统一规范化 `\r\n`/`\r`→`\n`（消除 Windows CRLF/LF 导致的跨端哈希抖动与正则尾部残留 `\r`），并跳过误命名为 `*.md` 的目录。
 
 ### 3.5 可配置动态规则 Linter 引擎（`LintRule` SPI + 声明式配置）
 与 `Embedder`、`HarnessAdapter` 构成对称的第三条扩展线：
 - **12 条内置原子规则**：`broken-internal-link`、`broken-external-path`、`orphan-experience`、`missing-summary`、`missing-conditions`、`missing-source`、`missing-verification-status`、`lexical-duplicate`、`semantic-duplicate`、`canonical-root-structure`（`ROOT-1`：校验唯一目录 1 层嵌套上限与类型一致性）、`unclassified-documents`（`CLS-1`）、`stale-classification-entries`（`CLS-2`）；
 - **可视化动态管控**：支持通过 `config.toml` 或桌面端「质量体检」页就地开关、调整 `severity`、切换 `generic` / `zh-k-rules` / `none` 预设，并支持 `[[lint.custom_rules]]` 声明式自定义规则。
 
-### 3.6 原生桌面工作台与冷启动优化（`src/exphub/desktop/` & `src/exphub/web/`）
+### 3.6 原生桌面工作台、双轨自动同步与冷启动优化（`src/exphub/desktop/` & `src/exphub/web/` & `watcher.py`）
 - **零终端启动与快速首帧**：直连原生基础 `pythonw.exe` + `.pyw` 引导，标准库探活单实例唤醒，采用「纯 Win32 `ctypes` 启动卡 + Uvicorn 服务 + WebView2 窗口」三路并行冷启动（冷导入提速 4.3×，59.5 ms 弹出首帧反馈）；
-- **7 标签专业工作台**：`运行总览` / `经验检索` / `知识图谱`（原文件名节点、跨目录重名自动展完整相对路径、空列/无分类自适应隐藏）/ `文档分类`（行内改类型、批量操作、恢复自动、失效清单清理、一键复制 Agent 分类提示词）/ `质量体检` / `Agent 指令` / `接入与同步` + 右上角「⚙ 设置」滑出抽屉与首启「探测建议目录」接入向导。
+- **7 标签专业工作台**：`运行总览` / `经验检索` / `知识图谱`（原文件名节点、跨目录重名自动展完整相对路径、空列/无分类自适应隐藏）/ `文档分类`（行内改类型、批量操作、恢复自动、失效清单清理、一键复制 Agent 分类提示词）/ `质量体检` / `Agent 指令` / `接入与同步` + 右上角「⚙ 设置」滑出抽屉与首启「探测建议目录」接入向导；
+- **零外部依赖双轨自动同步（Auto-Sync）**：基于纯标准库 `os.scandir` 生成毫秒级 `(mtime_ns, size)` 指纹快照（覆盖 `.md`、`classification.toml` 与 `guidance.toml`）：
+  - **桌面端轨道**：启动先执行 `sync_repository_if_dirty()` 对齐关闭期间的离线移动/编辑，随后启动单线程防抖后台监听 `RepoWatcher`（`[watcher]` 配置项可在设置抽屉实时开关），检测到外部改动后仅走冷路径增量更新 SQLite（同步刷新入向内部链接有效性），并通过 `/api/heartbeat` 展示**非侵入式顶部提示条**（不强制打断当前编辑/多选状态；切 Tab 自动读取最新数据，内部 UI 写入通过 `reset_baseline()` 静默消噪）；
+  - **MCP 端轨道**：不额外常驻后台线程，在 `ExpHubRuntime` 启动及 `search_experiences` / `list_documents` / `get_experience_detail` / `get_index_status` 调用前执行 ~1–2 ms 的 `ensure_fresh()` 冷路径脏检查，做到跨工具改文件后零手动 `reindex`。
 
 ---
 
@@ -142,9 +146,9 @@ srtp-project/
 
 针对个人开发机“无独立 GPU、不愿常驻高内存后台进程、重视离线与隐私”的约束，系统对本地离线 Embedding 模式（`local`）设计如下生命周期机制：
 
-### 4.1 按需懒加载（Lazy Loading）
-- **冷路径零加载**：执行 `lint`、`sync`、`get_experience_detail`、`list_documents`、`ui` / 桌面端看板查看时，**完全不初始化本地模型**，内存开销与普通 Python 脚本无异。
-- **热路径按需触发**：仅在真正需要计算新文本向量（增量索引存在变更文件，或发起语义 `search`）时才按需加载轻量 ONNX 模型（`fastembed` CPU 推理）。
+### 4.1 按需懒加载与增量脏向量解耦（Lazy Loading & Dirty-Only Sync）
+- **冷路径零加载**：执行 `lint`、`sync`、`get_experience_detail`、`list_documents`、`ui` / 桌面端看板查看以及**后台双轨自动文件监听（Auto-Sync）**时，**完全不初始化本地模型**（0 MB ONNX 驻留），内存开销与普通 Python 脚本无异。
+- **热路径按需增量补算**：仅在发起语义 `search`（通过 `sync_dirty_embeddings()` 仅对缺失或 `content_hash` 过期的文档补算向量）或显式执行全量 `reindex` 时，才按需加载轻量 ONNX 模型（`fastembed` CPU 推理）。
 
 ### 4.2 闲置自动释放（Idle TTL Memory Reclamation）
 - 为本地模型实例维护最近活跃时间戳 `last_used_at` 与可配置阈值 `idle_ttl_seconds`（默认 300 秒）：
@@ -157,13 +161,13 @@ srtp-project/
 
 ---
 
-## 5. 分阶段迭代路线图（v0.1 → v0.4.3）
+## 5. 分阶段迭代路线图（v0.1 → v0.4.4）
 
 | 阶段 | 核心交付物 | 状态 |
 |---|---|---|
 | **v0.1 最小可用闭环** | `uv` 脚手架 + Markdown 增量索引 + `Embedder` 三档接口 + FTS5/向量 RRF 混合检索 + 基础 MCP Server（动态握手指令）+ CLI | ✅ 已完成 |
 | **v0.2 质量保障与多 Harness 适配** | 动态规则 Linter（`LintRule` SPI + 声明式自定义规则 + 预设集）+ 模板引导 MCP + `CodexAdapter` & `AntigravityAdapter` | ✅ 已完成 |
 | **v0.3 可观测闭环与原生桌面端** | 遥测统计引擎 + 本地离线 Web 看板 + 交互式知识图谱 + 零终端原生桌面客户端（Win32 启动卡、三路并行冷启动、快捷方式） | ✅ 已完成 |
-| **v0.4 指令中心、双端闭环与通用分类体系（v0.4.0–v0.4.3）** | `guidance.toml` 个人指令中心 + `~/.gemini/config/` 官方路径对齐与双端盲测闭环 + `ToolAnnotations` + 桌面端可视化设置与 MCP 热重载 + 模板一等召回 + 缺失库自愈 + 唯一集中目录/辅助目录双模式、可选单层 `category`、`unclassified` + `classification.toml` + MCP `list_documents`/`classify_documents` + 「文档分类」工作台 + 6 类仓库集中测试与 BOM/GBK 容错 | ✅ 已完成 |
+| **v0.4 指令中心、通用分类与双轨自动同步（v0.4.0–v0.4.4）** | `guidance.toml` 个人指令中心 + `~/.gemini/config/` 官方路径对齐与双端盲测闭环 + `ToolAnnotations` + 桌面端可视化设置与 MCP 热重载 + 模板一等召回 + 缺失库自愈 + 唯一集中目录/辅助目录双模式、可选单层 `category`、`unclassified` + `classification.toml` + MCP `list_documents`/`classify_documents` + 「文档分类」工作台 + 6 类仓库集中测试 + 零外部依赖双轨自动监听（Auto-Sync）、懒加载增量脏向量、入向断链实时刷新与 CRLF 归一化 | ✅ 已完成 |
 
 > 后续待办与可选扩展方向统一维护在 [待做事项与扩展方向清单](roadmap-backlog.md)。

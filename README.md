@@ -1,16 +1,17 @@
 # ExpHub
 
-面向多编码智能体（Coding Harness）的本地个人经验与引导生命周期管理引擎（**v0.4.3**）。
+面向多编码智能体（Coding Harness）的本地个人经验与引导生命周期管理引擎（**v0.4.4**）。
 
 以现有 **Git + Markdown 经验库**为单一真相源（零侵入、零数据锁死），围绕三大对称 SPI 扩展架构与原生桌面工作台构建：
-- **`Embedder` SPI**：SQLite 中英混合 FTS5 + 可插拔 `none / local / api` 语义向量 + RRF 融合（`local` 模式内置按需懒加载、闲置 TTL 自动释放内存、缺失索引自动冷启动重建与自动降级 FTS5）；
+- **`Embedder` SPI**：SQLite 中英混合 FTS5 + 可插拔 `none / local / api` 语义向量 + RRF 融合（`local` 模式内置按需懒加载、增量脏向量按需补算、闲置 TTL 自动释放内存、缺失索引自动冷启动重建与自动降级 FTS5）；
 - **`LintRule` SPI + 声明式规则引擎**：12 条内置原子规则（断链、外部路径、孤儿条目、字段完整、词法/语义查重、唯一集中目录层级约束 `ROOT-1`、未分类/失效分类清单提示 `CLS-1`/`CLS-2`）支持桌面端就地启停与调级，并可通过 `config.toml` 动态增删自定义规则，提供 `generic` / `zh-k-rules` / `none` 预设集；
 - **`HarnessAdapter` SPI + 个人指令中心**：以 `<repo>/.exphub/guidance.toml` 为单一指令真相源，首期内置 `CodexAdapter`（幂等 `AGENTS.md` + TOML MCP 配置）与 `AntigravityAdapter`（对齐官方 `~/.gemini/config/rules/` 行为准则 + `skills/exphub/SKILL.md` 执行技能 + JSON MCP 配置），支持低成本扩展更多客户端；
 - **通用双轨分类与无侵入清单**：清晰区分**唯一集中目录**（`experience_root` / `template_root`，可选开启 1 层子目录 `category`、直属文件为 `root`）与**多路径辅助打标目录**（`experience_dirs` / `template_dirs`，不限制外部存放、不开启分类）；未匹配文档显式进入 `unclassified`，通过 `<repo>/.exphub/classification.toml` 与 MCP 原子刷入 SQLite（零污染原 Markdown）；
-- **渐进展开 MCP Server（MCP SDK v2）**：8 个高内聚工具（带标准 `ToolAnnotations` 与 `config.toml` `mtime` 自动热重载），握手阶段动态注入受控长度的领域地图、`[Templates]` 复用模板与条件 `[Unclassified]` 提示：`search_experiences`、`get_experience_detail`、`list_documents`、`classify_documents`、`get_entry_template`、`lint_experience_base`、`record_feedback`、`get_index_status`；
+- **双轨自动同步（Auto-Sync）**：零外部依赖标准库 `os.scandir` 轻量指纹检测，桌面端常驻防抖后台监听（`[watcher]` 可开关，外部改动顶部非侵入提示条 + 切 Tab 按需刷新）与 MCP 端按需脏检查（启动及检索/盘点前毫秒级冷路径同步、入向断链自动刷新，全程 **0 MB** ONNX 内存占用）；
+- **渐进展开 MCP Server（MCP SDK v2）**：8 个高内聚工具（带标准 `ToolAnnotations`、`config.toml` `mtime` 自动热重载与 `server_version` 版本可观测），握手阶段动态注入受控长度的领域地图、`[Templates]` 复用模板与条件 `[Unclassified]` 提示：`search_experiences`、`get_experience_detail`、`list_documents`、`classify_documents`、`get_entry_template`、`lint_experience_base`、`record_feedback`、`get_index_status`；
 - **零命令行原生桌面客户端**：基于 Starlette + `pywebview`（自动降级 Edge `--app`）+ 纯 Win32 启动卡与零终端启动，提供 7 标签专业工作台（运行总览 / 经验检索 / 知识图谱 / 文档分类 / 质量体检 / Agent 指令 / 接入与同步）+ 右上角「⚙ 设置」抽屉与首启探测接入向导。
 
-## 快速开始（v0.4.3）
+## 快速开始（v0.4.4）
 
 ```powershell
 # 1. 安装核心依赖、开发依赖与可选桌面端/本地语义依赖

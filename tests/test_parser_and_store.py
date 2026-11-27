@@ -543,3 +543,29 @@ def test_parser_resilient_to_utf8_bom_gbk_and_md_directories(tmp_path: Path) -> 
         gbk_doc = store.get_document("legacy_gbk.md")
         assert gbk_doc is not None
         assert "GBK" in gbk_doc.title
+
+
+def test_read_markdown_text_normalizes_crlf_line_endings(tmp_path: Path) -> None:
+    repo = tmp_path / "line_endings"
+    (repo / "经验" / "协作与文档").mkdir(parents=True)
+    lf_file = repo / "经验" / "协作与文档" / "lf.md"
+    crlf_file = repo / "经验" / "协作与文档" / "crlf.md"
+
+    sample = "# 换行规范测试\n\n更新：2026-11-27\n\n摘要正文段落。\n"
+    lf_file.write_bytes(sample.encode("utf-8"))
+    crlf_file.write_bytes(sample.replace("\n", "\r\n").encode("utf-8"))
+
+    cfg = ExpHubConfig(
+        repo_path=str(repo),
+        db_path=str(tmp_path / "le.db"),
+        experience_root="经验",
+        experience_dirs=[],
+    )
+    lf_doc = parse_markdown_file(lf_file, repo, cfg)
+    crlf_doc = parse_markdown_file(crlf_file, repo, cfg)
+
+    assert lf_doc.content_hash == crlf_doc.content_hash
+    assert "\r" not in crlf_doc.content
+    assert "\r" not in crlf_doc.source_line
+    assert crlf_doc.title == lf_doc.title == "换行规范测试"
+    assert crlf_doc.source_line == lf_doc.source_line == "更新：2026-11-27"

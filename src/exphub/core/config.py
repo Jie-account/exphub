@@ -225,6 +225,27 @@ class LintConfig(BaseModel):
     )
 
 
+class WatcherConfig(BaseModel):
+    """Zero-dependency debounced background file watcher settings for the Desktop/Web UI."""
+
+    enabled: bool = Field(
+        default=True,
+        description="Enable debounced background file watching in the Desktop/Web client.",
+    )
+    poll_interval_seconds: float = Field(
+        default=2.0,
+        ge=0.2,
+        le=60.0,
+        description="Polling interval (seconds) for lightweight os.scandir stat checks.",
+    )
+    debounce_seconds: float = Field(
+        default=1.5,
+        ge=0.1,
+        le=30.0,
+        description="Quiet window (seconds) after the last detected edit before syncing SQLite.",
+    )
+
+
 class ExpHubConfig(BaseModel):
     """Top-level configuration for ExpHub."""
 
@@ -278,6 +299,7 @@ class ExpHubConfig(BaseModel):
     )
     embedder: EmbedderConfig = Field(default_factory=EmbedderConfig)
     lint: LintConfig = Field(default_factory=LintConfig)
+    watcher: WatcherConfig = Field(default_factory=WatcherConfig)
 
     def model_post_init(self, __context: object) -> None:
         exp_root = normalize_rel_dir(self.experience_root)
@@ -390,6 +412,11 @@ def serialize_config_toml(config: ExpHubConfig) -> str:
             f'model = "{_toml_escape(config.embedder.api.model)}"',
             f'api_key_env = "{_toml_escape(config.embedder.api.api_key_env)}"',
             f"timeout_seconds = {config.embedder.api.timeout_seconds}",
+            "",
+            "[watcher]",
+            f"enabled = {'true' if config.watcher.enabled else 'false'}",
+            f"poll_interval_seconds = {config.watcher.poll_interval_seconds}",
+            f"debounce_seconds = {config.watcher.debounce_seconds}",
             "",
             "[lint]",
             f'preset = "{config.lint.preset}"',
