@@ -556,6 +556,37 @@ class ExpHubStore:
                 ),
             )
 
+    def prune_telemetry(self, keep_recent: int) -> dict[str, int]:
+        """按条数清理历史调用记录，仅保留最近 keep_recent 条（0 表示全部清空）。"""
+        if isinstance(keep_recent, bool) or not isinstance(keep_recent, int) or keep_recent < 0:
+            raise ValueError("keep_recent 必须为大于等于 0 的整数。")
+        with self._lock, self._conn:
+            before_count = int(
+                self._conn.execute("SELECT COUNT(*) FROM telemetry_events").fetchone()[0]
+            )
+            if keep_recent == 0:
+                cur = self._conn.execute("DELETE FROM telemetry_events")
+            else:
+                cur = self._conn.execute(
+                    """
+                    DELETE FROM telemetry_events
+                    WHERE id NOT IN (
+                        SELECT id FROM telemetry_events ORDER BY id DESC LIMIT ?
+                    )
+                    """,
+                    (keep_recent,),
+                )
+            deleted_count = int(cur.rowcount if cur.rowcount is not None and cur.rowcount >= 0 else 0)
+            remaining_count = int(
+                self._conn.execute("SELECT COUNT(*) FROM telemetry_events").fetchone()[0]
+            )
+        return {
+            "before_count": before_count,
+            "deleted_count": deleted_count,
+            "remaining_count": remaining_count,
+            "keep_recent": keep_recent,
+        }
+
     def get_stats(self) -> dict[str, object]:
         with self._lock:
             total_docs = self._conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]

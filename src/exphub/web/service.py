@@ -1127,6 +1127,15 @@ class DashboardService:
         )
         return {"recorded": True, "entry_id": entry_id, "outcome": outcome, "harness": harness}
 
+    def prune_telemetry(self, keep_recent: int) -> dict[str, Any]:
+        """手动清理调用记录，仅保留最近 keep_recent 条并返回最新总览快照。"""
+        result = self.store.prune_telemetry(keep_recent)
+        return {
+            "pruned": True,
+            **result,
+            "overview": self.get_overview(),
+        }
+
     def reindex(self, *, force: bool = False) -> dict[str, Any]:
         res = reindex_repository(
             self.config,

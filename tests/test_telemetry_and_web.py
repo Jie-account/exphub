@@ -496,3 +496,73 @@ def test_portable_repo_config_clone_onboard_and_mcp_hot_reload(tmp_path: Path) -
         assert st_after["active_lint_rules"] == 3
     finally:
         runtime.close()
+
+
+def test_telemetry_prune_and_overview_ui_contract(tmp_path: Path) -> None:
+    from starlette.testclient import TestClient
+
+    cfg, _ = _seed_analytics_repo(tmp_path)
+    web_app, service, store = create_web_app(config=cfg)
+    try:
+        route_paths = {route.path for route in web_app.routes}
+        assert "/api/telemetry/prune" in route_paths
+
+        # 1. Store-level validation & boundary checks
+        for bad_val in (-1, True):
+            try:
+                store.prune_telemetry(bad_val)  # type: ignore[arg-type]
+                raise AssertionError(f"Expected ValueError for {bad_val!r}")
+            except ValueError:
+                pass
+
+        with TestClient(web_app) as client:
+            # 2. Verify UI contract: all 4 overview sections sit in single-column stack and are collapsed by default
+            html = client.get("/").text
+            assert 'class="overview-stack"' in html
+            for card_id in ("ov-card-harness", "ov-card-top", "ov-card-zombie", "ov-card-recent"):
+                assert f'class="card overview-card" id="{card_id}"' in html
+            assert 'id="recent-events-count"' in html
+            assert 'id="btn-telemetry-prune"' in html
+            assert 'id="telemetry-prune-modal"' in html
+            assert 'id="prune-keep-input"' in html
+            assert "/api/telemetry/prune" in html
+
+            # 3. Invalid payloads rejected with HTTP 400
+            for bad_payload in ({}, {"keep_recent": -2}, {"keep_recent": True}, {"keep_recent": "abc"}, {"keep_recent": 1.5}):
+                resp_bad = client.post("/api/telemetry/prune", json=bad_payload)
+                assert resp_bad.status_code == 400, bad_payload
+
+            # 4. Keep more than current total (5) deletes 0 rows
+            resp_noop = client.post("/api/telemetry/prune", json={"keep_recent": 10})
+            assert resp_noop.status_code == 200
+            d_noop = resp_noop.json()
+            assert d_noop["before_count"] == 5
+            assert d_noop["deleted_count"] == 0
+            assert d_noop["remaining_count"] == 5
+            assert d_noop["overview"]["telemetry"]["total_events"] == 5
+
+            # 5. Keep latest 2 rows removes earliest 3 and preserves exact latest 2 IDs
+            before_ids = [ev["id"] for ev in d_noop["overview"]["telemetry"]["recent_events"]]
+            expected_kept_ids = before_ids[:2]  # recent_events is ordered DESC by id
+
+            resp_keep2 = client.post("/api/telemetry/prune", json={"keep_recent": 2})
+            assert resp_keep2.status_code == 200
+            d_keep2 = resp_keep2.json()
+            assert d_keep2["before_count"] == 5
+            assert d_keep2["deleted_count"] == 3
+            assert d_keep2["remaining_count"] == 2
+            assert d_keep2["overview"]["telemetry"]["total_events"] == 2
+            kept_ids = [ev["id"] for ev in d_keep2["overview"]["telemetry"]["recent_events"]]
+            assert kept_ids == expected_kept_ids
+
+            # 6. Keep 0 clears all remaining telemetry events
+            resp_clear = client.post("/api/telemetry/prune", json={"keep_recent": 0})
+            assert resp_clear.status_code == 200
+            d_clear = resp_clear.json()
+            assert d_clear["deleted_count"] == 2
+            assert d_clear["remaining_count"] == 0
+            assert d_clear["overview"]["telemetry"]["total_events"] == 0
+            assert d_clear["overview"]["telemetry"]["recent_events"] == []
+    finally:
+        service.close()
+        store.close()

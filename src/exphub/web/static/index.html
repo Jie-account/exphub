@@ -459,6 +459,90 @@
       border-color: var(--accent);
       color: var(--accent);
     }
+    /* Overview single-column collapsible cards (default collapsed) */
+    .overview-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .overview-card {
+      padding: 0;
+      overflow: hidden;
+    }
+    .overview-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 13px 16px;
+      cursor: pointer;
+      user-select: none;
+      transition: background 0.12s;
+    }
+    .overview-card-head:hover {
+      background: rgba(56, 189, 248, 0.06);
+    }
+    .overview-card.expanded .overview-card-head {
+      border-bottom: 1px solid var(--border);
+    }
+    .overview-card.expanded .fold-caret {
+      transform: rotate(90deg);
+      color: var(--accent);
+    }
+    .overview-card-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .overview-card-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .overview-card-body {
+      display: none;
+      padding: 14px 16px 16px;
+    }
+    .overview-card.expanded .overview-card-body {
+      display: block;
+    }
+    .overview-repo-path {
+      color: var(--muted);
+      max-width: 560px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .prune-presets {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .prune-preview {
+      font-size: 12px;
+      color: var(--muted);
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      line-height: 1.5;
+    }
+    .prune-preview.warn {
+      color: var(--yellow);
+      border-color: rgba(251, 191, 36, 0.35);
+      background: rgba(251, 191, 36, 0.08);
+    }
+    .recent-events-foot {
+      margin-top: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
   </style>
 </head>
 <body>
@@ -583,24 +667,58 @@
         </div>
       </div>
       <div class="kpi-grid" id="kpi-grid"></div>
-      <div class="two-col">
-        <div class="card">
-          <h2><span>各端调用分布</span><span class="mono" id="repo-path-label" style="color:var(--muted);"></span></h2>
-          <div id="harness-bars"></div>
-        </div>
-        <div class="card">
-          <h2><span>高频命中经验</span><span class="pill" id="coverage-pill"></span></h2>
-          <div id="top-entries"></div>
+      <div class="group-meta-bar" style="margin-bottom:10px;">
+        <span class="mono" style="color:var(--muted);">下方 4 项详情区域默认折叠，点击卡片标题可按需展开</span>
+        <div style="display:flex;gap:6px;">
+          <button class="group-toggle-link" id="btn-overview-expand-all" type="button">全部展开</button>
+          <button class="group-toggle-link" id="btn-overview-collapse-all" type="button">全部折叠</button>
         </div>
       </div>
-      <div class="two-col">
-        <div class="card">
-          <h2><span>零命中经验（待激活）</span><span class="pill warn" id="zombie-count"></span></h2>
-          <div id="zombie-entries"></div>
+      <div class="overview-stack">
+        <div class="card overview-card" id="ov-card-harness" data-ov-card="harness">
+          <div class="overview-card-head" onclick="toggleOverviewCard('harness')">
+            <span class="overview-card-title"><span class="fold-caret">▸</span><span>各端调用分布</span></span>
+            <span class="overview-card-actions">
+              <span class="mono overview-repo-path" id="repo-path-label"></span>
+            </span>
+          </div>
+          <div class="overview-card-body">
+            <div id="harness-bars"></div>
+          </div>
         </div>
-        <div class="card">
-          <h2><span>近期调用记录</span></h2>
-          <div id="recent-events"></div>
+        <div class="card overview-card" id="ov-card-top" data-ov-card="top">
+          <div class="overview-card-head" onclick="toggleOverviewCard('top')">
+            <span class="overview-card-title"><span class="fold-caret">▸</span><span>高频命中经验</span></span>
+            <span class="overview-card-actions">
+              <span class="pill" id="coverage-pill"></span>
+            </span>
+          </div>
+          <div class="overview-card-body">
+            <div id="top-entries"></div>
+          </div>
+        </div>
+        <div class="card overview-card" id="ov-card-zombie" data-ov-card="zombie">
+          <div class="overview-card-head" onclick="toggleOverviewCard('zombie')">
+            <span class="overview-card-title"><span class="fold-caret">▸</span><span>零命中经验（待激活）</span></span>
+            <span class="overview-card-actions">
+              <span class="pill warn" id="zombie-count"></span>
+            </span>
+          </div>
+          <div class="overview-card-body">
+            <div id="zombie-entries"></div>
+          </div>
+        </div>
+        <div class="card overview-card" id="ov-card-recent" data-ov-card="recent">
+          <div class="overview-card-head" onclick="toggleOverviewCard('recent')">
+            <span class="overview-card-title"><span class="fold-caret">▸</span><span>近期调用记录</span></span>
+            <span class="overview-card-actions">
+              <span class="pill" id="recent-events-count">共 0 条</span>
+              <button class="group-toggle-link" id="btn-telemetry-prune" type="button" onclick="event.stopPropagation(); openTelemetryPruneModal();">手动清理</button>
+            </span>
+          </div>
+          <div class="overview-card-body">
+            <div id="recent-events"></div>
+          </div>
         </div>
       </div>
     </section>
@@ -1069,6 +1187,39 @@
     </div>
   </div>
 
+  <!-- Telemetry Prune Modal -->
+  <div class="modal-backdrop" id="telemetry-prune-modal">
+    <div class="modal" style="max-width:460px;">
+      <div class="modal-head">
+        <strong>清理调用记录</strong>
+        <button class="btn secondary" id="prune-modal-close" type="button">关闭</button>
+      </div>
+      <div style="padding:16px 18px;display:flex;flex-direction:column;gap:12px;">
+        <div style="font-size:13px;color:var(--text);">
+          当前本地数据库共保存 <strong id="prune-current-total" style="color:var(--accent);">0</strong> 条调用记录。
+        </div>
+        <div class="field-row">
+          <label for="prune-keep-input">保留最近多少条记录（输入 0 表示全部清空）</label>
+          <input type="number" id="prune-keep-input" min="0" step="1" value="20" style="width:100%;" />
+        </div>
+        <div class="prune-presets">
+          <span class="mono" style="color:var(--muted);">快捷选择：</span>
+          <button class="group-toggle-link" type="button" onclick="setPruneKeepPreset(10)">保留 10 条</button>
+          <button class="group-toggle-link" type="button" onclick="setPruneKeepPreset(20)">保留 20 条</button>
+          <button class="group-toggle-link" type="button" onclick="setPruneKeepPreset(50)">保留 50 条</button>
+          <button class="group-toggle-link" type="button" onclick="setPruneKeepPreset(100)">保留 100 条</button>
+          <button class="group-toggle-link" type="button" onclick="setPruneKeepPreset(0)">清空全部</button>
+        </div>
+        <div id="prune-preview-box" class="prune-preview"></div>
+        <div id="prune-modal-err" class="mono" style="color:var(--red);"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn secondary" id="prune-modal-cancel" type="button">取消</button>
+        <button class="btn" id="prune-modal-confirm" type="button">确认清理</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Document Reader Modal -->
   <div class="modal-backdrop" id="doc-modal">
     <div class="modal">
@@ -1170,12 +1321,27 @@
       btn.textContent = unclassifiedCount > 0 ? `文档分类 (${unclassifiedCount})` : "文档分类";
     }
 
-    async function loadOverview() {
-      const res = await fetch("/api/overview");
-      const data = await res.json();
+    let currentTelemetryTotal = 0;
+
+    // 切换运行总览单张折叠卡片
+    function toggleOverviewCard(cardKey) {
+      const el = document.getElementById(`ov-card-${cardKey}`);
+      if (el) el.classList.toggle("expanded");
+    }
+
+    // 一键全部展开或全部折叠运行总览 4 张卡片
+    function setAllOverviewCards(expanded) {
+      document.querySelectorAll(".overview-card").forEach(el => {
+        el.classList.toggle("expanded", !!expanded);
+      });
+    }
+
+    // 渲染运行总览面板（保留用户当前已展开/折叠的卡片状态）
+    function renderOverview(data) {
       const tel = data.telemetry;
       const lint = data.lint_summary;
       const unclassifiedCount = Number(data.unclassified_count || 0);
+      currentTelemetryTotal = Number(tel.total_events || 0);
 
       updateClassifyNavBadge(unclassifiedCount);
       const unclsCallout = document.getElementById("overview-unclassified-callout");
@@ -1218,7 +1384,9 @@
         lintPill.className = "pill ok";
         lintPill.title = `已启用 ${activeRuleCount} / ${totalRuleCount} 条检测项`;
       }
-      document.getElementById("repo-path-label").textContent = data.repo_path || "";
+      const repoLabel = document.getElementById("repo-path-label");
+      repoLabel.textContent = data.repo_path || "";
+      repoLabel.title = data.repo_path || "";
 
       const adoptionText = tel.adoption_rate === null ? "暂无反馈" : `${Math.round(tel.adoption_rate * 100)}%`;
       const avgLat = tel.avg_search_latency_ms === null ? "-" : `${tel.avg_search_latency_ms} ms`;
@@ -1272,17 +1440,125 @@
             </tr>`).join("") + `</tbody></table>`
         : `<div class="mono" style="color:var(--green)">全部经验条目均已被激活使用！</div>`;
 
-      document.getElementById("recent-events").innerHTML = tel.recent_events.length
+      const countPill = document.getElementById("recent-events-count");
+      countPill.textContent = `共 ${currentTelemetryTotal} 条`;
+      const shownEvents = tel.recent_events.slice(0, 12);
+      const footHint = currentTelemetryTotal > shownEvents.length
+        ? `当前展示最新 ${shownEvents.length} 条，库内共保存 ${currentTelemetryTotal} 条调用记录`
+        : `已展示全部 ${currentTelemetryTotal} 条调用记录`;
+      document.getElementById("recent-events").innerHTML = shownEvents.length
         ? `<table><thead><tr><th>时间 (UTC)</th><th>客户端</th><th>事件</th><th>目标 / 查询</th><th>耗时</th></tr></thead><tbody>` +
-          tel.recent_events.slice(0, 12).map(ev => `
+          shownEvents.map(ev => `
             <tr>
               <td class="mono">${esc(ev.timestamp.replace("T", " ").slice(5, 19))}</td>
               <td><span class="pill">${esc(ev.harness)}</span></td>
               <td class="mono">${esc(ev.event_type)}</td>
-              <td class="mono">${esc((ev.query || ev.doc_id || ev.outcome || "").slice(0, 36))}</td>
+              <td class="mono" title="${esc(ev.query || ev.doc_id || ev.outcome || "")}">${esc((ev.query || ev.doc_id || ev.outcome || "").slice(0, 88))}</td>
               <td class="mono">${ev.latency_ms !== null ? ev.latency_ms + "ms" : "-"}</td>
-            </tr>`).join("") + `</tbody></table>`
-        : `<div class="mono" style="color:var(--muted)">暂无调用记录</div>`;
+            </tr>`).join("") + `</tbody></table><div class="recent-events-foot mono">${esc(footHint)}</div>`
+        : `<div class="mono" style="color:var(--muted)">暂无调用记录（当前共 0 条）</div>`;
+    }
+
+    async function loadOverview() {
+      const res = await fetch("/api/overview");
+      const data = await res.json();
+      renderOverview(data);
+    }
+
+    // 打开调用记录手动清理弹窗
+    function openTelemetryPruneModal() {
+      document.getElementById("prune-current-total").textContent = String(currentTelemetryTotal);
+      const input = document.getElementById("prune-keep-input");
+      input.value = String(Math.min(20, currentTelemetryTotal));
+      document.getElementById("prune-modal-err").textContent = "";
+      updatePrunePreview();
+      document.getElementById("telemetry-prune-modal").classList.add("open");
+      setTimeout(() => { input.focus(); input.select(); }, 30);
+    }
+
+    function closeTelemetryPruneModal() {
+      document.getElementById("telemetry-prune-modal").classList.remove("open");
+    }
+
+    function setPruneKeepPreset(n) {
+      const input = document.getElementById("prune-keep-input");
+      input.value = String(Math.max(0, Number(n) || 0));
+      updatePrunePreview();
+    }
+
+    function parsePruneKeepInput() {
+      const raw = document.getElementById("prune-keep-input").value.trim();
+      if (!/^\d+$/.test(raw)) return null;
+      return Number.parseInt(raw, 10);
+    }
+
+    function updatePrunePreview() {
+      const preview = document.getElementById("prune-preview-box");
+      const errEl = document.getElementById("prune-modal-err");
+      const confirmBtn = document.getElementById("prune-modal-confirm");
+      const keepVal = parsePruneKeepInput();
+      if (keepVal === null) {
+        preview.className = "prune-preview";
+        preview.textContent = "请输入大于等于 0 的整数。";
+        errEl.textContent = "";
+        confirmBtn.disabled = true;
+        return;
+      }
+      errEl.textContent = "";
+      confirmBtn.disabled = false;
+      const toDelete = Math.max(0, currentTelemetryTotal - keepVal);
+      if (currentTelemetryTotal === 0) {
+        preview.className = "prune-preview";
+        preview.textContent = "当前尚无任何调用记录可清理。";
+      } else if (keepVal === 0) {
+        preview.className = "prune-preview warn";
+        preview.textContent = `将清空全部 ${currentTelemetryTotal} 条调用记录，并同步重置统计指标（操作不可撤销）。`;
+      } else if (toDelete === 0) {
+        preview.className = "prune-preview";
+        preview.textContent = `当前共 ${currentTelemetryTotal} 条，未超过保留条数（${keepVal} 条），不会删除任何记录。`;
+      } else {
+        preview.className = "prune-preview warn";
+        preview.textContent = `将删除最早的 ${toDelete} 条历史记录，保留最近 ${keepVal} 条，并同步更新统计指标（操作不可撤销）。`;
+      }
+    }
+
+    async function confirmTelemetryPrune() {
+      const errEl = document.getElementById("prune-modal-err");
+      const keepVal = parsePruneKeepInput();
+      if (keepVal === null) {
+        errEl.textContent = "请输入大于等于 0 的整数。";
+        return;
+      }
+      const btn = document.getElementById("prune-modal-confirm");
+      btn.disabled = true;
+      errEl.textContent = "";
+      try {
+        const res = await fetch("/api/telemetry/prune", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ keep_recent: keepVal }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          errEl.textContent = data.error || "清理失败";
+          return;
+        }
+        closeTelemetryPruneModal();
+        if (data.overview) {
+          renderOverview(data.overview);
+        } else {
+          await loadOverview();
+        }
+        if (data.deleted_count > 0) {
+          showToast(`已清理 ${data.deleted_count} 条历史调用记录，当前保留 ${data.remaining_count} 条`, "ok");
+        } else {
+          showToast(`无需清理，当前共保存 ${data.remaining_count} 条调用记录`, "ok");
+        }
+      } catch (err) {
+        errEl.textContent = `请求失败：${err.message || err}`;
+      } finally {
+        btn.disabled = false;
+      }
     }
 
     function formatDocKindBadge(kind) {
@@ -3344,6 +3620,18 @@
     });
     document.getElementById("btn-overview-goto-classify").addEventListener("click", () => switchTab("classify"));
     document.getElementById("btn-overview-copy-classify").addEventListener("click", copyClassifyPromptForAgent);
+    document.getElementById("btn-overview-expand-all").addEventListener("click", () => setAllOverviewCards(true));
+    document.getElementById("btn-overview-collapse-all").addEventListener("click", () => setAllOverviewCards(false));
+    document.getElementById("prune-modal-close").addEventListener("click", closeTelemetryPruneModal);
+    document.getElementById("prune-modal-cancel").addEventListener("click", closeTelemetryPruneModal);
+    document.getElementById("prune-modal-confirm").addEventListener("click", confirmTelemetryPrune);
+    document.getElementById("prune-keep-input").addEventListener("input", updatePrunePreview);
+    document.getElementById("prune-keep-input").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") confirmTelemetryPrune();
+    });
+    document.getElementById("telemetry-prune-modal").addEventListener("click", (e) => {
+      if (e.target === e.currentTarget) closeTelemetryPruneModal();
+    });
     document.getElementById("btn-classify-refresh").addEventListener("click", () => loadClassifications(true));
     document.getElementById("btn-classify-copy-prompt").addEventListener("click", copyClassifyPromptForAgent);
     document.getElementById("btn-classify-clean-stale").addEventListener("click", cleanStaleClassifications);
@@ -3371,6 +3659,7 @@
       if (e.key === "Escape") {
         closeSettingsDrawer();
         closeLintRuleModal();
+        closeTelemetryPruneModal();
         document.getElementById("guidance-modal").classList.remove("open");
         document.getElementById("doc-modal").classList.remove("open");
       }

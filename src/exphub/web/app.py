@@ -297,6 +297,26 @@ def create_web_app(
             return JSONResponse({"error": "entry_id and outcome are required"}, status_code=400)
         return JSONResponse(service.submit_feedback(entry_id=entry_id, outcome=outcome, note=note))
 
+    async def api_telemetry_prune(request: Request) -> JSONResponse:
+        """按指定条数清理历史调用记录（保留最近 keep_recent 条，0 表示清空全部）。"""
+        try:
+            payload = await request.json()
+        except Exception:
+            return JSONResponse({"error": "请求体必须为合法 JSON"}, status_code=400)
+        raw_keep = payload.get("keep_recent") if isinstance(payload, dict) else None
+        if isinstance(raw_keep, bool) or raw_keep is None:
+            return JSONResponse({"error": "keep_recent 必须为大于等于 0 的整数"}, status_code=400)
+        if isinstance(raw_keep, int):
+            keep_recent = raw_keep
+        elif isinstance(raw_keep, str) and raw_keep.strip().isdigit():
+            keep_recent = int(raw_keep.strip())
+        else:
+            return JSONResponse({"error": "keep_recent 必须为大于等于 0 的整数"}, status_code=400)
+        try:
+            return JSONResponse(service.prune_telemetry(keep_recent))
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
     routes = [
         Route("/", index, methods=["GET"]),
         Route("/api/health", api_health, methods=["GET"]),
@@ -331,6 +351,7 @@ def create_web_app(
         Route("/api/guidance/rule", api_guidance_delete, methods=["DELETE"]),
         Route("/api/guidance/toggle", api_guidance_toggle, methods=["POST"]),
         Route("/api/feedback", api_feedback, methods=["POST"]),
+        Route("/api/telemetry/prune", api_telemetry_prune, methods=["POST"]),
     ]
 
     app = Starlette(routes=routes)
