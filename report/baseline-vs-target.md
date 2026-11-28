@@ -51,8 +51,8 @@
 2. **可扩展的多 Harness 适配与规则编译层（Adapter Architecture）**：
    - 以统一经验/引导源为单一真相源（Single Source of Truth），通过标准化的 **Harness Adapter 接口**，首期实现 `CodexAdapter` 与 `AntigravityAdapter`，自动按目标 Harness 特性与当前项目技术栈装配规则与 MCP 配置。
    - 预留清晰抽象层，后续新增 Claude Code、Cursor 或自定义角色仅需实现对应 Adapter，无需改动核心引擎。
-3. **可配置动态规则 Linter 与语义查重器（`LintRule` SPI + 声明式规则）**：
-   - 将文档质量与维护约束（如断链、孤儿文件、索引同步、来源/适用条件完整性、语义查重等）抽象为可自由开关、调参与动态增删的原子/声明式规则引擎，同时提供 `generic` 与 `zh-k-rules`（兼容原库 K1~K4）等可选 Preset，在 Agent 整理后提供可审计的变更检查报告。
+3. **统一检查方式动态规则 Linter 与语义查重器（`LintRule` SPI + 声明式规则）**：
+   - 将文档质量与维护约束（如断链、目录结构、分类清单一致性、核心字段完整性、词法与语义查重等）抽象为默认全关、可自由开关与增删改的统一规则引擎（所有规则平等按检查方式 `kind` 驱动编辑，持久化于随库 `.exphub/repo.toml` 并兼容旧个人规则），在 Agent 整理后提供可审计的变更检查报告。
 4. **轻量级命中与生效可观测闭环（Telemetry & Local Dashboard）**：
    - 记录经验召回日志、按 Harness/项目维度的命中分布与用户反馈标记，并在辅助本地 Web 面板中可视化展示规则健康度、高频命中经验与待清理条目，驱动经验库持续演化。
 

@@ -16,8 +16,8 @@
 
 ```powershell
 # 1. 运行召回率与延迟对比评测（默认使用 BAAI/bge-small-zh-v1.5，可通过 --model 切换）
-.venv\Scripts\python.exe eval\scripts\run_retrieval_eval.py --repo E:\workspace\项目经验库
+.venv\Scripts\python.exe eval\scripts\run_retrieval_eval.py --repo E:\workspace\project-experience-library
 
 # 2. 运行 local 模式内存生命周期与闲置 TTL 自动释放实测
-.venv\Scripts\python.exe eval\scripts\run_memory_lifecycle_eval.py --repo E:\workspace\项目经验库 --ttl 3
+.venv\Scripts\python.exe eval\scripts\run_memory_lifecycle_eval.py --repo E:\workspace\project-experience-library --ttl 3
 ```
