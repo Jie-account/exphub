@@ -16,9 +16,11 @@ import urllib.request
 import webbrowser
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Callable, Literal
 
+from exphub.desktop.icon import generate_exphub_ico
 from exphub.desktop.splash import SplashScreen
+from exphub.desktop.tray import SystemTrayIcon
 
 DesktopBackend = Literal["auto", "webview", "edge"]
 
@@ -220,6 +222,27 @@ def _wait_until_healthy(url: str, timeout_seconds: float = 12.0) -> bool:
     return False
 
 
+def create_closing_handler(
+    *,
+    is_quit_requested: Callable[[], bool],
+    is_tray_active: Callable[[], bool],
+    hide_window: Callable[[], None],
+    defer_hide: bool = True,
+) -> Callable[[], bool]:
+    """构造窗口关闭拦截回调：托盘活跃且未触发真实退出时隐藏到后台。"""
+
+    def _on_closing() -> bool:
+        if is_quit_requested() or not is_tray_active():
+            return True
+        if defer_hide:
+            threading.Timer(0.02, hide_window).start()
+        else:
+            hide_window()
+        return False
+
+    return _on_closing
+
+
 def launch_desktop_client(
     *,
     config_path: Path | None = None,
@@ -228,8 +251,9 @@ def launch_desktop_client(
     backend: DesktopBackend = "auto",
     edge_idle_exit_seconds: float = 18.0,
     show_splash: bool = True,
+    enable_tray: bool = True,
 ) -> int:
-    """Launch ExpHub with instant splash feedback and parallel HTTP + WebView2 startup."""
+    """Launch ExpHub with instant splash feedback, parallel boot, and system tray residency."""
     resolved_cfg = resolve_desktop_config_path(config_path)
     state_file = instance_state_path(resolved_cfg)
 
@@ -243,6 +267,12 @@ def launch_desktop_client(
     splash = SplashScreen(enabled=show_splash)
     splash.start()
 
+    icon_path: Path | None = None
+    try:
+        icon_path = generate_exphub_ico(resolved_cfg.parent / "exphub.ico")
+    except Exception:
+        icon_path = None
+
     port = pick_available_port(host=host, preferred=preferred_port)
     url = f"http://{host}:{port}"
 
@@ -251,11 +281,13 @@ def launch_desktop_client(
     server_error: list[BaseException] = []
     last_heartbeat = [time.monotonic()]
     mode_holder = ["webview" if backend in ("auto", "webview") else "edge"]
+    quit_requested = threading.Event()
 
-    def _on_focus() -> None:
+    def _show_webview_window() -> None:
         win = window_ref.get("window")
         if win is not None:
-            for attr in ("restore", "show"):
+            # 隐藏在托盘的窗口需先 show 再 restore，再短暂置顶以突破 Windows 前台锁
+            for attr in ("show", "restore"):
                 fn = getattr(win, attr, None)
                 if callable(fn):
                     try:
@@ -268,8 +300,41 @@ def launch_desktop_client(
             except Exception:
                 pass
 
+    def _on_focus() -> None:
+        _show_webview_window()
+
+    def _on_tray_show() -> None:
+        if mode_holder[0] == "edge":
+            _open_edge_app_window(url)
+        else:
+            _show_webview_window()
+
+    def _request_quit() -> None:
+        if quit_requested.is_set():
+            return
+        quit_requested.set()
+        win = window_ref.get("window")
+        if win is not None:
+            # 确保窗体已初始化后再调用 destroy，避免极端启动瞬间卡住
+            shown_ev = getattr(getattr(win, "events", None), "shown", None)
+            if shown_ev is not None and not shown_ev.is_set():
+                shown_ev.wait(timeout=3.0)
+            destroy_fn = getattr(win, "destroy", None)
+            if callable(destroy_fn):
+                try:
+                    destroy_fn()
+                except Exception:
+                    pass
+
     def _on_heartbeat() -> None:
         last_heartbeat[0] = time.monotonic()
+
+    tray = SystemTrayIcon(
+        on_show=_on_tray_show,
+        on_quit=_request_quit,
+        icon_path=icon_path,
+        enabled=enable_tray,
+    )
 
     # Lane 2: Import uvicorn + exphub.web and start local HTTP server in parallel
     def _run_http_server() -> None:
@@ -328,9 +393,31 @@ def launch_desktop_client(
             )
             window_ref["window"] = win
 
+            # 启动系统托盘图标（在窗体展示前注册完成，避免关闭瞬间竞态）
+            tray.start(wait_ready_timeout=1.5)
+
+            def _safe_hide() -> None:
+                try:
+                    win.hide()
+                except Exception:
+                    pass
+
+            win.events.closing += create_closing_handler(
+                is_quit_requested=quit_requested.is_set,
+                is_tray_active=lambda: tray.is_active,
+                hide_window=_safe_hide,
+                defer_hide=True,
+            )
+
             def _on_webview_ready() -> None:
                 # Close splash as soon as the native window is alive, then navigate once HTTP is ready
                 splash.close()
+                if quit_requested.is_set():
+                    try:
+                        win.destroy()
+                    except Exception:
+                        pass
+                    return
                 if _wait_until_healthy(url, timeout_seconds=12.0):
                     _write_instance_state(
                         state_file,
@@ -344,7 +431,10 @@ def launch_desktop_client(
                     )
                     win.load_url(url)
 
-            webview_mod.start(_on_webview_ready)
+            start_kwargs: dict[str, Any] = {}
+            if icon_path is not None and icon_path.exists():
+                start_kwargs["icon"] = str(icon_path)
+            webview_mod.start(_on_webview_ready, **start_kwargs)
         else:
             if not _wait_until_healthy(url, timeout_seconds=12.0):
                 err_msg = f": {server_error[0]}" if server_error else ""
@@ -359,15 +449,19 @@ def launch_desktop_client(
                     config_path=str(resolved_cfg),
                 ),
             )
+            tray.start(wait_ready_timeout=1.5)
             splash.close()
             _open_edge_app_window(url)
             grace_until = time.monotonic() + max(edge_idle_exit_seconds, 20.0)
-            while server_thread.is_alive():
-                time.sleep(1.0)
-                now = time.monotonic()
-                if now > grace_until and (now - last_heartbeat[0]) > edge_idle_exit_seconds:
+            while server_thread.is_alive() and not quit_requested.is_set():
+                if quit_requested.wait(timeout=0.5):
                     break
+                if not tray.is_active:
+                    now = time.monotonic()
+                    if now > grace_until and (now - last_heartbeat[0]) > edge_idle_exit_seconds:
+                        break
     finally:
+        tray.stop()
         splash.close()
         srv = server_holder.get("server")
         if srv is not None:
@@ -400,6 +494,11 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="Disable the borderless startup splash card.",
     )
+    parser.add_argument(
+        "--no-tray",
+        action="store_true",
+        help="关闭系统托盘常驻模式（点击关闭按钮时直接退出进程）。",
+    )
     args = parser.parse_args(argv)
     raise SystemExit(
         launch_desktop_client(
@@ -407,6 +506,7 @@ def main(argv: list[str] | None = None) -> None:
             preferred_port=args.port,
             backend=args.backend,
             show_splash=not args.no_splash,
+            enable_tray=not args.no_tray,
         )
     )
 

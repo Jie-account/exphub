@@ -15,6 +15,7 @@ from exphub.core.config import ExpHubConfig, LintConfig, save_config
 from exphub.desktop.icon import generate_exphub_ico
 from exphub.desktop.launcher import (
     RunningInstance,
+    create_closing_handler,
     instance_state_path,
     probe_running_instance,
     resolve_desktop_config_path,
@@ -22,6 +23,7 @@ from exphub.desktop.launcher import (
 )
 from exphub.desktop.shortcut import install_desktop_shortcuts, resolve_gui_launch_target
 from exphub.desktop.splash import SplashScreen
+from exphub.desktop.tray import NOTIFYICONDATAW, SystemTrayIcon
 from exphub.web import create_web_app
 
 
@@ -180,3 +182,83 @@ def test_windows_shortcut_creation_in_custom_dir(tmp_path: Path) -> None:
     )
     assert res.exit_code == 0, res.output
     assert (out_dir / "ExpHub-CLI.lnk").exists()
+
+
+def test_tray_disabled_noop_and_struct_size() -> None:
+    import ctypes
+
+    tray = SystemTrayIcon(on_show=lambda: None, on_quit=lambda: None, enabled=False)
+    assert tray.start() is False
+    assert tray.is_active is False
+    tray.stop()
+
+    if sys.platform == "win32":
+        expected = 976 if ctypes.sizeof(ctypes.c_void_p) == 8 else 956
+        assert ctypes.sizeof(NOTIFYICONDATAW) == expected
+
+
+def test_window_closing_handler_minimizes_to_tray_until_quit() -> None:
+    quit_flag = [False]
+    tray_active = [True]
+    hidden_calls: list[int] = []
+
+    handler = create_closing_handler(
+        is_quit_requested=lambda: quit_flag[0],
+        is_tray_active=lambda: tray_active[0],
+        hide_window=lambda: hidden_calls.append(1),
+        defer_hide=False,
+    )
+
+    # 1. 托盘活跃且未请求退出：返回 False（取消关闭）并隐藏窗口到后台
+    assert handler() is False
+    assert len(hidden_calls) == 1
+
+    # 2. 托盘未激活时兜底放行关闭，避免窗口隐藏后无法退出
+    tray_active[0] = False
+    assert handler() is True
+    assert len(hidden_calls) == 1
+
+    # 3. 托盘右键点击退出后：即使托盘仍活跃也直接放行真实关闭
+    tray_active[0] = True
+    quit_flag[0] = True
+    assert handler() is True
+    assert len(hidden_calls) == 1
+
+
+def test_windows_tray_register_or_graceful_fallback(tmp_path: Path) -> None:
+    """在真实桌面实测 Shell_NotifyIconW 注册与移除；在无任务栏隔离桌面验证安全降级。"""
+    if sys.platform != "win32":
+        return
+
+    import ctypes
+
+    ico = generate_exphub_ico(tmp_path / "exphub.ico")
+    has_shell_tray = bool(ctypes.windll.user32.FindWindowW("Shell_TrayWnd", None))
+    tray = SystemTrayIcon(
+        on_show=lambda: None,
+        on_quit=lambda: None,
+        icon_path=ico,
+        enabled=True,
+    )
+    try:
+        active = tray.start(wait_ready_timeout=2.0)
+        if has_shell_tray:
+            assert active is True, f"Tray failed to start on interactive desktop: {tray.last_error}"
+            assert tray.is_active is True
+            assert tray.hwnd is not None
+        else:
+            assert active is False
+            assert tray.is_active is False
+            assert tray.last_error
+    finally:
+        tray.stop()
+    assert tray.is_active is False
+    assert tray.hwnd is None
+
+
+def test_tray_async_callback_invocation() -> None:
+    import threading
+
+    done = threading.Event()
+    SystemTrayIcon._invoke_async(done.set, "test-tray-cb")
+    assert done.wait(timeout=2.0) is True

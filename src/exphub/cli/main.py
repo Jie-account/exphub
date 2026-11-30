@@ -826,11 +826,21 @@ def desktop_cmd(
         help="Desktop window backend: auto (pywebview -> Edge --app), webview, or edge.",
     ),
     port: int = typer.Option(8766, "--port", help="Preferred local loopback port."),
+    no_tray: bool = typer.Option(
+        False,
+        "--no-tray",
+        help="关闭系统托盘常驻模式（点击关闭按钮时直接退出进程）。",
+    ),
     config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.toml."),
 ) -> None:
-    """Launch the standalone ExpHub Desktop Client (single-instance, auto-stop on close)."""
+    """Launch the standalone ExpHub Desktop Client (single-instance, tray residency by default)."""
     _configure_utf8_io()
-    code = launch_desktop_client(config_path=config, preferred_port=port, backend=backend)
+    code = launch_desktop_client(
+        config_path=config,
+        preferred_port=port,
+        backend=backend,
+        enable_tray=not no_tray,
+    )
     if code != 0:
         raise typer.Exit(code=code)
 
