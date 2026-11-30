@@ -75,8 +75,8 @@ def test_codex_adapter_idempotent_merge_preserves_user_rules(tmp_path: Path) -> 
     assert second.content.count("<!-- EXPHUB:START -->") == 1
 
     toml_snippet = adapter.format_mcp_config(
-        r"E:\workspace\srtp-project\.venv\Scripts\exphub.exe",
-        ["serve-mcp", "--config", r"E:\workspace\srtp-project\.exphub\config.toml"],
+        r"D:\tools\exphub\.venv\Scripts\exphub.exe",
+        ["serve-mcp", "--config", r"D:\tools\exphub\.exphub\config.toml"],
     )
     assert "[mcp_servers.exphub]" in toml_snippet
     assert '"--default-harness", "codex"' in toml_snippet

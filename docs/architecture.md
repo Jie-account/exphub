@@ -54,7 +54,7 @@ flowchart TD
 ## 2. 项目目录结构（v0.5.0 实际布局）
 
 ```text
-srtp-project/
+exphub/
 ├── pyproject.toml                       # uv 项目配置、可选 extras (dev/local/web/desktop) 与入口
 ├── src/exphub/
 │   ├── cli/main.py                      # Typer CLI (init/reindex/search/show/lint/rules/template/guidance/sync/status/stats/ui/desktop/shortcut/serve-mcp)

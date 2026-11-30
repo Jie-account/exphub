@@ -90,7 +90,7 @@ def render_markdown_summary(payload: dict[str, Any]) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Benchmark LocalOnnxEmbedder lazy load and idle TTL memory release.")
-    parser.add_argument("--repo", type=Path, default=Path(r"E:\workspace\项目经验库"))
+    parser.add_argument("--repo", type=Path, required=True, help="Path to local Markdown experience repository.")
     parser.add_argument("--model", type=str, default="BAAI/bge-small-zh-v1.5")
     parser.add_argument("--ttl", type=int, default=3, help="Idle TTL seconds for automatic unload test.")
     parser.add_argument("--out-dir", type=Path, default=Path("eval/results"))

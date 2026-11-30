@@ -1,7 +1,7 @@
 # 检索评测摘要：`none (纯 FTS5)` vs `local (ONNX 混合检索)`
 
 - **评测时间 (UTC)**：`2026-11-25T10:06:30+00:00`
-- **评测仓库**：`E:\workspace\项目经验库`（32 篇文档 / 19 条经验）
+- **评测仓库**：真实个人经验库快照（32 篇文档 / 19 条经验）
 - **查询集**：[zh-experience-queries.json](../queries/zh-experience-queries.json)（共 18 题）
 - **本地模型**：`BAAI/bge-small-zh-v1.5`（CPU ONNX `fastembed`，全库向量化耗时 `7897.72 ms`，首次温查询前冷加载已计入索引阶段）
 - **原始数据**：[retrieval-none-vs-local.json](retrieval-none-vs-local.json)

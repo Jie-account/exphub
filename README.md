@@ -25,9 +25,9 @@ uv run exphub desktop
 uv run exphub shortcut                  # 生成桌面与开始菜单快捷方式（可右键固定到任务栏）
 
 # 2. 方式 B：CLI 初始化（若仓库已有 .exphub/repo.toml 将自动继承全部目录与质检规则）
-uv run exphub init --repo E:\workspace\project-experience-library --mode local
+uv run exphub init --repo /path/to/my-experience-repo --mode local
 # 自定义结构示例：
-# uv run exphub init --repo E:\workspace\my-notes --experience-root lessons --template-dir snippets
+# uv run exphub init --repo /path/to/my-notes --experience-root lessons --template-dir snippets
 
 # 3. 增量构建索引 & 渐进检索（默认覆盖经验正文、复用模板与待分类文档）
 uv run exphub reindex

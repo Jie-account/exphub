@@ -1,6 +1,6 @@
 # ExpHub 阶段性实测与迭代实验日志
 
-> 本文件用于持续记录 ExpHub 在真实个人经验库（历史快照路径 `E:\workspace\项目经验库`，v0.5.0 起已规范化迁移为 `E:\workspace\project-experience-library`）与目标客户端（Codex / Antigravity）上的阶段性实测数据、问题定位及改进前后的对照结果，作为 SRTP 结项汇报与答辩的核心实证依据。
+> 本文件用于持续记录 ExpHub 在真实个人经验库（基准测试快照，v0.5.0 起采用英文规范目录结构 `experiences/` + `templates/`）与目标客户端（Codex / Antigravity）上的阶段性实测数据、问题定位及改进前后的对照结果，作为 SRTP 结项汇报与答辩的核心实证依据。
 
 ---
 
@@ -8,7 +8,7 @@
 
 ### 1.1 实验背景与配置
 - **被测版本**：ExpHub v0.1（`mode = none`，中英混合 FTS5，本地索引 `32` 篇文档 / `18` 条经验 + 1 条新增经验共 `19` 条经验）
-- **被测客户端**：Codex 客户端（通过 `C:\Users\56872\.codex\config.toml` 挂载本地 `stdio` MCP Server）
+- **被测客户端**：Codex 客户端（通过 `~/.codex/config.toml` 挂载本地 `stdio` MCP Server）
 - **验证目标**：
   1. **主动性（Proactivity）**：在不点名 `exphub`、也不提示“查经验库”的盲测场景下，Agent 是否会主动调用 MCP？
   2. **渐进性披露（Progressive Disclosure）**：面对多候选命中时，Agent 是否先看摘要、只按需展开精准相关条目？
@@ -60,7 +60,7 @@
 | 阶段 | 触发动作 | 遥测耗时与归属 | 实测结果 |
 |---|---|---|---|
 | **实测 A（只读体检 + 模板查询）** | Codex 调用 `search_experiences`、`lint_experience_base`、`get_entry_template` | `search` 14.66 ms、`lint` **7.62 ms**（全程 `codex`） | 精准检出 `0 errors, 1 warning (K2-COND), 4 info (K2-STAT)`；准确返回 `zh-natural` 模板与当前生效规则清单 |
-| **反哺修复（实测 A 驱动的 2 处工程优化）** | 1) 修复 `parser.py` 不再把 `原文与验证依据` 链接列表误抓为适用条件；2) 新增可选原子规则 `broken-external-path` (`K2-EXT`) | 全量 `reindex` 507.94 ms、`lint` **6.59 ms**（24 项单测全过） | `Gradle` 条目准确提取正文适用边界；库外失效路径 `E:/workspace/process-remove/...` 自动被 `K2-EXT` 检出 |
+| **反哺修复（实测 A 驱动的 2 处工程优化）** | 1) 修复 `parser.py` 不再把 `原文与验证依据` 链接列表误抓为适用条件；2) 新增可选原子规则 `broken-external-path` (`K2-EXT`) | 全量 `reindex` 507.94 ms、`lint` **6.59 ms**（24 项单测全过） | `Gradle` 条目准确提取正文适用边界；库外失效绝对路径（示例外部工作区路径）自动被 `K2-EXT` 检出 |
 | **实测 B（按规范补全 + 自动验收闭环）** | Codex 补全 `PowerShell修改注册表时怎样保留已有配置.md` 适用条件与验证范围，随后自动调用 `lint_experience_base` | `lint` **5.49 ms**（`codex`，含增量重索引） | 全库 32 篇文档校验通过：**`0 errors, 0 warnings`**，原 `K2-COND` 警告与 `K2-STAT` 提示均消除，未编造未验证事实 |
 
 ---
@@ -163,7 +163,7 @@
 | **3. 多辅助目录混合库**（无唯一目录、多分散经验/模板目录 + 散落文件） | 辅助目录自动打标且关闭 `category`（`""`）→ 外部散落文件可自由标为 `experience`/`template` → 图谱自动以无分组框平铺渲染 | ✅ 1/1 通过 |
 | **4. 传统多 README 英文 Frontmatter 库**（含旧 `kind: index`） | 唯一目录内多层级 `README.md` 保留为 `meta` 导航例外 → 跨目录重名图谱节点自动回退完整相对路径、唯一名显示原文件名 → `hierarchy`/`cross_ref` 边分类准确 | ✅ 1/1 通过 |
 | **5. 空仓库 / 中文空格路径 / 删库自愈 / 安全防护** | 0 文档空库 11 个 HTTP 接口全部 200 → 非法路径 / `experience_root="."` / 重叠根目录 / `../../` 路径穿越全部 400 拦截 → 缺失 `index.db` 自动冷启动重建 → 在线开关 `experience_categories_enabled` 即时刷库 | ✅ 3/3 通过 |
-| **6. 实库全链路**（`E:\workspace\项目经验库`，28 篇 + `local` ONNX） | Web HTTP（总览 / 模板与经验混合检索 Top-1 / 图谱 / 文档分类 / 指令库 / 同步预览）+ CLI（`status`/`lint`/`search`）全绿，`0 errors, 0 warnings` | ✅ 2/2 通过 |
+| **6. 实库全链路**（真实个人经验库，28 篇 + `local` ONNX） | Web HTTP（总览 / 模板与经验混合检索 Top-1 / 图谱 / 文档分类 / 指令库 / 同步预览）+ CLI（`status`/`lint`/`search`）全绿，`0 errors, 0 warnings` | ✅ 2/2 通过 |
 
 ### 6.3 对抗性边界测试暴露并修复的 8 项真实问题
 在对抗性测试中主动构造 Windows 典型脏数据与边界操作，共定位并当场修复 **8 项问题**（回归单测同步锁定）：

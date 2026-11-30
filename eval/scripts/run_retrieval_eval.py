@@ -190,7 +190,7 @@ def render_markdown_summary(payload: dict[str, Any]) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Evaluate none vs local retrieval accuracy & latency.")
-    parser.add_argument("--repo", type=Path, default=Path(r"E:\workspace\项目经验库"))
+    parser.add_argument("--repo", type=Path, required=True, help="Path to local Markdown experience repository.")
     parser.add_argument("--queries", type=Path, default=Path("eval/queries/zh-experience-queries.json"))
     parser.add_argument("--model", type=str, default="BAAI/bge-small-zh-v1.5")
     parser.add_argument("--out-dir", type=Path, default=Path("eval/results"))
