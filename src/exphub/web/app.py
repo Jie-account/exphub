@@ -317,6 +317,30 @@ def create_web_app(
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
 
+    async def api_entry_template_get(_: Request) -> JSONResponse:
+        """读取当前生效的经验条目模板、内置默认模板及配套质检上下文。"""
+        return JSONResponse(service.get_entry_template())
+
+    async def api_entry_template_save(request: Request) -> JSONResponse:
+        """保存自定义经验条目模板至 `<repo>/.exphub/entry-template.md`。"""
+        try:
+            payload = await request.json()
+        except Exception:
+            return JSONResponse({"error": "请求体必须为合法 JSON"}, status_code=400)
+        if not isinstance(payload, dict) or not isinstance(payload.get("template_markdown"), str):
+            return JSONResponse({"error": "template_markdown 必须为字符串"}, status_code=400)
+        try:
+            return JSONResponse(service.save_entry_template(payload["template_markdown"]))
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
+    async def api_entry_template_reset(_: Request) -> JSONResponse:
+        """删除仓库自定义模板，恢复系统内置默认经验条目模板。"""
+        try:
+            return JSONResponse(service.reset_entry_template())
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
     routes = [
         Route("/", index, methods=["GET"]),
         Route("/api/health", api_health, methods=["GET"]),
@@ -333,6 +357,9 @@ def create_web_app(
         Route("/api/rules/custom", api_rules_custom_upsert, methods=["POST"]),
         Route("/api/rules/save", api_rules_save, methods=["POST"]),
         Route("/api/rules/restore", api_rules_restore, methods=["POST"]),
+        Route("/api/entry-template", api_entry_template_get, methods=["GET"]),
+        Route("/api/entry-template", api_entry_template_save, methods=["POST"]),
+        Route("/api/entry-template/reset", api_entry_template_reset, methods=["POST"]),
         Route("/api/config", api_config_get, methods=["GET"]),
         Route("/api/config", api_config_update, methods=["POST"]),
         Route("/api/config/unload-embedder", api_config_unload_embedder, methods=["POST"]),

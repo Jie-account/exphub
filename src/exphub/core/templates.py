@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import Literal
 
 from exphub.core.config import ExpHubConfig
@@ -112,6 +113,48 @@ def render_entry_template(
         active_rules=active_rules,
         workflow_hint=workflow_hint,
     )
+
+
+def get_builtin_entry_template() -> str:
+    """返回 ExpHub 内置默认的中英兼容经验条目 Markdown 模板。"""
+    return _UNIFIED_ENTRY_TEMPLATE
+
+
+def _resolve_repo_entry_template_target(config: ExpHubConfig) -> Path:
+    """校验仓库配置并返回受控路径 `<repo>/.exphub/entry-template.md`。"""
+    if not config.repo_path.strip():
+        raise ValueError("尚未配置经验库目录 (repo_path)，请先在设置中接入本地仓库。")
+    repo_root = config.resolved_repo_path()
+    if not repo_root.exists() or not repo_root.is_dir():
+        raise ValueError(f"经验库目录不存在或不可访问：{repo_root}")
+    target = config.resolved_entry_template_path().resolve()
+    if not target.is_relative_to(repo_root.resolve()):
+        raise ValueError("目标模板路径越界，已拒绝访问。")
+    return target
+
+
+def save_custom_entry_template(config: ExpHubConfig, content: str) -> Path:
+    """将自定义经验条目模板以 UTF-8 与 LF 换行保存至 `<repo>/.exphub/entry-template.md`。"""
+    normalized = content.replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not normalized:
+        raise ValueError("模板正文不能为空；如需使用系统默认模板，请点击「恢复内置默认」。")
+    target = _resolve_repo_entry_template_target(config)
+    if target.exists() and not target.is_file():
+        raise ValueError(f"目标路径不是普通文件，无法写入：{target}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(normalized + "\n", encoding="utf-8", newline="\n")
+    return target
+
+
+def reset_custom_entry_template(config: ExpHubConfig) -> tuple[Path, bool]:
+    """删除仓库自定义模板 `<repo>/.exphub/entry-template.md` 以恢复内置默认模板。"""
+    target = _resolve_repo_entry_template_target(config)
+    if not target.exists():
+        return target, False
+    if not target.is_file():
+        raise ValueError(f"目标路径不是普通文件，无法移除：{target}")
+    target.unlink()
+    return target, True
 
 
 def entry_template_as_dict(

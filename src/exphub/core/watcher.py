@@ -31,6 +31,8 @@ class RepoFingerprint:
     classification_sig: tuple[int, int] | None
     guidance_sig: tuple[int, int] | None
     repo_config_sig: tuple[int, int] | None = None
+    # 仓库自定义经验条目模板 (.exphub/entry-template.md) 的 mtime/size 指纹
+    entry_template_sig: tuple[int, int] | None = None
 
 
 def _stat_file(path: Path) -> tuple[int, int] | None:
@@ -74,11 +76,13 @@ def capture_repo_fingerprint(repo_root: Path, config: ExpHubConfig) -> RepoFinge
     cls_sig = _stat_file(default_classification_path(resolved_root))
     guidance_sig = _stat_file(config.resolved_guidance_path()) if config.repo_path.strip() else None
     repo_cfg_sig = _stat_file(default_repo_config_path(resolved_root))
+    entry_tpl_sig = _stat_file(resolved_root / ".exphub" / "entry-template.md")
     return RepoFingerprint(
         md_files=md_files,
         classification_sig=cls_sig,
         guidance_sig=guidance_sig,
         repo_config_sig=repo_cfg_sig,
+        entry_template_sig=entry_tpl_sig,
     )
 
 
@@ -241,6 +245,7 @@ class RepoWatcher:
         )
         guidance_changed = current.guidance_sig != prev_baseline.guidance_sig
         repo_config_changed = current.repo_config_sig != prev_baseline.repo_config_sig
+        entry_template_changed = current.entry_template_sig != prev_baseline.entry_template_sig
 
         added = 0
         updated = 0
@@ -266,7 +271,14 @@ class RepoWatcher:
                     self._baseline = prev_baseline
                 return False
 
-        if added > 0 or updated > 0 or removed > 0 or guidance_changed or repo_config_changed:
+        if (
+            added > 0
+            or updated > 0
+            or removed > 0
+            or guidance_changed
+            or repo_config_changed
+            or entry_template_changed
+        ):
             with self._state_lock:
                 self._sync_revision += 1
                 self._last_change = {
@@ -277,6 +289,7 @@ class RepoWatcher:
                     "removed": removed,
                     "guidance_changed": guidance_changed,
                     "repo_config_changed": repo_config_changed,
+                    "entry_template_changed": entry_template_changed,
                 }
             return True
         return False

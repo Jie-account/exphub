@@ -566,3 +566,136 @@ def test_telemetry_prune_and_overview_ui_contract(tmp_path: Path) -> None:
     finally:
         service.close()
         store.close()
+
+
+def test_entry_template_api_mcp_sync_and_ui_contract(tmp_path: Path) -> None:
+    from starlette.testclient import TestClient
+
+    from exphub.core.config import WatcherConfig, save_config
+    from exphub.mcp.server import build_mcp_server
+
+    # 使用含中文目录名验证 Windows 中文路径与 UTF-8 规范
+    repo = tmp_path / "中文经验库"
+    (repo / "experiences" / "工程排障").mkdir(parents=True)
+    (repo / "experiences" / "工程排障" / "示例.md").write_text("# 示例\n\n摘要。\n", encoding="utf-8")
+
+    cfg_path = tmp_path / "config.toml"
+    cfg = ExpHubConfig(
+        repo_path=str(repo),
+        db_path=str(tmp_path / "tpl.db"),
+        experience_root="experiences",
+        experience_dirs=[],
+        lint=LintConfig(preset="zh-k-rules"),
+        watcher=WatcherConfig(enabled=True, poll_interval_seconds=10.0, debounce_seconds=0.5),
+    )
+    save_config(cfg, cfg_path)
+
+    web_app, service, store = create_web_app(config=cfg, config_path=cfg_path)
+    mcp, runtime = build_mcp_server(config_path=cfg_path)
+    try:
+        route_paths = {route.path for route in web_app.routes}
+        assert {"/api/entry-template", "/api/entry-template/reset"}.issubset(route_paths)
+
+        tools = {t.name: t for t in mcp._tool_manager.list_tools()}
+
+        with TestClient(web_app) as client:
+            # 1. 验证前端「经验模板」页面结构契约（菜单栏位于质量体检与 Agent 指令之间）
+            html = client.get("/").text
+            idx_lint = html.index('data-tab="lint"')
+            idx_tpl = html.index('data-tab="template">经验模板</button>')
+            idx_guidance = html.index('data-tab="guidance"')
+            assert idx_lint < idx_tpl < idx_guidance
+            for marker in (
+                'id="tab-template"',
+                'id="tpl-mode-pill"',
+                'id="tpl-editor" class="template-editor" readonly',
+                'id="btn-tpl-edit"',
+                'id="btn-tpl-cancel-edit"',
+                'id="btn-tpl-save" type="button" style="display:none;"',
+                'id="btn-tpl-reset"',
+                'id="tpl-builtin-modal"',
+                'id="tpl-reset-modal"',
+                'class="overview-stack" id="tpl-context-stack"',
+                'class="card overview-card" id="tpl-card-rules"',
+                'class="card overview-card" id="tpl-card-workflow"',
+                'class="card overview-card" id="tpl-json-card"',
+                "/api/entry-template",
+            ):
+                assert marker in html
+
+            # 2. 初始状态为内置默认模板且不主动污染仓库目录
+            r_init = client.get("/api/entry-template")
+            assert r_init.status_code == 200
+            d_init = r_init.json()
+            assert d_init["template_source"] == "builtin"
+            assert d_init["custom_file_exists"] is False
+            assert d_init["repo_exists"] is True
+            assert d_init["active_rule_count"] > 0
+            assert d_init["template_markdown"] == d_init["builtin_template_markdown"]
+            assert d_init["mcp_payload"]["template_source"] == "builtin"
+            assert not (repo / ".exphub" / "entry-template.md").exists()
+
+            # 3. 空正文或非法字段被拒绝（HTTP 400）
+            assert client.post("/api/entry-template", json={"template_markdown": "   \r\n\t  "}).status_code == 400
+            assert client.post("/api/entry-template", json={"template_markdown": 123}).status_code == 400
+            assert client.post("/api/entry-template", json={}).status_code == 400
+
+            # 4. 保存自定义中文模板（含 CRLF 自动归一为 LF + UTF-8 编码），并即时生效于 MCP get_entry_template
+            custom_md = "# <自定义问题标题>\r\n\r\n首段结论。\r\n\r\n## 处理步骤\r\n\r\n1. 步骤一\r\n"
+            r_save = client.post("/api/entry-template", json={"template_markdown": custom_md})
+            assert r_save.status_code == 200
+            d_save = r_save.json()
+            assert d_save["saved"] is True
+            assert d_save["template_source"] == "repo-custom"
+            assert d_save["custom_file_exists"] is True
+            assert "# <自定义问题标题>" in d_save["template_markdown"]
+
+            tpl_file = repo / ".exphub" / "entry-template.md"
+            assert tpl_file.exists()
+            raw_bytes = tpl_file.read_bytes()
+            assert b"\r\n" not in raw_bytes
+            assert raw_bytes.decode("utf-8").startswith("# <自定义问题标题>\n")
+
+            # MCP 端无需重启即可读到最新自定义模板
+            mcp_tpl = tools["get_entry_template"].fn()
+            assert mcp_tpl["template_source"] == "repo-custom"
+            assert "# <自定义问题标题>" in mcp_tpl["template_markdown"]
+
+            # open_config_folder(scope="entry_template") 选中文件
+            opened = service.open_config_folder("entry_template", dry_run=True)
+            assert opened["opened"] is True
+            assert opened["selected_file"] is True
+            assert opened["path"].endswith("entry-template.md")
+
+            # 5. 恢复内置默认模板后删除自定义文件，且 MCP 立即回退内置模板
+            r_reset = client.post("/api/entry-template/reset")
+            assert r_reset.status_code == 200
+            d_reset = r_reset.json()
+            assert d_reset["reset"] is True
+            assert d_reset["removed"] is True
+            assert d_reset["template_source"] == "builtin"
+            assert d_reset["custom_file_exists"] is False
+            assert not tpl_file.exists()
+            assert tools["get_entry_template"].fn()["template_source"] == "builtin"
+
+            # 幂等重复重置依然成功
+            r_reset_again = client.post("/api/entry-template/reset")
+            assert r_reset_again.status_code == 200
+            assert r_reset_again.json()["removed"] is False
+    finally:
+        runtime.close()
+        service.close()
+        store.close()
+
+    # 6. 未接入仓库时只读返回内置模板，拒绝写入
+    empty_cfg = ExpHubConfig(repo_path="", db_path=str(tmp_path / "empty_tpl.db"))
+    empty_app, empty_svc, empty_store = create_web_app(config=empty_cfg, config_path=tmp_path / "empty_cfg.toml")
+    try:
+        with TestClient(empty_app) as client:
+            d_empty = client.get("/api/entry-template").json()
+            assert d_empty["repo_exists"] is False
+            assert d_empty["template_source"] == "builtin"
+            assert client.post("/api/entry-template", json={"template_markdown": "# Test"}).status_code == 400
+    finally:
+        empty_svc.close()
+        empty_store.close()
