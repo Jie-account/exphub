@@ -5,7 +5,7 @@
 > **定位**：面向多编码智能体（Coding Harness）的本地个人经验与引导生命周期管理引擎  
 > **技术栈**：Python 3.11+（`uv` 管理）+ MCP SDK v2 (`MCPServer`) + SQLite（内置 FTS5 + 向量 BLOB 缓存 + 遥测）+ `fastembed` (ONNX) + Typer（CLI）+ Starlette/Uvicorn + `pywebview` 原生桌面工作台  
 > **首期适配**：Codex、Antigravity（通过插件化 Adapter SPI 保持高可扩展性）  
-> **创建日期**：2026-11-24 ｜ **最近同步**：2026-11-27（同步至 v0.5.0 实际架构）
+> **创建日期**：2026-11-24 ｜ **最近同步**：2026-11-30（同步至 v0.5.0 实际架构与桌面端常驻/总览优化）
 
 ---
 
@@ -24,7 +24,7 @@ flowchart TD
     subgraph Entry["接入与交互层"]
         MCP["本地 MCP Server (MCP SDK v2, 8 Tools + 动态握手指令 + 双配置 mtime 热重载)"]
         CLI["CLI 命令行 (exphub init/reindex/search/lint/guidance/sync/stats/desktop)"]
-        Desktop["原生桌面工作台 (pywebview/Edge + Win32 启动卡 + Starlette 7-Tab UI)"]
+        Desktop["原生桌面工作台 (pywebview/Edge + Win32 启动卡/系统托盘常驻 + Starlette 7-Tab UI)"]
     end
 
     subgraph Core["核心引擎层 (exphub.core)"]
@@ -66,7 +66,7 @@ srtp-project/
 │   │   ├── parser.py                    # 多级优先级分类解析、H1/H2 提纲提取、BOM/GB18030+LF 规范化读取、链接解析
 │   │   ├── indexer.py                   # 增量索引同步、入向断链实时刷新、空库自愈、懒加载脏向量补算 (sync_dirty_embeddings)、原子分类刷库
 │   │   ├── watcher.py                   # 零外部依赖 os.scandir 指纹快照（含 repo.toml）、冷路径按需脏同步与桌面端防抖监听 (RepoWatcher)
-│   │   ├── store.py                     # SQLite 存储层（WAL + busy_timeout + RLock 并发防护、FTS5 / embeddings / links / telemetry）
+│   │   ├── store.py                     # SQLite 存储层（WAL + busy_timeout + RLock 并发防护、FTS5 / embeddings / links / telemetry 与 prune_telemetry）
 │   │   ├── embedder/                    # Embedder SPI：none / local (ONNX 懒加载+闲置 TTL 卸载) / 预留 api 扩展口
 │   │   ├── search.py                    # FTS5 + 语义向量 RRF 混合检索（热检索前自动触发 sync_dirty_embeddings）
 │   │   ├── templates.py                 # 中英兼容统一自然 Markdown 契约模板 + 可选 <repo>/.exphub/entry-template.md 覆盖
@@ -77,11 +77,11 @@ srtp-project/
 │   │   ├── codex.py                     # Codex 适配器（~/.codex/AGENTS.md + TOML MCP 配置）
 │   │   └── antigravity.py               # Antigravity 适配器（~/.gemini/config/rules/ + skills/exphub/SKILL.md + JSON MCP 配置）
 │   ├── web/
-│   │   ├── service.py                   # 冷路径零模型加载业务服务（含统一 save_lint_rule、open_config_folder、RepoWatcher 生命周期）
-│   │   ├── app.py                       # 轻量本地 Starlette HTTP API 路由（含 /api/rules/save、/api/config/open-folder、/api/heartbeat）
-│   │   └── static/index.html            # 离线零外部依赖 7 标签单页工作台 + 扁平两块式「⚙ 设置」抽屉 + 统一检测项编辑弹窗 + 智能接入向导
-│   └── desktop/                         # Windows 原生桌面客户端（单实例探活、纯 Win32 ctypes 启动卡、.ico 与快捷方式生成）
-├── tests/                               # pytest 单元测试（56 项，覆盖跨机继承 repo.toml、统一规则 CRUD、中文/空格路径、BOM/GBK/CRLF 与双轨自动监听）
+│   │   ├── service.py                   # 冷路径零模型加载业务服务（含 save_lint_rule、open_config_folder、prune_telemetry、RepoWatcher 生命周期）
+│   │   ├── app.py                       # 轻量本地 Starlette HTTP API 路由（含 /api/rules/save、/api/config/open-folder、/api/telemetry/prune、/api/heartbeat）
+│   │   └── static/index.html            # 离线零外部依赖 7 标签单页工作台（单列默认折叠总览与清理弹窗 + 扁平两块式「⚙ 设置」抽屉 + 统一检测项弹窗 + 智能向导）
+│   └── desktop/                         # Windows 原生桌面客户端（launcher.py 单实例探活、splash.py 启动卡、tray.py 原生系统托盘、icon.py、shortcut.py）
+├── tests/                               # pytest 单元测试（61 项，覆盖跨机继承 repo.toml、统一规则 CRUD、调用记录清理、系统托盘与关闭拦截、中文路径、BOM/GBK/CRLF 与双轨自动监听）
 ├── eval/                                # 工程评测数据与复现脚本（查询集、原始 JSON 与摘要 MD）
 ├── docs/                                # 工程与架构文档（本文件 + roadmap-backlog.md）
 └── report/                              # SRTP 汇报与答辩材料（仅引用 docs/ 与 eval/）
@@ -140,8 +140,8 @@ srtp-project/
 - **全规则平等 CRUD**：桌面端通过同一新建/编辑弹窗按「检查方式（`kind`）」动态切换参数区（单文档正则/章节/字段 → 适用类型与模式；查重 → 相似度阈值；断链/目录/清单 → 无需额外参数），统一调用 `POST /api/rules/save` / `DELETE /api/rules` 直写 `<repo>/.exphub/repo.toml` 并自动热同步至 MCP。
 
 ### 3.6 原生桌面工作台、双轨自动同步与冷启动优化（`src/exphub/desktop/` & `src/exphub/web/` & `watcher.py`）
-- **零终端启动与快速首帧**：直连原生基础 `pythonw.exe` + `.pyw` 引导，标准库探活单实例唤醒，采用「纯 Win32 `ctypes` 启动卡 + Uvicorn 服务 + WebView2 窗口」三路并行冷启动（冷导入提速 4.3×，59.5 ms 弹出首帧反馈）；
-- **7 标签专业工作台与扁平化设置**：`运行总览` / `经验检索` / `知识图谱`（原文件名节点、跨目录重名自动展完整相对路径、空列/无分类自适应隐藏）/ `文档分类`（按 `kind` 折叠 + 多分类自动二级折叠、行内/按组批量打标、失效清理、复制 Agent 分类提示词）/ `质量体检`（按严重级别折叠 + 单级复制修复提示词 + 统一检测项管理）/ `Agent 指令`（集中编辑 `guidance.toml` 并同页完成多端编译预览与幂等同步）/ `MCP 接入`（Codex / Antigravity MCP 配置片段一键复制）；
+- **零终端启动、快速首帧与原生系统托盘常驻**：直连原生基础 `pythonw.exe` + `.pyw` 引导，标准库探活单实例唤醒，采用「纯 Win32 `ctypes` 启动卡 + Uvicorn 服务 + WebView2 窗口」三路并行冷启动（冷导入提速 4.3×，59.5 ms 弹出首帧反馈）；通过零外部依赖 `desktop/tray.py`（Win32 `Shell_NotifyIconW` + `TrackPopupMenu`）默认在关闭窗口时隐藏至任务栏右侧托盘后台，左键托盘或单实例唤醒瞬时恢复、右键菜单「退出 ExpHub」真实退出，支持 `TaskbarCreated` 重连、Windows 关机放行、`--no-tray` 开关及无托盘环境自动降级；
+- **7 标签专业工作台与扁平化设置**：`运行总览`（顶部 KPI + 4 块单列全宽默认折叠详情卡片、总记录数实时展示与按条数保留手动清理弹窗 `POST /api/telemetry/prune`）/ `经验检索` / `知识图谱`（原文件名节点、跨目录重名自动展完整相对路径、空列/无分类自适应隐藏）/ `文档分类`（按 `kind` 折叠 + 多分类自动二级折叠、行内/按组批量打标、失效清理、复制 Agent 分类提示词）/ `质量体检`（按严重级别折叠 + 单级复制修复提示词 + 统一检测项管理）/ `Agent 指令`（集中编辑 `guidance.toml` 并同页完成多端编译预览与幂等同步）/ `MCP 接入`（Codex / Antigravity MCP 配置片段一键复制）；
   - **扁平两块式「⚙ 设置」抽屉**：去除折叠「高级选项」与冗余字段，清晰分为「**机器级配置**」与「**项目级配置**」两块，均展示当前配置文件路径并提供一键「**打开目录**」（`POST /api/config/open-folder`）；
   - **智能首次接入向导**：探测到仓库已自带 `.exphub/repo.toml` 时自动展示摘要并折叠跳过目录配置步，全新仓库提供直观的 3 选 1 目录组织模式；
 - **零外部依赖双轨自动同步（Auto-Sync）**：基于纯标准库 `os.scandir` 生成毫秒级 `(mtime_ns, size)` 指纹快照（覆盖 `.md`、`classification.toml`、`guidance.toml` 与 `repo.toml`）：
@@ -177,6 +177,6 @@ srtp-project/
 | **v0.2 质量保障与多 Harness 适配** | 动态规则 Linter（`LintRule` SPI + 声明式自定义规则）+ 模板引导 MCP + `CodexAdapter` & `AntigravityAdapter` | ✅ 已完成 |
 | **v0.3 可观测闭环与原生桌面端** | 遥测统计引擎 + 本地离线 Web 看板 + 交互式知识图谱 + 零终端原生桌面客户端（Win32 启动卡、三路并行冷启动、快捷方式） | ✅ 已完成 |
 | **v0.4 指令中心、通用分类与双轨自动同步（v0.4.0–v0.4.4）** | `guidance.toml` 个人指令中心 + `~/.gemini/config/` 官方路径对齐与双端盲测闭环 + `ToolAnnotations` + 桌面端可视化设置与 MCP 热重载 + 模板一等召回 + 缺失库自愈 + 唯一集中目录/辅助目录双模式、可选单层 `category`、`unclassified` + `classification.toml` + MCP `list_documents`/`classify_documents` + 「文档分类」工作台 + 6 类仓库集中测试 + 零外部依赖双轨自动监听（Auto-Sync）、懒加载增量脏向量、入向断链实时刷新、CRLF 归一化与折叠分组 UI | ✅ 已完成 |
-| **v0.5 跨机配置解耦与统一规则工作台（v0.5.0）** | 固定两层配置（本机 `config.toml` vs 按需随库 `<repo>/.exphub/repo.toml`）与双配置 `mtime` 热重载 + 换机拉取自动继承与 3 选 1 接入引导 + 退役 `schema_profile` 的中英兼容统一模板（支持 `entry-template.md` 覆盖）+ 精简 8 条默认全关检测项（4 条旧规则兼容保留）、去除规则编码与内置/自定义标签、全中文说明与按检查方式（`kind`）驱动的统一单页编辑/新建工作台 + 扁平两块式「机器级/项目级」系统设置（含路径展示与一键打开目录） | ✅ 已完成 |
+| **v0.5 跨机配置解耦、统一规则与桌面端常驻（v0.5.0）** | 固定两层配置（本机 `config.toml` vs 按需随库 `<repo>/.exphub/repo.toml`）与双配置 `mtime` 热重载 + 换机拉取自动继承与 3 选 1 接入引导 + 退役 `schema_profile` 的中英兼容统一模板（支持 `entry-template.md` 覆盖）+ 精简 8 条默认全关检测项（4 条旧规则兼容保留）、去除规则编码与内置/自定义标签、全中文说明与按检查方式（`kind`）驱动的统一单页编辑/新建工作台 + 扁平两块式「机器级/项目级」系统设置 + 合并多端同步入「Agent 指令」与「MCP 接入」页 + 单列默认折叠运行总览与按条数手动清理调用记录 + 零依赖 Win32 原生系统托盘后台常驻与右键退出（61 项单测） | ✅ 已完成 |
 
 > 后续待办与可选扩展方向统一维护在 [待做事项与扩展方向清单](roadmap-backlog.md)。

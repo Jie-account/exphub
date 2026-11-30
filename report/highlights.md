@@ -35,6 +35,6 @@
 - **讲什么**：不把系统绑定在某一个人的目录习惯上——创新性区分**唯一集中目录**（`experience_root`/`template_root`，配置后默认开启 1 层子目录 `category`、直属文件为 `root`、禁止目录外乱打标）与**辅助打标目录**（`*_dirs`，多路径自动打标且不开假分类）；未匹配文档显式落入 `unclassified`（首日低权重可搜且跳过误报），通过仓库内 `<repo>/.exphub/classification.toml` + MCP `list_documents`/`classify_documents` + 桌面端「文档分类」管理台形成零污染原 Markdown 的批量整理闭环；经 **6 类不同形态模拟仓库 + 9 项对抗性边界测试**验证，支持 Windows UTF-8 BOM / GBK / 含中文空格路径容错。
 - **引用依据**：[通用 Markdown 兼容性与四态双轨分类体系](../docs/architecture.md#34-通用-markdown-兼容性与四态双轨分类体系)、[实验 6：多形态经验库通用接入与对抗性边界集中测试](evaluation-log.md#实验-6多形态经验库通用接入与对抗性边界集中测试2026-11-27v043)
 
-### 7. Windows 桌面客户端零终端启动与 59.5 ms 首帧反馈优化（真实系统工程排障案例）
-- **讲什么**：展示面向个人真实日常使用的桌面端打磨过程——通过 PE 子系统检测、子进程探针与毫秒级导入拆解，定位并根治 `uv` Windows `pythonw` 跳板误拉控制台进程、`runpy` 预导入警告、Python 3.13 venv `init.tcl` 失效与串行导入 1.3s 卡顿四大底层问题；通过「直连原生 `pythonw.exe` + `.pyw` 引导 + 标准库探活 + 三路并行冷启动 + 纯 Win32 `ctypes` 启动卡」，将冷导入耗时压降 **4.3×**（1,297 ms → 296.7 ms），首帧视觉反馈缩短至 **59.5 ms**。
-- **引用依据**：[实验 4：Windows 桌面客户端零终端与启动提速工程优化](evaluation-log.md#实验-4windows-桌面客户端零终端与启动提速工程优化2026-11-26)
+### 7. Windows 桌面客户端零终端启动、59.5 ms 首帧与零依赖原生托盘常驻（真实系统工程排障案例）
+- **讲什么**：展示面向个人真实日常使用的桌面端打磨过程——通过 PE 子系统检测、子进程探针与毫秒级导入拆解，定位并根治 `uv` Windows `pythonw` 跳板误拉控制台进程、`runpy` 预导入警告、Python 3.13 venv `init.tcl` 失效与串行导入 1.3s 卡顿四大底层问题；通过「直连原生 `pythonw.exe` + `.pyw` 引导 + 标准库探活 + 三路并行冷启动 + 纯 Win32 `ctypes` 启动卡」，将冷导入耗时压降 **4.3×**（1,297 ms → 296.7 ms），首帧视觉反馈缩短至 **59.5 ms**；进一步以纯 Win32 `ctypes`（`Shell_NotifyIconW` + `TrackPopupMenu`）零外部依赖实现原生系统托盘常驻，关闭窗口默认隐藏至任务栏托盘后台、左键或单实例唤起瞬时恢复、右键菜单真实退出，并兼顾 `TaskbarCreated` 自恢复、Windows 关机放行与无托盘环境自动降级。
+- **引用依据**：[实验 4：Windows 桌面客户端零终端与启动提速工程优化](evaluation-log.md#实验-4windows-桌面客户端零终端与启动提速工程优化2026-11-26)、[系统架构文档 §3.6](../docs/architecture.md)

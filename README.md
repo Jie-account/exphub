@@ -11,7 +11,7 @@
 - **通用双轨分类与无侵入清单**：清晰区分**唯一集中目录**（`experience_root` / `template_root`，可选开启 1 层子目录 `category`、直属文件为 `root`）与**多路径辅助打标目录**（`experience_dirs` / `template_dirs`，不限制外部存放、不开启分类）；未匹配文档显式进入 `unclassified`，通过 `<repo>/.exphub/classification.toml` 与 MCP 原子刷入 SQLite（零污染原 Markdown）；
 - **双轨自动同步（Auto-Sync）**：零外部依赖标准库 `os.scandir` 轻量指纹检测（覆盖 `.md`、`classification.toml`、`guidance.toml` 与 `repo.toml`），桌面端常驻防抖后台监听与 MCP 端按需毫秒级冷路径同步，全程 **0 MB** ONNX 内存占用；
 - **渐进展开 MCP Server（MCP SDK v2）**：8 个高内聚工具（带标准 `ToolAnnotations`、双配置文件 `config.toml` + `repo.toml` `mtime` 自动热重载与 `server_version` 版本可观测），握手阶段动态注入受控长度的领域地图、`[Templates]` 复用模板与条件 `[Unclassified]` 提示：`search_experiences`、`get_experience_detail`、`list_documents`、`classify_documents`、`get_entry_template`、`lint_experience_base`、`record_feedback`、`get_index_status`；
-- **零命令行原生桌面客户端**：基于 Starlette + `pywebview`（自动降级 Edge `--app`）+ 纯 Win32 启动卡与原生系统托盘常驻（点击关闭默认隐藏至任务栏托盘后台，托盘右键可彻底退出），提供 7 标签专业工作台（运行总览 / 经验检索 / 知识图谱 / 文档分类 / 质量体检 / Agent 指令 / MCP 接入）、扁平两块式「⚙ 设置」抽屉（展示机器级/项目级配置路径与一键打开目录）以及智能探测接入向导。
+- **零命令行原生桌面客户端**：基于 Starlette + `pywebview`（自动降级 Edge `--app`）+ 纯 Win32 启动卡与原生系统托盘常驻（点击关闭默认隐藏至任务栏托盘后台，托盘右键可彻底退出），提供 7 标签专业工作台（单列默认折叠运行总览与调用记录手动清理 / 经验检索 / 知识图谱 / 文档分类 / 质量体检 / Agent 指令 / MCP 接入）、扁平两块式「⚙ 设置」抽屉（展示机器级/项目级配置路径与一键打开目录）以及智能探测接入向导。
 
 ## 快速开始（v0.5.0）
 
@@ -31,8 +31,8 @@ uv run exphub init --repo E:\workspace\project-experience-library --mode local
 
 # 3. 增量构建索引 & 渐进检索（默认覆盖经验正文、复用模板与待分类文档）
 uv run exphub reindex
-uv run exphub search "Gradle 缓存 移动失败"
-uv run exphub show "experiences/工程与环境/Windows下Gradle缓存目录无法移动时怎样处理.md"
+uv run exphub search "PowerShell 注册表"
+uv run exphub show "experiences/系统与环境/PowerShell修改注册表时怎样保留已有配置.md"
 
 # 4. 动态规则 Linter、模板引导与状态查看
 uv run exphub rules
