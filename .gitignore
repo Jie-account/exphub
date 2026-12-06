@@ -13,6 +13,9 @@ build/
 *.db-shm
 *.db-wal
 
+# Personal local study notes (excluded from public repo)
+study-notes/
+
 # OS / IDE
 .DS_Store
 Thumbs.db
