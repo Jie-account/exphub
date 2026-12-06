@@ -12,11 +12,40 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from exphub.core.config import ExpHubConfig, detect_repository_layout
+from exphub.core.config import ExpHubConfig, detect_repository_layout, load_repo_config_raw
 from exphub.core.embedder import LocalOnnxEmbedder, NoneEmbedder
 from exphub.core.indexer import reindex_repository
 from exphub.core.search import HybridSearchEngine
 from exphub.core.store import ExpHubStore
+
+
+def build_eval_config(repo_path: Path, db_path: Path, *, model_name: str = "BAAI/bge-small-zh-v1.5") -> ExpHubConfig:
+    """基于仓库布局与可选 `.exphub/repo.toml` 构建与 v0.5.0 对齐的隔离评测配置。"""
+    resolved_repo = repo_path.expanduser().resolve()
+    repo_raw = load_repo_config_raw(resolved_repo)
+    if repo_raw is not None:
+        base_fields = {
+            "repo_path": str(resolved_repo),
+            "db_path": str(db_path),
+            **{k: v for k, v in repo_raw.items() if k not in ("repo_path", "db_path")},
+        }
+        cfg = ExpHubConfig.model_validate(base_fields)
+    else:
+        layout = detect_repository_layout(resolved_repo)
+        cfg = ExpHubConfig(
+            repo_path=str(resolved_repo),
+            db_path=str(db_path),
+            experience_root=layout.experience_root,
+            template_root=layout.template_root,
+            experience_categories_enabled=layout.experience_categories_enabled,
+            template_categories_enabled=layout.template_categories_enabled,
+            experience_dirs=layout.experience_dirs,
+            template_dirs=layout.template_dirs,
+            meta_files=layout.meta_files,
+        )
+    cfg.embedder.mode = "local"
+    cfg.embedder.local.model_name = model_name
+    return cfg
 
 
 def _p95(values: list[float]) -> float:
@@ -191,25 +220,17 @@ def render_markdown_summary(payload: dict[str, Any]) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Evaluate none vs local retrieval accuracy & latency.")
     parser.add_argument("--repo", type=Path, required=True, help="Path to local Markdown experience repository.")
+    parser.add_argument("--repo-label", type=str, default="", help="Optional sanitized repository label for output files.")
     parser.add_argument("--queries", type=Path, default=Path("eval/queries/zh-experience-queries.json"))
     parser.add_argument("--model", type=str, default="BAAI/bge-small-zh-v1.5")
     parser.add_argument("--out-dir", type=Path, default=Path("eval/results"))
     args = parser.parse_args()
 
     queries = json.loads(args.queries.read_text(encoding="utf-8"))
-    layout = detect_repository_layout(args.repo)
 
     with tempfile.TemporaryDirectory(prefix="exphub-eval-") as tmpdir:
         db_path = Path(tmpdir) / "eval.db"
-        cfg = ExpHubConfig(
-            repo_path=str(args.repo.resolve()),
-            db_path=str(db_path),
-            schema_profile=layout.schema_profile,
-            experience_dirs=layout.experience_dirs,
-            template_dirs=layout.template_dirs,
-        )
-        cfg.embedder.mode = "local"
-        cfg.embedder.local.model_name = args.model
+        cfg = build_eval_config(args.repo, db_path, model_name=args.model)
 
         with ExpHubStore(db_path) as store:
             none_embedder = NoneEmbedder()
@@ -231,9 +252,10 @@ def main() -> None:
 
             stats = store.get_stats()
 
+    repo_label = args.repo_label.strip() or args.repo.expanduser().resolve().name
     payload = {
         "timestamp_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "repo_path": str(args.repo.resolve()),
+        "repo_path": repo_label,
         "queries_file": args.queries.name,
         "total_queries": len(queries),
         "indexed_documents": idx_none.total_files,

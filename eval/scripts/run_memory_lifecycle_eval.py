@@ -13,11 +13,39 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from exphub.core.config import ExpHubConfig, LocalEmbedderConfig, detect_repository_layout
-from exphub.core.embedder import LocalOnnxEmbedder
+from exphub.core.config import ExpHubConfig, LocalEmbedderConfig, detect_repository_layout, load_repo_config_raw
+from exphub.core.embedder import LocalOnnxEmbedder, NoneEmbedder
 from exphub.core.indexer import reindex_repository
 from exphub.core.linter import run_lint
 from exphub.core.store import ExpHubStore
+
+
+def build_eval_config(repo_path: Path, db_path: Path) -> ExpHubConfig:
+    """基于仓库布局与可选 `.exphub/repo.toml` 构建与 v0.5.0 对齐的隔离内存评测配置。"""
+    resolved_repo = repo_path.expanduser().resolve()
+    repo_raw = load_repo_config_raw(resolved_repo)
+    if repo_raw is not None:
+        base_fields = {
+            "repo_path": str(resolved_repo),
+            "db_path": str(db_path),
+            **{k: v for k, v in repo_raw.items() if k not in ("repo_path", "db_path")},
+        }
+        cfg = ExpHubConfig.model_validate(base_fields)
+    else:
+        layout = detect_repository_layout(resolved_repo)
+        cfg = ExpHubConfig(
+            repo_path=str(resolved_repo),
+            db_path=str(db_path),
+            experience_root=layout.experience_root,
+            template_root=layout.template_root,
+            experience_categories_enabled=layout.experience_categories_enabled,
+            template_categories_enabled=layout.template_categories_enabled,
+            experience_dirs=layout.experience_dirs,
+            template_dirs=layout.template_dirs,
+            meta_files=layout.meta_files,
+        )
+    cfg.embedder.mode = "none"
+    return cfg
 
 
 def get_process_memory_mb() -> tuple[float, float]:
@@ -55,6 +83,17 @@ def get_process_memory_mb() -> tuple[float, float]:
             rss = round(counters.WorkingSetSize / (1024 * 1024), 2)
             priv = round(counters.PrivateUsage / (1024 * 1024), 2)
             return rss, priv
+    # Linux 跨平台兜底读取 /proc/self/status
+    proc_status = Path("/proc/self/status")
+    if proc_status.exists():
+        rss_kb = 0.0
+        vm_kb = 0.0
+        for line in proc_status.read_text(encoding="utf-8", errors="ignore").splitlines():
+            if line.startswith("VmRSS:"):
+                rss_kb = float(line.split()[1])
+            elif line.startswith("VmData:"):
+                vm_kb = float(line.split()[1])
+        return round(rss_kb / 1024.0, 2), round(vm_kb / 1024.0, 2)
     return 0.0, 0.0
 
 
@@ -96,7 +135,6 @@ def main() -> None:
     parser.add_argument("--out-dir", type=Path, default=Path("eval/results"))
     args = parser.parse_args()
 
-    layout = detect_repository_layout(args.repo)
     samples: list[dict[str, Any]] = []
 
     def record(stage: str, is_loaded: bool, elapsed_ms: float | None, note: str) -> float:
@@ -118,13 +156,7 @@ def main() -> None:
 
     with tempfile.TemporaryDirectory(prefix="exphub-mem-") as tmpdir:
         db_path = Path(tmpdir) / "mem.db"
-        cfg = ExpHubConfig(
-            repo_path=str(args.repo.resolve()),
-            db_path=str(db_path),
-            schema_profile=layout.schema_profile,
-            experience_dirs=layout.experience_dirs,
-            template_dirs=layout.template_dirs,
-        )
+        cfg = build_eval_config(args.repo, db_path)
         local_cfg = LocalEmbedderConfig(model_name=args.model, idle_ttl_seconds=args.ttl)
         embedder = LocalOnnxEmbedder(local_cfg)
 
@@ -132,7 +164,7 @@ def main() -> None:
             with ExpHubStore(db_path) as store:
                 # Cold path: instantiate embedder + run FTS index + run lint + stats -> MUST NOT load ONNX model
                 t_cold = time.perf_counter()
-                reindex_repository(cfg, store, embedder=None)
+                reindex_repository(cfg, store, embedder=NoneEmbedder())
                 run_lint(cfg, store)
                 store.get_stats()
                 cold_ms = (time.perf_counter() - t_cold) * 1000.0
