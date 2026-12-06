@@ -312,53 +312,61 @@
 
     <!-- Tab: Entry Template (get_entry_template) -->
     <section id="tab-template" class="tab">
-      <div class="card" style="margin-bottom:16px;">
-        <h2>
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <span>经验条目模板</span>
-            <span class="pill muted" id="tpl-source-pill">加载中...</span>
-            <span class="pill muted" id="tpl-mode-pill">只读预览</span>
-            <span class="pill warn" id="tpl-dirty-pill" style="display:none;">未保存更改</span>
-          </div>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-            <button class="btn secondary" id="btn-tpl-copy" type="button">复制模板</button>
-            <button class="btn secondary" id="btn-tpl-open-dir" type="button">打开目录</button>
-            <button class="btn secondary" id="btn-tpl-reset" type="button">恢复内置默认</button>
-            <button class="btn" id="btn-tpl-edit" type="button">修改模板</button>
-            <button class="btn secondary" id="btn-tpl-cancel-edit" type="button" style="display:none;">取消修改</button>
-            <button class="btn" id="btn-tpl-save" type="button" style="display:none;">保存到仓库</button>
-          </div>
-        </h2>
-        <div class="sub-hint">
-          对应 MCP 工具 <code>get_entry_template</code> 与 CLI <code>exphub template</code>；默认只读展示以防误改，点击「修改模板」进入编辑态，保存后写入仓库 <code>.exphub/entry-template.md</code> 并立即对 Agent 生效。
-        </div>
-
-        <div id="tpl-no-repo-callout" class="callout-warn" style="display:none;margin-bottom:12px;">
-          <span>尚未接入有效本地经验库，当前以只读方式展示系统内置默认模板；接入仓库后可自定义并保存至 <code>.exphub/entry-template.md</code>。</span>
-          <button class="btn secondary" id="btn-tpl-open-settings-banner" type="button" style="padding:5px 10px;font-size:12px;flex-shrink:0;">打开设置</button>
-        </div>
-
-        <div class="graph-toolbar" style="margin-bottom:10px;">
-          <div class="legend-group" style="min-width:0;flex:1;">
-            <span class="mono" id="tpl-path-label" style="color:var(--muted);word-break:break-all;"></span>
-          </div>
-          <div class="legend-group" style="flex-shrink:0;">
-            <span class="mono" id="tpl-stats-label" style="color:var(--muted);">0 行 · 0 字</span>
-            <button class="group-toggle-link" id="btn-tpl-view-builtin" type="button">查看内置参考</button>
-            <button class="group-toggle-link" id="btn-tpl-discard" type="button" style="display:none;">还原为原内容</button>
-            <button class="group-toggle-link" id="btn-tpl-reload" type="button">重新加载</button>
-          </div>
-        </div>
-
-        <textarea id="tpl-editor" class="template-editor" readonly spellcheck="false" placeholder="在此编辑提供给 Agent 的经验条目 Markdown 模板..."></textarea>
-
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap;">
-          <span id="tpl-status-msg" class="mono" style="color:var(--muted);font-size:12px;">当前为只读模式，点击右上角「修改模板」后开始编辑</span>
-          <span id="tpl-err-msg" class="mono" style="color:var(--red);font-size:12px;"></span>
-        </div>
+      <div id="tpl-no-repo-callout" class="callout-warn" style="display:none;margin-bottom:12px;">
+        <span>尚未接入有效本地经验库，当前以只读方式展示系统内置默认模板；接入仓库后可自定义并保存至 <code>.exphub/entry-template.md</code>。</span>
+        <button class="btn secondary" id="btn-tpl-open-settings-banner" type="button" style="padding:5px 10px;font-size:12px;flex-shrink:0;">打开设置</button>
       </div>
 
       <div class="overview-stack" id="tpl-context-stack">
+        <div class="card overview-card" id="tpl-card-editor">
+          <div class="overview-card-head" onclick="toggleTemplateCard('tpl-card-editor')">
+            <span class="overview-card-title">
+              <span class="fold-caret">▸</span>
+              <span>经验条目模板</span>
+              <span class="pill muted" id="tpl-source-pill" style="font-size:11px;">加载中...</span>
+              <span class="pill muted" id="tpl-mode-pill" style="font-size:11px;">只读预览</span>
+              <span class="pill warn" id="tpl-dirty-pill" style="display:none;font-size:11px;">未保存更改</span>
+            </span>
+            <span class="overview-card-actions">
+              <span class="mono" style="color:var(--muted);font-size:11px;">.exphub/entry-template.md</span>
+            </span>
+          </div>
+          <div class="overview-card-body">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+              <div class="sub-hint" style="margin:0;">
+                对应 MCP 工具 <code>get_entry_template</code> 与 CLI <code>exphub template</code>；默认只读展示以防误改，点击「修改模板」进入编辑态，保存后写入仓库 <code>.exphub/entry-template.md</code> 并立即对 Agent 生效。
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <button class="btn secondary" id="btn-tpl-copy" type="button">复制模板</button>
+                <button class="btn secondary" id="btn-tpl-open-dir" type="button">打开目录</button>
+                <button class="btn secondary" id="btn-tpl-reset" type="button">恢复内置默认</button>
+                <button class="btn" id="btn-tpl-edit" type="button">修改模板</button>
+                <button class="btn secondary" id="btn-tpl-cancel-edit" type="button" style="display:none;">取消修改</button>
+                <button class="btn" id="btn-tpl-save" type="button" style="display:none;">保存到仓库</button>
+              </div>
+            </div>
+
+            <div class="graph-toolbar" style="margin-bottom:10px;">
+              <div class="legend-group" style="min-width:0;flex:1;">
+                <span class="mono" id="tpl-path-label" style="color:var(--muted);word-break:break-all;"></span>
+              </div>
+              <div class="legend-group" style="flex-shrink:0;">
+                <span class="mono" id="tpl-stats-label" style="color:var(--muted);">0 行 · 0 字</span>
+                <button class="group-toggle-link" id="btn-tpl-view-builtin" type="button">查看内置参考</button>
+                <button class="group-toggle-link" id="btn-tpl-discard" type="button" style="display:none;">还原为原内容</button>
+                <button class="group-toggle-link" id="btn-tpl-reload" type="button">重新加载</button>
+              </div>
+            </div>
+
+            <textarea id="tpl-editor" class="template-editor" readonly spellcheck="false" placeholder="在此编辑提供给 Agent 的经验条目 Markdown 模板..."></textarea>
+
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap;">
+              <span id="tpl-status-msg" class="mono" style="color:var(--muted);font-size:12px;">当前为只读模式，点击右上角「修改模板」后开始编辑</span>
+              <span id="tpl-err-msg" class="mono" style="color:var(--red);font-size:12px;"></span>
+            </div>
+          </div>
+        </div>
+
         <div class="card overview-card" id="tpl-card-rules">
           <div class="overview-card-head" onclick="toggleTemplateCard('tpl-card-rules')">
             <span class="overview-card-title">
@@ -381,6 +389,9 @@
             <span class="overview-card-title">
               <span class="fold-caret">▸</span>
               <span>目录落盘与写入指引</span>
+              <span class="pill muted" id="wf-source-pill" style="font-size:11px;">内置默认</span>
+              <span class="pill muted" id="wf-mode-pill" style="font-size:11px;">只读预览</span>
+              <span class="pill warn" id="wf-dirty-pill" style="display:none;font-size:11px;">未保存更改</span>
             </span>
             <span class="overview-card-actions">
               <span class="mono overview-repo-path" id="tpl-placement-summary"></span>
@@ -388,8 +399,36 @@
             </span>
           </div>
           <div class="overview-card-body">
-            <div class="sub-hint" id="tpl-placement-meta" style="margin-top:0;">由当前仓库目录配置自动生成（只读联动）。</div>
-            <pre id="tpl-workflow-hint" class="template-workflow-box"></pre>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+              <div class="sub-hint" id="tpl-placement-meta" style="margin:0;">对应 <code>get_entry_template</code> 的 <code>workflow_hint</code>；默认按目录配置自动生成，修改后保存至 <code>.exphub/workflow-hint.md</code>。</div>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <button class="btn secondary" id="btn-wf-copy" type="button" style="padding:4px 10px;font-size:12px;">复制指引</button>
+                <button class="btn secondary" id="btn-wf-open-dir" type="button" style="padding:4px 10px;font-size:12px;">打开目录</button>
+                <button class="btn secondary" id="btn-wf-reset" type="button" style="padding:4px 10px;font-size:12px;">恢复默认指引</button>
+                <button class="btn" id="btn-wf-edit" type="button" style="padding:4px 10px;font-size:12px;">修改指引</button>
+                <button class="btn secondary" id="btn-wf-cancel-edit" type="button" style="display:none;padding:4px 10px;font-size:12px;">取消修改</button>
+                <button class="btn" id="btn-wf-save" type="button" style="display:none;padding:4px 10px;font-size:12px;">保存到仓库</button>
+              </div>
+            </div>
+
+            <div class="graph-toolbar" style="margin-bottom:10px;">
+              <div class="legend-group" style="min-width:0;flex:1;">
+                <span class="mono" id="wf-path-label" style="color:var(--muted);word-break:break-all;"></span>
+              </div>
+              <div class="legend-group" style="flex-shrink:0;">
+                <span class="mono" id="wf-stats-label" style="color:var(--muted);">0 行 · 0 字</span>
+                <button class="group-toggle-link" id="btn-wf-view-builtin" type="button">查看内置参考</button>
+                <button class="group-toggle-link" id="btn-wf-discard" type="button" style="display:none;">还原为原内容</button>
+                <button class="group-toggle-link" id="btn-wf-reload" type="button">重新加载</button>
+              </div>
+            </div>
+
+            <textarea id="tpl-workflow-hint" class="template-editor template-workflow-editor" readonly spellcheck="false" placeholder="在此编辑提供给 Agent 的经验写入指引内容..."></textarea>
+
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap;">
+              <span id="wf-status-msg" class="mono" style="color:var(--muted);font-size:12px;">当前为只读模式，点击「修改指引」后开始编辑</span>
+              <span id="wf-err-msg" class="mono" style="color:var(--red);font-size:12px;"></span>
+            </div>
           </div>
         </div>
 
@@ -820,6 +859,47 @@
       <div class="modal-foot">
         <button class="btn secondary" id="btn-tpl-reset-cancel" type="button">取消</button>
         <button class="btn" id="btn-tpl-reset-confirm" type="button">确认恢复默认</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Built-in Workflow Hint Reference Modal -->
+  <div class="modal-backdrop" id="wf-builtin-modal">
+    <div class="modal" style="max-width:760px;">
+      <div class="modal-head">
+        <div>
+          <strong>系统内置默认写入指引（参考）</strong>
+          <div class="mono" id="wf-builtin-hint" style="color:var(--muted);font-size:11px;">根据当前仓库目录配置动态生成；进入「编辑模式」后可填入编辑器（暂不写入磁盘）</div>
+        </div>
+        <button class="btn secondary" id="btn-wf-builtin-close" type="button">关闭</button>
+      </div>
+      <div class="modal-body" id="wf-builtin-content"></div>
+      <div class="modal-foot" style="justify-content:space-between;">
+        <button class="btn secondary" id="btn-wf-builtin-copy" type="button">复制默认指引</button>
+        <div style="display:flex;gap:8px;">
+          <button class="btn secondary" id="btn-wf-builtin-cancel" type="button">取消</button>
+          <button class="btn" id="btn-wf-builtin-apply" type="button">填入编辑器（暂不保存）</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Reset Workflow Hint Confirmation Modal -->
+  <div class="modal-backdrop" id="wf-reset-modal">
+    <div class="modal" style="max-width:480px;">
+      <div class="modal-head">
+        <strong>恢复内置默认写入指引</strong>
+        <button class="btn secondary" id="btn-wf-reset-close" type="button">关闭</button>
+      </div>
+      <div style="padding:16px 18px;display:flex;flex-direction:column;gap:10px;font-size:13px;">
+        <div>确定删除当前仓库自定义写入指引文件并恢复系统默认指引吗？</div>
+        <div class="mono" id="wf-reset-path-preview" style="color:var(--muted);padding:8px 10px;border-radius:8px;background:var(--panel-alt);border:1px solid var(--border);word-break:break-all;"></div>
+        <div style="font-size:12px;color:var(--muted);">恢复后，下一次 Agent 调用 <code>get_entry_template</code> 将恢复按目录配置自动生成的内置写入指引。</div>
+        <div id="wf-reset-err" class="mono" style="color:var(--red);"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn secondary" id="btn-wf-reset-cancel" type="button">取消</button>
+        <button class="btn" id="btn-wf-reset-confirm" type="button">确认恢复默认</button>
       </div>
     </div>
   </div>

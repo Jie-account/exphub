@@ -392,10 +392,11 @@ def build_mcp_server(
 
     @mcp.tool(annotations=_READ_ONLY_LOCAL)
     def get_entry_template() -> dict[str, Any]:
-        """Return the repository's unified Markdown entry template (or `.exphub/entry-template.md`) and active lint rules.
+        """Return the repository's unified Markdown entry template, workflow guidance, and active lint rules.
 
+        Reads optional repo overrides `.exphub/entry-template.md` and `.exphub/workflow-hint.md`.
         Call this before authoring or normalizing experience entries so your output conforms
-        to the repository's placement rules and user-enabled lint checks.
+        to the repository's placement rules, workflow guidance, and user-enabled lint checks.
         """
         runtime.reload_if_changed()
         return entry_template_as_dict(runtime.config)

@@ -50,6 +50,54 @@ document.getElementById("tpl-reset-modal").addEventListener("click", (e) => {
   if (e.target === e.currentTarget) closeResetEntryTemplateModal();
 });
 
+// 写入指引编辑器与弹窗事件绑定
+document.getElementById("tpl-workflow-hint").addEventListener("input", () => {
+  document.getElementById("wf-err-msg").textContent = "";
+  updateWorkflowHintEditorState();
+});
+document.getElementById("tpl-workflow-hint").addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+    e.preventDefault();
+    if (workflowHintEditing) {
+      saveWorkflowHint();
+    } else {
+      showToast("当前为只读模式，请先点击「修改指引」进入编辑态", "warn");
+    }
+    return;
+  }
+  if (e.key === "Tab" && !e.shiftKey && workflowHintEditing && !e.currentTarget.readOnly) {
+    e.preventDefault();
+    const el = e.currentTarget;
+    const start = el.selectionStart;
+    const end = el.selectionEnd;
+    el.value = el.value.slice(0, start) + "  " + el.value.slice(end);
+    el.selectionStart = el.selectionEnd = start + 2;
+    updateWorkflowHintEditorState();
+  }
+});
+document.getElementById("btn-wf-edit").addEventListener("click", enterWorkflowHintEditMode);
+document.getElementById("btn-wf-cancel-edit").addEventListener("click", cancelWorkflowHintEditMode);
+document.getElementById("btn-wf-save").addEventListener("click", saveWorkflowHint);
+document.getElementById("btn-wf-copy").addEventListener("click", copyWorkflowHintText);
+document.getElementById("btn-wf-open-dir").addEventListener("click", () => openConfigFolder("workflow_hint"));
+document.getElementById("btn-wf-reset").addEventListener("click", openResetWorkflowHintModal);
+document.getElementById("btn-wf-view-builtin").addEventListener("click", openBuiltinWorkflowHintModal);
+document.getElementById("btn-wf-discard").addEventListener("click", discardWorkflowHintDraft);
+document.getElementById("btn-wf-reload").addEventListener("click", () => loadEntryTemplate(true, { preserveDraft: false }));
+document.getElementById("btn-wf-builtin-close").addEventListener("click", closeBuiltinWorkflowHintModal);
+document.getElementById("btn-wf-builtin-cancel").addEventListener("click", closeBuiltinWorkflowHintModal);
+document.getElementById("btn-wf-builtin-copy").addEventListener("click", copyBuiltinWorkflowHintText);
+document.getElementById("btn-wf-builtin-apply").addEventListener("click", applyBuiltinWorkflowHintToEditor);
+document.getElementById("wf-builtin-modal").addEventListener("click", (e) => {
+  if (e.target === e.currentTarget) closeBuiltinWorkflowHintModal();
+});
+document.getElementById("btn-wf-reset-close").addEventListener("click", closeResetWorkflowHintModal);
+document.getElementById("btn-wf-reset-cancel").addEventListener("click", closeResetWorkflowHintModal);
+document.getElementById("btn-wf-reset-confirm").addEventListener("click", confirmResetWorkflowHint);
+document.getElementById("wf-reset-modal").addEventListener("click", (e) => {
+  if (e.target === e.currentTarget) closeResetWorkflowHintModal();
+});
+
 document.getElementById("btn-onboard-probe").addEventListener("click", probeOnboardingRepo);
 document.getElementById("btn-onboard-submit").addEventListener("click", submitOnboarding);
 document.getElementById("onboard-repo-input").addEventListener("keydown", e => { if (e.key === "Enter") submitOnboarding(); });
@@ -122,6 +170,8 @@ document.addEventListener("keydown", (e) => {
     closeTelemetryPruneModal();
     closeBuiltinTemplateModal();
     closeResetEntryTemplateModal();
+    closeBuiltinWorkflowHintModal();
+    closeResetWorkflowHintModal();
     document.getElementById("guidance-modal").classList.remove("open");
     document.getElementById("doc-modal").classList.remove("open");
   }
@@ -139,6 +189,7 @@ function formatExternalChangeText(chg) {
   if (chg.guidance_changed) parts.push("指令文件已变更");
   if (chg.repo_config_changed) parts.push("仓库配置已变更");
   if (chg.entry_template_changed) parts.push("经验模板已变更");
+  if (chg.workflow_hint_changed) parts.push("写入指引已变更");
   const detail = parts.length ? `（${parts.join(" · ")}）` : "";
   const ts = chg.timestamp ? ` · ${chg.timestamp}` : "";
   return `检测到经验库外部文件变动${detail}${ts}，索引已在后台同步完成。`;

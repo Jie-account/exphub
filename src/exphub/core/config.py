@@ -456,6 +456,10 @@ class ExpHubConfig(BaseModel):
         """Resolve optional custom entry template `<repo_path>/.exphub/entry-template.md`."""
         return self.resolved_repo_path() / ".exphub" / "entry-template.md"
 
+    def resolved_workflow_hint_path(self) -> Path:
+        """Resolve optional custom workflow hint `<repo_path>/.exphub/workflow-hint.md`."""
+        return self.resolved_repo_path() / ".exphub" / "workflow-hint.md"
+
 
 def default_config_path() -> Path:
     env_cfg = os.environ.get("EXPHUB_CONFIG")

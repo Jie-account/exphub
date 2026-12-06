@@ -599,7 +599,12 @@ def test_entry_template_api_mcp_sync_and_ui_contract(tmp_path: Path) -> None:
     mcp, runtime = build_mcp_server(config_path=cfg_path)
     try:
         route_paths = {route.path for route in web_app.routes}
-        assert {"/api/entry-template", "/api/entry-template/reset"}.issubset(route_paths)
+        assert {
+            "/api/entry-template",
+            "/api/entry-template/reset",
+            "/api/entry-template/workflow-hint",
+            "/api/entry-template/workflow-hint/reset",
+        }.issubset(route_paths)
 
         tools = {t.name: t for t in mcp._tool_manager.list_tools()}
 
@@ -621,8 +626,17 @@ def test_entry_template_api_mcp_sync_and_ui_contract(tmp_path: Path) -> None:
                 'id="tpl-builtin-modal"',
                 'id="tpl-reset-modal"',
                 'class="overview-stack" id="tpl-context-stack"',
+                'class="card overview-card" id="tpl-card-editor"',
                 'class="card overview-card" id="tpl-card-rules"',
                 'class="card overview-card" id="tpl-card-workflow"',
+                'id="wf-source-pill"',
+                'id="wf-mode-pill"',
+                'id="tpl-workflow-hint" class="template-editor template-workflow-editor" readonly',
+                'id="btn-wf-edit"',
+                'id="btn-wf-save"',
+                'id="btn-wf-reset"',
+                'id="wf-builtin-modal"',
+                'id="wf-reset-modal"',
                 'class="card overview-card" id="tpl-json-card"',
                 'src="/static/js/template.js"',
             ):
@@ -640,13 +654,21 @@ def test_entry_template_api_mcp_sync_and_ui_contract(tmp_path: Path) -> None:
             assert d_init["repo_exists"] is True
             assert d_init["active_rule_count"] > 0
             assert d_init["template_markdown"] == d_init["builtin_template_markdown"]
+            assert d_init["workflow_hint_source"] == "builtin"
+            assert d_init["custom_workflow_hint_exists"] is False
+            assert d_init["workflow_hint"] == d_init["builtin_workflow_hint"]
             assert d_init["mcp_payload"]["template_source"] == "builtin"
+            assert d_init["mcp_payload"]["workflow_hint_source"] == "builtin"
             assert not (repo / ".exphub" / "entry-template.md").exists()
+            assert not (repo / ".exphub" / "workflow-hint.md").exists()
 
             # 3. 空正文或非法字段被拒绝（HTTP 400）
             assert client.post("/api/entry-template", json={"template_markdown": "   \r\n\t  "}).status_code == 400
             assert client.post("/api/entry-template", json={"template_markdown": 123}).status_code == 400
             assert client.post("/api/entry-template", json={}).status_code == 400
+            assert client.post("/api/entry-template/workflow-hint", json={"workflow_hint": "  \r\n "}).status_code == 400
+            assert client.post("/api/entry-template/workflow-hint", json={"workflow_hint": 123}).status_code == 400
+            assert client.post("/api/entry-template/workflow-hint", json={}).status_code == 400
 
             # 4. 保存自定义中文模板（含 CRLF 自动归一为 LF + UTF-8 编码），并即时生效于 MCP get_entry_template
             custom_md = "# <自定义问题标题>\r\n\r\n首段结论。\r\n\r\n## 处理步骤\r\n\r\n1. 步骤一\r\n"
@@ -690,6 +712,45 @@ def test_entry_template_api_mcp_sync_and_ui_contract(tmp_path: Path) -> None:
             r_reset_again = client.post("/api/entry-template/reset")
             assert r_reset_again.status_code == 200
             assert r_reset_again.json()["removed"] is False
+
+            # 5.5 保存自定义中文写入指引（CRLF -> LF + UTF-8），并即时热生效于 MCP 与重置恢复
+            custom_wf = "1. 先查重。\r\n2. 写入新经验后，自动完成经验库最新版本推送。\r\n"
+            r_wf_save = client.post("/api/entry-template/workflow-hint", json={"workflow_hint": custom_wf})
+            assert r_wf_save.status_code == 200
+            d_wf_save = r_wf_save.json()
+            assert d_wf_save["saved"] is True
+            assert d_wf_save["workflow_hint_source"] == "repo-custom"
+            assert d_wf_save["custom_workflow_hint_exists"] is True
+            assert "自动完成经验库最新版本推送" in d_wf_save["workflow_hint"]
+
+            wf_file = repo / ".exphub" / "workflow-hint.md"
+            assert wf_file.exists()
+            wf_raw = wf_file.read_bytes()
+            assert b"\r\n" not in wf_raw
+            assert wf_raw.decode("utf-8").startswith("1. 先查重。\n")
+
+            mcp_wf = tools["get_entry_template"].fn()
+            assert mcp_wf["workflow_hint_source"] == "repo-custom"
+            assert "自动完成经验库最新版本推送" in mcp_wf["workflow_hint"]
+
+            opened_wf = service.open_config_folder("workflow_hint", dry_run=True)
+            assert opened_wf["opened"] is True
+            assert opened_wf["selected_file"] is True
+            assert opened_wf["path"].endswith("workflow-hint.md")
+
+            r_wf_reset = client.post("/api/entry-template/workflow-hint/reset")
+            assert r_wf_reset.status_code == 200
+            d_wf_reset = r_wf_reset.json()
+            assert d_wf_reset["reset"] is True
+            assert d_wf_reset["removed"] is True
+            assert d_wf_reset["workflow_hint_source"] == "builtin"
+            assert d_wf_reset["custom_workflow_hint_exists"] is False
+            assert not wf_file.exists()
+            assert tools["get_entry_template"].fn()["workflow_hint_source"] == "builtin"
+
+            r_wf_reset_again = client.post("/api/entry-template/workflow-hint/reset")
+            assert r_wf_reset_again.status_code == 200
+            assert r_wf_reset_again.json()["removed"] is False
     finally:
         runtime.close()
         service.close()
@@ -704,6 +765,7 @@ def test_entry_template_api_mcp_sync_and_ui_contract(tmp_path: Path) -> None:
             assert d_empty["repo_exists"] is False
             assert d_empty["template_source"] == "builtin"
             assert client.post("/api/entry-template", json={"template_markdown": "# Test"}).status_code == 400
+            assert client.post("/api/entry-template/workflow-hint", json={"workflow_hint": "1. Step"}).status_code == 400
     finally:
         empty_svc.close()
         empty_store.close()

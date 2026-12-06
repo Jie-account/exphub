@@ -47,8 +47,11 @@ from exphub.core.telemetry import summarize_telemetry
 from exphub.core.templates import (
     entry_template_as_dict,
     get_builtin_entry_template,
+    get_builtin_workflow_hint,
     reset_custom_entry_template,
+    reset_custom_workflow_hint,
     save_custom_entry_template,
+    save_custom_workflow_hint,
 )
 from exphub.core.watcher import RepoWatcher, sync_repository_if_dirty
 
@@ -249,27 +252,33 @@ class DashboardService:
                 target = repo_root
                 select_file = False
                 folder = repo_root
-        elif clean_scope == "entry_template":
+        elif clean_scope in ("entry_template", "workflow_hint"):
             if not self.config.repo_path.strip():
                 raise ValueError("尚未配置经验库目录 (repo_path)。")
             repo_root = self.config.resolved_repo_path()
             if not repo_root.exists() or not repo_root.is_dir():
                 raise FileNotFoundError(f"经验库目录不存在：{repo_root}")
-            tpl_file = self.config.resolved_entry_template_path()
-            if tpl_file.exists():
-                target = tpl_file
+            target_file = (
+                self.config.resolved_entry_template_path()
+                if clean_scope == "entry_template"
+                else self.config.resolved_workflow_hint_path()
+            )
+            if target_file.exists():
+                target = target_file
                 select_file = True
-                folder = tpl_file.parent
-            elif tpl_file.parent.exists():
-                target = tpl_file.parent
+                folder = target_file.parent
+            elif target_file.parent.exists():
+                target = target_file.parent
                 select_file = False
-                folder = tpl_file.parent
+                folder = target_file.parent
             else:
                 target = repo_root
                 select_file = False
                 folder = repo_root
         else:
-            raise ValueError(f"不支持的配置作用域：{scope!r}（仅支持 'machine'、'project' 或 'entry_template'）。")
+            raise ValueError(
+                f"不支持的配置作用域：{scope!r}（仅支持 'machine'、'project'、'entry_template' 或 'workflow_hint'）。"
+            )
 
         if not dry_run:
             if sys.platform == "win32":
@@ -1162,19 +1171,24 @@ class DashboardService:
         }
 
     def get_entry_template(self) -> dict[str, Any]:
-        """读取当前生效的经验条目模板、内置默认模板及配套的 MCP 返回上下文。"""
+        """读取当前生效的经验条目模板、写入指引、内置默认值及配套的 MCP 返回上下文。"""
         payload = entry_template_as_dict(self.config)
         repo_path_str = self.config.repo_path.strip()
         repo_exists = bool(repo_path_str and Path(repo_path_str).expanduser().is_dir())
         custom_file_exists = False
+        custom_workflow_hint_exists = False
         if repo_exists:
             custom_file = self.config.resolved_entry_template_path()
             custom_file_exists = custom_file.exists() and custom_file.is_file()
+            custom_wf_file = self.config.resolved_workflow_hint_path()
+            custom_workflow_hint_exists = custom_wf_file.exists() and custom_wf_file.is_file()
         return {
             **payload,
             "mcp_payload": payload,
             "builtin_template_markdown": get_builtin_entry_template(),
+            "builtin_workflow_hint": get_builtin_workflow_hint(self.config),
             "custom_file_exists": custom_file_exists,
+            "custom_workflow_hint_exists": custom_workflow_hint_exists,
             "repo_exists": repo_exists,
             "repo_path": self.config.repo_path,
         }
@@ -1191,6 +1205,26 @@ class DashboardService:
     def reset_entry_template(self) -> dict[str, Any]:
         """删除仓库自定义模板 `<repo>/.exphub/entry-template.md` 以恢复系统内置默认模板。"""
         target_path, removed = reset_custom_entry_template(self.config)
+        if removed:
+            self._watcher.reset_baseline()
+        result = self.get_entry_template()
+        result["reset"] = True
+        result["removed"] = removed
+        result["removed_path"] = str(target_path)
+        return result
+
+    def save_workflow_hint(self, workflow_hint: str) -> dict[str, Any]:
+        """将自定义写入指引保存至 `<repo>/.exphub/workflow-hint.md` 并重置监听基线。"""
+        saved_path = save_custom_workflow_hint(self.config, workflow_hint)
+        self._watcher.reset_baseline()
+        result = self.get_entry_template()
+        result["saved"] = True
+        result["saved_path"] = str(saved_path)
+        return result
+
+    def reset_workflow_hint(self) -> dict[str, Any]:
+        """删除仓库自定义写入指引 `<repo>/.exphub/workflow-hint.md` 以恢复内置默认指引。"""
+        target_path, removed = reset_custom_workflow_hint(self.config)
         if removed:
             self._watcher.reset_baseline()
         result = self.get_entry_template()

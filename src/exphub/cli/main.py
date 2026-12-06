@@ -467,7 +467,7 @@ def template(
 
     guidance = render_entry_template(cfg)
     typer.secho(
-        f"Template source: {guidance.template_source} | active_lint_rules={guidance.active_rule_count}",
+        f"Template source: {guidance.template_source} | workflow_hint: {guidance.workflow_hint_source} | active_lint_rules={guidance.active_rule_count}",
         fg=typer.colors.CYAN,
         bold=True,
     )
@@ -484,6 +484,8 @@ def template(
         typer.echo("  (none enabled — configure rules in `.exphub/repo.toml`, `config.toml`, or Desktop UI)")
     for item in guidance.active_rules:
         typer.echo(f"  - [{item['severity']}] {item['rule_id']}: {item['description']}")
+    typer.echo(f"\nWorkflow guidance ({guidance.workflow_hint_source}):")
+    typer.echo(guidance.workflow_hint.rstrip())
 
 
 @guidance_app.command("init")

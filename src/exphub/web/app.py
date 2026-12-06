@@ -343,6 +343,26 @@ def create_web_app(
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
 
+    async def api_workflow_hint_save(request: Request) -> JSONResponse:
+        """保存自定义写入指引至 `<repo>/.exphub/workflow-hint.md`。"""
+        try:
+            payload = await request.json()
+        except Exception:
+            return JSONResponse({"error": "请求体必须为合法 JSON"}, status_code=400)
+        if not isinstance(payload, dict) or not isinstance(payload.get("workflow_hint"), str):
+            return JSONResponse({"error": "workflow_hint 必须为字符串"}, status_code=400)
+        try:
+            return JSONResponse(service.save_workflow_hint(payload["workflow_hint"]))
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
+    async def api_workflow_hint_reset(_: Request) -> JSONResponse:
+        """删除仓库自定义写入指引，恢复系统内置默认指引。"""
+        try:
+            return JSONResponse(service.reset_workflow_hint())
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
     routes = [
         Route("/", index, methods=["GET"]),
         Route("/api/health", api_health, methods=["GET"]),
@@ -362,6 +382,8 @@ def create_web_app(
         Route("/api/entry-template", api_entry_template_get, methods=["GET"]),
         Route("/api/entry-template", api_entry_template_save, methods=["POST"]),
         Route("/api/entry-template/reset", api_entry_template_reset, methods=["POST"]),
+        Route("/api/entry-template/workflow-hint", api_workflow_hint_save, methods=["POST"]),
+        Route("/api/entry-template/workflow-hint/reset", api_workflow_hint_reset, methods=["POST"]),
         Route("/api/config", api_config_get, methods=["GET"]),
         Route("/api/config", api_config_update, methods=["POST"]),
         Route("/api/config/unload-embedder", api_config_unload_embedder, methods=["POST"]),

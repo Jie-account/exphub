@@ -186,6 +186,14 @@ def test_entry_template_unified_bilingual_and_custom_repo_override(tmp_path: Pat
     custom_guidance = render_entry_template(cfg)
     assert custom_guidance.template_source == "repo-custom"
     assert "# Custom Team ADR" in custom_guidance.template_markdown
+    assert custom_guidance.workflow_hint_source == "builtin"
+
+    # Optional repo-level `.exphub/workflow-hint.md` cleanly overrides built-in workflow guidance
+    custom_wf = repo / ".exphub" / "workflow-hint.md"
+    custom_wf.write_text("1. 自定义步骤一\n2. 写入新经验后自动推送至远端仓库。\n", encoding="utf-8")
+    custom_wf_guidance = render_entry_template(cfg)
+    assert custom_wf_guidance.workflow_hint_source == "repo-custom"
+    assert "自动推送至远端仓库" in custom_wf_guidance.workflow_hint
 
 
 def test_default_lint_config_starts_all_rules_off(tmp_path: Path) -> None:

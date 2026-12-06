@@ -607,6 +607,9 @@ tr.group-child.nested td:nth-child(2) {
   word-break: break-word;
   color: var(--text);
 }
+.template-workflow-editor {
+  min-height: 190px;
+}
 .template-json-pre {
   margin: 0;
   padding: 12px 14px;

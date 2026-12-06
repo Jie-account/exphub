@@ -159,9 +159,10 @@ def test_dashboard_heartbeat_reports_external_change_and_ignores_internal_action
         assert hb0["watcher_enabled"] is True
         assert hb0["sync_revision"] == 0
 
-        # Internal UI action (creating guidance.toml or saving entry-template.md via API) must NOT trigger alert
+        # Internal UI action (creating guidance.toml or saving entry-template.md / workflow-hint.md via API) must NOT trigger alert
         assert client.post("/api/guidance/init").status_code == 200
         assert client.post("/api/entry-template", json={"template_markdown": "# 内部保存模板\n\n正文。\n"}).status_code == 200
+        assert client.post("/api/entry-template/workflow-hint", json={"workflow_hint": "1. 内部保存指引\n"}).status_code == 200
         assert service._watcher.poll_once(now=10.0) is False
         assert service._watcher.poll_once(now=12.0) is False
         assert client.post("/api/heartbeat").json()["sync_revision"] == 0
@@ -174,12 +175,20 @@ def test_dashboard_heartbeat_reports_external_change_and_ignores_internal_action
         assert hb_tpl["sync_revision"] == 1
         assert hb_tpl["last_external_change"]["entry_template_changed"] is True
 
+        # External edit to .exphub/workflow-hint.md surfaces via /api/heartbeat without loading ONNX
+        (repo / ".exphub" / "workflow-hint.md").write_text("1. 外部修改写入指引\n", encoding="utf-8")
+        assert service._watcher.poll_once(now=17.0) is False
+        assert service._watcher.poll_once(now=18.0) is True
+        hb_wf = client.post("/api/heartbeat").json()
+        assert hb_wf["sync_revision"] == 2
+        assert hb_wf["last_external_change"]["workflow_hint_changed"] is True
+
         # External file addition triggers sync after debounce and surfaces via /api/heartbeat
         (repo / "经验" / "工程与环境" / "b.md").write_text("# B\n\nBeta.\n", encoding="utf-8")
         assert service._watcher.poll_once(now=20.0) is False
         assert service._watcher.poll_once(now=21.0) is True
         hb1 = client.post("/api/heartbeat").json()
-        assert hb1["sync_revision"] == 2
+        assert hb1["sync_revision"] == 3
         assert hb1["last_external_change"]["added"] == 1
 
         # Disabling watcher via Settings stops thread cleanly
