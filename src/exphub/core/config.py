@@ -11,6 +11,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, model_validator
 
 EmbedderMode = Literal["none", "local", "api"]
+ChunkStrategy = Literal["markdown_hybrid", "whole_doc"]
 LintSeverity = Literal["error", "warning", "info"]
 LintPreset = Literal["generic", "zh-k-rules", "none"]
 CustomRuleKind = Literal["forbidden_regex", "required_regex", "required_section", "required_field"]
@@ -277,6 +278,53 @@ class LintConfig(BaseModel):
         return data
 
 
+class RetrievalConfig(BaseModel):
+    """检索引擎分块与向量门控可选配置（支持通过 config.toml 调优与消融实验）。"""
+
+    chunk_strategy: ChunkStrategy = Field(
+        default="markdown_hybrid",
+        description="文档分块策略：'markdown_hybrid'（四级自适应混合分块）或 'whole_doc'（整篇单向量基线）。",
+    )
+    short_doc_threshold: int = Field(
+        default=550,
+        ge=100,
+        description="去 Frontmatter 后正文字符数不超过该阈值时整篇直通，不做切分。",
+    )
+    max_chunk_chars: int = Field(
+        default=480,
+        ge=150,
+        description="单块正文最大目标字符数（不含上下文路径前缀），匹配 512-token 嵌入模型窗口。",
+    )
+    min_chunk_chars: int = Field(
+        default=160,
+        ge=40,
+        description="短小节合并阈值，过短的同父级相邻小节将自动合并以减少碎片向量。",
+    )
+    chunk_overlap_chars: int = Field(
+        default=80,
+        ge=0,
+        description="超长段落二次切分或滑动窗口切分时的重叠字符数。",
+    )
+    min_vector_similarity: float = Field(
+        default=0.0,
+        ge=0.0,
+        le=1.0,
+        description="RRF 融合时向量候选最低余弦相似度门控阈值（0.0 表示仅要求 > 0.0）。",
+    )
+
+    @model_validator(mode="after")
+    def _validate_chunk_bounds(self) -> RetrievalConfig:
+        if self.chunk_overlap_chars >= self.max_chunk_chars:
+            raise ValueError(
+                f"chunk_overlap_chars ({self.chunk_overlap_chars}) 必须小于 max_chunk_chars ({self.max_chunk_chars})。"
+            )
+        if self.min_chunk_chars > self.max_chunk_chars:
+            raise ValueError(
+                f"min_chunk_chars ({self.min_chunk_chars}) 不能大于 max_chunk_chars ({self.max_chunk_chars})。"
+            )
+        return self
+
+
 class WatcherConfig(BaseModel):
     """Zero-dependency debounced background file watcher settings for the Desktop/Web UI."""
 
@@ -346,6 +394,7 @@ class ExpHubConfig(BaseModel):
         description="Directory names skipped during repository scanning.",
     )
     embedder: EmbedderConfig = Field(default_factory=EmbedderConfig)
+    retrieval: RetrievalConfig = Field(default_factory=RetrievalConfig)
     lint: LintConfig = Field(default_factory=LintConfig)
     watcher: WatcherConfig = Field(default_factory=WatcherConfig)
 
@@ -568,6 +617,20 @@ def serialize_config_toml(config: ExpHubConfig, *, include_repo_fields: bool = T
             f"debounce_seconds = {config.watcher.debounce_seconds}",
         ]
     )
+
+    if config.retrieval != RetrievalConfig():
+        lines.extend(
+            [
+                "",
+                "[retrieval]",
+                f'chunk_strategy = "{config.retrieval.chunk_strategy}"',
+                f"short_doc_threshold = {config.retrieval.short_doc_threshold}",
+                f"max_chunk_chars = {config.retrieval.max_chunk_chars}",
+                f"min_chunk_chars = {config.retrieval.min_chunk_chars}",
+                f"chunk_overlap_chars = {config.retrieval.chunk_overlap_chars}",
+                f"min_vector_similarity = {config.retrieval.min_vector_similarity}",
+            ]
+        )
 
     if include_repo_fields:
         lines.extend(_serialize_lint_section(config.lint))
