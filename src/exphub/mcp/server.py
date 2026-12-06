@@ -160,6 +160,7 @@ class ExpHubRuntime:
             self.embedder.close()
             self.embedder = create_embedder(new_config.embedder)
 
+        self.search_engine.close()
         self.search_engine = HybridSearchEngine(self.config, self.store, embedder=self.embedder)
         return True
 

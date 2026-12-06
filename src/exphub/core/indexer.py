@@ -2,10 +2,19 @@
 
 from __future__ import annotations
 
+import math
+import re
 import time
 from dataclasses import dataclass
 from typing import Any, Sequence
 
+from exphub.core.chunker import (
+    ChunkableDocument,
+    Chunker,
+    DocumentChunk,
+    build_whole_doc_embedding_text,
+    create_chunker,
+)
 from exphub.core.classification import (
     ASSIGNABLE_DOC_KINDS,
     ClassificationOverride,
@@ -24,7 +33,7 @@ from exphub.core.parser import (
     read_markdown_text,
     scan_markdown_files,
 )
-from exphub.core.store import ExpHubStore
+from exphub.core.store import ExpHubStore, pack_vector, unpack_vector
 
 
 @dataclass(frozen=True)
@@ -40,19 +49,149 @@ class ReindexResult:
     latency_ms: float
 
 
-def _build_embedding_text(doc: ParsedDocument) -> str:
-    parts = [doc.title]
-    if doc.category and doc.category != "root":
-        parts.append(f"分类：{doc.category}")
-    if doc.summary:
-        parts.append(doc.summary)
-    if doc.conditions:
-        parts.append(f"适用条件：{doc.conditions}")
-    # Include truncated body for richer semantic matching without excessive length
-    body_snippet = doc.content[:1500].strip()
-    if body_snippet:
-        parts.append(body_snippet)
-    return "\n".join(parts)
+def _build_embedding_text(doc: ChunkableDocument) -> str:
+    """构造整篇单向量输入文本（保留兼容入口，委托至 `chunker.build_whole_doc_embedding_text`）。"""
+    return build_whole_doc_embedding_text(doc)
+
+
+def _make_chunk_snippet(raw_text: str, max_chars: int = 160) -> str:
+    """生成紧凑的单行命中片段预览（≤160 字符），供检索卡片展示而不显著膨胀上下文 Token。"""
+    cleaned = re.sub(r"```[A-Za-z0-9_+\-]*|~~~[A-Za-z0-9_+\-]*", " ", raw_text)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    if len(cleaned) <= max_chars:
+        return cleaned
+    return cleaned[: max_chars - 1].rstrip() + "…"
+
+
+def _mean_pool_vectors(vectors: Sequence[Sequence[float]]) -> list[float]:
+    """对同一文档的多个分块向量执行先 L2 归一化、再均值池化与最终归一化，零额外推理维护文档级向量。"""
+    if not vectors:
+        return []
+    if len(vectors) == 1:
+        return list(vectors[0])
+
+    dim = len(vectors[0])
+    accum = [0.0] * dim
+    valid_cnt = 0
+    for vec in vectors:
+        if len(vec) != dim:
+            continue
+        norm = math.sqrt(sum(v * v for v in vec))
+        if norm <= 0.0:
+            continue
+        inv = 1.0 / norm
+        for i in range(dim):
+            accum[i] += vec[i] * inv
+        valid_cnt += 1
+
+    if valid_cnt == 0:
+        return list(vectors[0])
+
+    mean_norm = math.sqrt(sum(v * v for v in accum))
+    if mean_norm <= 0.0:
+        return [0.0] * dim
+    inv_mean = 1.0 / mean_norm
+    return [v * inv_mean for v in accum]
+
+
+def _embed_documents_chunked(
+    docs: Sequence[ChunkableDocument],
+    store: ExpHubStore,
+    embedder: Embedder,
+    chunker: Chunker,
+    *,
+    force: bool = False,
+) -> tuple[int, int]:
+    """按分块策略增量编码文档并双写 `chunk_embeddings` 与均值池化 `embeddings` 表。
+
+    返回 `(处理文档数, 实际调用模型编码的分块数)`；单节修改时未变分块通过 `chunk_hash` 直接复用旧向量。
+    """
+    if not docs:
+        return 0, 0
+
+    provider = embedder.provider
+    model_name = embedder.model_name
+    strategy = chunker.strategy_name
+
+    # 1. 对脏文档执行结构分块
+    doc_chunks_list: list[tuple[ChunkableDocument, list[DocumentChunk]]] = [
+        (doc, chunker.chunk_document(doc)) for doc in docs
+    ]
+
+    # 2. 非强制重建时拉取已有 (doc_id, chunk_hash) 向量以跳过未修改分块的 ONNX 推理
+    existing_by_hash: dict[tuple[str, str], tuple[int, bytes]] = {}
+    if not force:
+        existing_by_hash = store.get_chunk_vectors_by_hash(
+            [doc.doc_id for doc, _ in doc_chunks_list],
+            provider,
+            model_name,
+            strategy,
+        )
+
+    pending_refs: list[tuple[int, int, DocumentChunk]] = []
+    reused_blobs: dict[tuple[int, int], tuple[int, bytes]] = {}
+    for d_idx, (doc, chunks) in enumerate(doc_chunks_list):
+        for c_idx, chunk in enumerate(chunks):
+            cached = existing_by_hash.get((doc.doc_id, chunk.chunk_hash))
+            if cached is not None:
+                reused_blobs[(d_idx, c_idx)] = cached
+            else:
+                pending_refs.append((d_idx, c_idx, chunk))
+
+    # 3. 仅对真正新增或发生改动的分块批量调用模型编码
+    encoded_vectors: dict[tuple[int, int], list[float]] = {}
+    if pending_refs:
+        vectors = embedder.embed_texts([ref[2].embed_text for ref in pending_refs])
+        for (d_idx, c_idx, _), vec in zip(pending_refs, vectors, strict=True):
+            encoded_vectors[(d_idx, c_idx)] = vec
+
+    # 4. 组装分块表行与零额外成本均值池化的文档级向量行
+    chunk_rows: list[tuple[str, int, str, str, int, bytes, str, str]] = []
+    doc_mean_rows: list[tuple[str, str, str, Sequence[float], str]] = []
+    touched_doc_ids: list[str] = []
+
+    for d_idx, (doc, chunks) in enumerate(doc_chunks_list):
+        touched_doc_ids.append(doc.doc_id)
+        doc_chunk_vecs: list[list[float]] = []
+        for c_idx, chunk in enumerate(chunks):
+            if (d_idx, c_idx) in encoded_vectors:
+                vec = encoded_vectors[(d_idx, c_idx)]
+                dim = len(vec)
+                blob = pack_vector(vec)
+                doc_chunk_vecs.append(vec)
+            else:
+                dim, blob = reused_blobs[(d_idx, c_idx)]
+                doc_chunk_vecs.append(unpack_vector(blob))
+
+            chunk_rows.append(
+                (
+                    doc.doc_id,
+                    chunk.chunk_index,
+                    chunk.heading_path,
+                    _make_chunk_snippet(chunk.raw_text),
+                    dim,
+                    blob,
+                    chunk.chunk_hash,
+                    doc.content_hash,
+                )
+            )
+
+        if doc_chunk_vecs:
+            pooled = _mean_pool_vectors(doc_chunk_vecs)
+            doc_mean_rows.append((doc.doc_id, provider, model_name, pooled, doc.content_hash))
+
+    # 5. 单事务批量替换分块向量并同步更新文档级均值向量（保障 SemanticDuplicateRule 向后兼容）
+    store.replace_doc_chunk_embeddings_batch(
+        provider,
+        model_name,
+        strategy,
+        touched_doc_ids,
+        chunk_rows,
+    )
+    if doc_mean_rows:
+        store.upsert_embeddings_batch(doc_mean_rows)
+
+    return len(docs), len(pending_refs)
 
 
 def reindex_repository(
@@ -127,32 +266,32 @@ def reindex_repository(
 
     try:
         if active_embedder.is_enabled:
-            existing_emb = store.get_embedding_hashes(
+            chunker = create_chunker(config.retrieval)
+            existing_chunk_docs = store.get_chunk_doc_hashes(
+                active_embedder.provider,
+                active_embedder.model_name,
+                chunker.strategy_name,
+            )
+            existing_doc_embs = store.get_embedding_hashes(
                 active_embedder.provider,
                 active_embedder.model_name,
             )
             docs_needing_embed = [
                 doc
                 for doc_id, doc in parsed_docs.items()
-                if force or existing_emb.get(doc_id) != doc.content_hash
+                if force
+                or existing_chunk_docs.get(doc_id) != doc.content_hash
+                or existing_doc_embs.get(doc_id) != doc.content_hash
             ]
             if docs_needing_embed:
                 try:
-                    texts = [_build_embedding_text(doc) for doc in docs_needing_embed]
-                    vectors = active_embedder.embed_texts(texts)
-                    store.upsert_embeddings_batch(
-                        [
-                            (
-                                doc.doc_id,
-                                active_embedder.provider,
-                                active_embedder.model_name,
-                                vec,
-                                doc.content_hash,
-                            )
-                            for doc, vec in zip(docs_needing_embed, vectors, strict=True)
-                        ]
+                    embedded, _ = _embed_documents_chunked(
+                        docs_needing_embed,
+                        store,
+                        active_embedder,
+                        chunker,
+                        force=force,
                     )
-                    embedded = len(docs_needing_embed)
                 except EmbedderError as exc:
                     if not config.embedder.fallback_to_fts:
                         raise
@@ -220,8 +359,19 @@ def sync_dirty_embeddings(
     if not doc_hashes:
         return 0, None
 
-    existing_emb = store.get_embedding_hashes(embedder.provider, embedder.model_name)
-    dirty_ids = [doc_id for doc_id, content_hash in doc_hashes.items() if existing_emb.get(doc_id) != content_hash]
+    chunker = create_chunker(config.retrieval)
+    existing_chunk_docs = store.get_chunk_doc_hashes(
+        embedder.provider,
+        embedder.model_name,
+        chunker.strategy_name,
+    )
+    existing_doc_embs = store.get_embedding_hashes(embedder.provider, embedder.model_name)
+    dirty_ids = [
+        doc_id
+        for doc_id, content_hash in doc_hashes.items()
+        if existing_chunk_docs.get(doc_id) != content_hash
+        or existing_doc_embs.get(doc_id) != content_hash
+    ]
     if not dirty_ids:
         return 0, None
 
@@ -231,21 +381,8 @@ def sync_dirty_embeddings(
         return 0, None
 
     try:
-        texts = [_build_embedding_text(doc) for doc in dirty_docs]  # type: ignore[arg-type]
-        vectors = embedder.embed_texts(texts)
-        store.upsert_embeddings_batch(
-            [
-                (
-                    doc.doc_id,
-                    embedder.provider,
-                    embedder.model_name,
-                    vec,
-                    doc.content_hash,
-                )
-                for doc, vec in zip(dirty_docs, vectors, strict=True)
-            ]
-        )
-        return len(dirty_docs), None
+        synced_docs, _ = _embed_documents_chunked(dirty_docs, store, embedder, chunker, force=False)
+        return synced_docs, None
     except EmbedderError as exc:
         if not config.embedder.fallback_to_fts:
             raise

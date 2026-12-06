@@ -181,6 +181,23 @@ class ExpHubStore:
                     FOREIGN KEY (doc_id) REFERENCES documents(id) ON DELETE CASCADE
                 );
 
+                CREATE TABLE IF NOT EXISTS chunk_embeddings (
+                    doc_id TEXT NOT NULL,
+                    chunk_index INTEGER NOT NULL,
+                    provider TEXT NOT NULL,
+                    model_name TEXT NOT NULL,
+                    chunk_strategy TEXT NOT NULL,
+                    heading_path TEXT NOT NULL,
+                    snippet TEXT NOT NULL,
+                    dim INTEGER NOT NULL,
+                    vector_blob BLOB NOT NULL,
+                    chunk_hash TEXT NOT NULL,
+                    doc_content_hash TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY (doc_id, chunk_index, provider, model_name, chunk_strategy),
+                    FOREIGN KEY (doc_id) REFERENCES documents(id) ON DELETE CASCADE
+                );
+
                 CREATE TABLE IF NOT EXISTS links (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     source_doc_id TEXT NOT NULL,
@@ -213,6 +230,10 @@ class ExpHubStore:
                     ON embeddings(provider, model_name);
                 CREATE INDEX IF NOT EXISTS idx_embeddings_pm_id_hash
                     ON embeddings(provider, model_name, doc_id, content_hash);
+                CREATE INDEX IF NOT EXISTS idx_chunk_emb_doc_hash
+                    ON chunk_embeddings(provider, model_name, chunk_strategy, doc_id, doc_content_hash);
+                CREATE INDEX IF NOT EXISTS idx_chunk_emb_chunk_hash
+                    ON chunk_embeddings(provider, model_name, chunk_strategy, doc_id, chunk_hash);
                 CREATE INDEX IF NOT EXISTS idx_links_source
                     ON links(source_doc_id);
                 CREATE INDEX IF NOT EXISTS idx_links_target
@@ -590,6 +611,179 @@ class ExpHubStore:
                 for row in rows
             ]
 
+    def get_chunk_doc_hashes(
+        self,
+        provider: str,
+        model_name: str,
+        chunk_strategy: str,
+    ) -> dict[str, str]:
+        """按覆盖索引 O(N) 读取每个文档在指定分块策略下已缓存的 `doc_content_hash`。"""
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT doc_id, doc_content_hash
+                FROM chunk_embeddings
+                WHERE provider = ? AND model_name = ? AND chunk_strategy = ?
+                GROUP BY doc_id
+                """,
+                (provider, model_name, chunk_strategy),
+            ).fetchall()
+            return {str(row["doc_id"]): str(row["doc_content_hash"]) for row in rows}
+
+    def get_chunk_vectors_by_hash(
+        self,
+        doc_ids: Sequence[str],
+        provider: str,
+        model_name: str,
+        chunk_strategy: str,
+    ) -> dict[tuple[str, str], tuple[int, bytes]]:
+        """批量查询指定文档已存在的 `(doc_id, chunk_hash) -> (dim, vector_blob)`，实现单节修改时未变分块零重算。"""
+        unique_ids = list(dict.fromkeys(doc_ids))
+        if not unique_ids:
+            return {}
+        result: dict[tuple[str, str], tuple[int, bytes]] = {}
+        batch_size = 400
+        with self._lock:
+            for start in range(0, len(unique_ids), batch_size):
+                batch = unique_ids[start : start + batch_size]
+                placeholders = ", ".join("?" for _ in batch)
+                rows = self._conn.execute(
+                    f"""
+                    SELECT doc_id, chunk_hash, dim, vector_blob
+                    FROM chunk_embeddings
+                    WHERE provider = ? AND model_name = ? AND chunk_strategy = ?
+                      AND doc_id IN ({placeholders})
+                    """,
+                    [provider, model_name, chunk_strategy, *batch],
+                ).fetchall()
+                for row in rows:
+                    result[(str(row["doc_id"]), str(row["chunk_hash"]))] = (
+                        int(row["dim"]),
+                        bytes(row["vector_blob"]),
+                    )
+        return result
+
+    def replace_doc_chunk_embeddings_batch(
+        self,
+        provider: str,
+        model_name: str,
+        chunk_strategy: str,
+        doc_ids: Sequence[str],
+        chunk_rows: Sequence[tuple[str, int, str, str, int, bytes, str, str]],
+    ) -> int:
+        """单事务替换一批文档的分块向量（先清旧块再批量写新块，避免残留失效 chunk_index）。
+
+        `chunk_rows` 元组格式：
+        `(doc_id, chunk_index, heading_path, snippet, dim, vector_blob, chunk_hash, doc_content_hash)`。
+        """
+        unique_ids = list(dict.fromkeys(doc_ids))
+        if not unique_ids and not chunk_rows:
+            return 0
+        now = utc_now_iso()
+        delete_rows = [(doc_id, provider, model_name, chunk_strategy) for doc_id in unique_ids]
+        insert_rows = [
+            (
+                doc_id,
+                chunk_index,
+                provider,
+                model_name,
+                chunk_strategy,
+                heading_path,
+                snippet,
+                dim,
+                vector_blob,
+                chunk_hash,
+                doc_content_hash,
+                now,
+            )
+            for (
+                doc_id,
+                chunk_index,
+                heading_path,
+                snippet,
+                dim,
+                vector_blob,
+                chunk_hash,
+                doc_content_hash,
+            ) in chunk_rows
+        ]
+        with self._lock, self._conn:
+            if delete_rows:
+                self._conn.executemany(
+                    """
+                    DELETE FROM chunk_embeddings
+                    WHERE doc_id = ? AND provider = ? AND model_name = ? AND chunk_strategy = ?
+                    """,
+                    delete_rows,
+                )
+            if insert_rows:
+                self._conn.executemany(
+                    """
+                    INSERT INTO chunk_embeddings (
+                        doc_id, chunk_index, provider, model_name, chunk_strategy,
+                        heading_path, snippet, dim, vector_blob, chunk_hash,
+                        doc_content_hash, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    insert_rows,
+                )
+            self._embedding_revision += 1
+        return len(insert_rows)
+
+    def list_chunk_embedding_blobs(
+        self,
+        provider: str,
+        model_name: str,
+        chunk_strategy: str,
+    ) -> list[tuple[str, int, str, str, int, bytes]]:
+        """批量读取指定策略下的全部块向量原始 BLOB 与文档分类，供分块矩阵缓存零装箱构建。"""
+        sql = """
+            SELECT c.doc_id, c.chunk_index, d.doc_kind, d.category, c.dim, c.vector_blob
+            FROM chunk_embeddings c
+            JOIN documents d ON d.id = c.doc_id
+            WHERE c.provider = ? AND c.model_name = ? AND c.chunk_strategy = ?
+        """
+        with self._lock:
+            rows = self._conn.execute(sql, (provider, model_name, chunk_strategy)).fetchall()
+            return [
+                (
+                    str(row["doc_id"]),
+                    int(row["chunk_index"]),
+                    str(row["doc_kind"]),
+                    str(row["category"]),
+                    int(row["dim"]),
+                    bytes(row["vector_blob"]),
+                )
+                for row in rows
+            ]
+
+    def get_chunk_previews(
+        self,
+        pairs: Sequence[tuple[str, int]],
+        provider: str,
+        model_name: str,
+        chunk_strategy: str,
+    ) -> dict[tuple[str, int], tuple[str, str]]:
+        """仅针对最终 Top-K 命中的 `(doc_id, chunk_index)` 批量回查 `(heading_path, snippet)`，避免常驻内存膨胀。"""
+        unique_pairs = list(dict.fromkeys(pairs))
+        if not unique_pairs:
+            return {}
+        out: dict[tuple[str, int], tuple[str, str]] = {}
+        with self._lock:
+            for doc_id, chunk_index in unique_pairs:
+                row = self._conn.execute(
+                    """
+                    SELECT heading_path, snippet
+                    FROM chunk_embeddings
+                    WHERE doc_id = ? AND chunk_index = ?
+                      AND provider = ? AND model_name = ? AND chunk_strategy = ?
+                    """,
+                    (doc_id, chunk_index, provider, model_name, chunk_strategy),
+                ).fetchone()
+                if row is not None:
+                    out[(doc_id, chunk_index)] = (str(row["heading_path"]), str(row["snippet"]))
+        return out
+
     def list_links(self, *, source_doc_id: str | None = None) -> list[StoredLink]:
         with self._lock:
             if source_doc_id:
@@ -719,6 +913,13 @@ class ExpHubStore:
             emb_rows = self._conn.execute(
                 "SELECT provider, model_name, COUNT(*) AS cnt FROM embeddings GROUP BY provider, model_name"
             ).fetchall()
+            chunk_emb_rows = self._conn.execute(
+                """
+                SELECT provider, model_name, chunk_strategy, COUNT(*) AS chunk_cnt, COUNT(DISTINCT doc_id) AS doc_cnt
+                FROM chunk_embeddings
+                GROUP BY provider, model_name, chunk_strategy
+                """
+            ).fetchall()
             broken_links = self._conn.execute(
                 "SELECT COUNT(*) FROM links WHERE target_kind = 'internal' AND is_valid = 0"
             ).fetchone()[0]
@@ -731,6 +932,16 @@ class ExpHubStore:
                 "embeddings": [
                     {"provider": row["provider"], "model_name": row["model_name"], "count": row["cnt"]}
                     for row in emb_rows
+                ],
+                "chunk_embeddings": [
+                    {
+                        "provider": row["provider"],
+                        "model_name": row["model_name"],
+                        "chunk_strategy": row["chunk_strategy"],
+                        "chunks": row["chunk_cnt"],
+                        "documents": row["doc_cnt"],
+                    }
+                    for row in chunk_emb_rows
                 ],
                 "broken_internal_links": broken_links,
                 "telemetry_events": telemetry_count,

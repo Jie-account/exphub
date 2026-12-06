@@ -311,6 +311,10 @@ def search(
             f"    id={hit.doc_id} | category={hit.category} | status={hit.verification_status} | "
             f"sources={','.join(hit.match_sources)} | score={hit.score}"
         )
+        if hit.matched_heading:
+            typer.echo(f"    章节: {hit.matched_heading}")
+        if hit.matched_snippet:
+            typer.echo(f"    片段: {hit.matched_snippet}")
         if hit.summary:
             typer.echo(f"    摘要: {hit.summary}")
         if hit.conditions:
