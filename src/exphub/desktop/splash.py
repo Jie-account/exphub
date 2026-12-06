@@ -5,7 +5,11 @@ from __future__ import annotations
 import ctypes
 import sys
 import threading
-from ctypes import wintypes
+
+if sys.platform == "win32":
+    from ctypes import wintypes
+else:  # pragma: no cover - 非 Windows 平台避免导入 Win32 专属 wintypes
+    wintypes = None  # type: ignore[assignment]
 
 WM_DESTROY = 0x0002
 WM_PAINT = 0x000F

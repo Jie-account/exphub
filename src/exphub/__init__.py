@@ -1,3 +1,3 @@
 """ExpHub: Local-first personal experience & guidance engine for coding harnesses."""
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"

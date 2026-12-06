@@ -5,9 +5,13 @@ from __future__ import annotations
 import ctypes
 import sys
 import threading
-from ctypes import wintypes
 from pathlib import Path
 from typing import Callable
+
+if sys.platform == "win32":
+    from ctypes import wintypes
+else:  # pragma: no cover - 非 Windows 平台避免导入 Win32 专属 wintypes
+    wintypes = None  # type: ignore[assignment]
 
 WM_NULL = 0x0000
 WM_DESTROY = 0x0002
@@ -46,43 +50,48 @@ MENU_ID_SHOW = 1001
 MENU_ID_QUIT = 1002
 
 
-class GUID(ctypes.Structure):
-    _fields_ = [
-        ("Data1", wintypes.DWORD),
-        ("Data2", wintypes.WORD),
-        ("Data3", wintypes.WORD),
-        ("Data4", ctypes.c_ubyte * 8),
-    ]
+if sys.platform == "win32":
 
+    class GUID(ctypes.Structure):
+        _fields_ = [
+            ("Data1", wintypes.DWORD),
+            ("Data2", wintypes.WORD),
+            ("Data3", wintypes.WORD),
+            ("Data4", ctypes.c_ubyte * 8),
+        ]
 
-class _NotifyIconTimeoutOrVersion(ctypes.Union):
-    _fields_ = [
-        ("uTimeout", wintypes.UINT),
-        ("uVersion", wintypes.UINT),
-    ]
+    class _NotifyIconTimeoutOrVersion(ctypes.Union):
+        _fields_ = [
+            ("uTimeout", wintypes.UINT),
+            ("uVersion", wintypes.UINT),
+        ]
 
+    class NOTIFYICONDATAW(ctypes.Structure):
+        """Win32 NOTIFYICONDATAW（Vista+ 完整结构，x64 固定 976 字节）。"""
 
-class NOTIFYICONDATAW(ctypes.Structure):
-    """Win32 NOTIFYICONDATAW（Vista+ 完整结构，x64 固定 976 字节）。"""
+        _anonymous_ = ("u",)
+        _fields_ = [
+            ("cbSize", wintypes.DWORD),
+            ("hWnd", wintypes.HWND),
+            ("uID", wintypes.UINT),
+            ("uFlags", wintypes.UINT),
+            ("uCallbackMessage", wintypes.UINT),
+            ("hIcon", wintypes.HICON),
+            ("szTip", wintypes.WCHAR * 128),
+            ("dwState", wintypes.DWORD),
+            ("dwStateMask", wintypes.DWORD),
+            ("szInfo", wintypes.WCHAR * 256),
+            ("u", _NotifyIconTimeoutOrVersion),
+            ("szInfoTitle", wintypes.WCHAR * 64),
+            ("dwInfoFlags", wintypes.DWORD),
+            ("guidItem", GUID),
+            ("hBalloonIcon", wintypes.HICON),
+        ]
 
-    _anonymous_ = ("u",)
-    _fields_ = [
-        ("cbSize", wintypes.DWORD),
-        ("hWnd", wintypes.HWND),
-        ("uID", wintypes.UINT),
-        ("uFlags", wintypes.UINT),
-        ("uCallbackMessage", wintypes.UINT),
-        ("hIcon", wintypes.HICON),
-        ("szTip", wintypes.WCHAR * 128),
-        ("dwState", wintypes.DWORD),
-        ("dwStateMask", wintypes.DWORD),
-        ("szInfo", wintypes.WCHAR * 256),
-        ("u", _NotifyIconTimeoutOrVersion),
-        ("szInfoTitle", wintypes.WCHAR * 64),
-        ("dwInfoFlags", wintypes.DWORD),
-        ("guidItem", GUID),
-        ("hBalloonIcon", wintypes.HICON),
-    ]
+else:  # pragma: no cover - 非 Windows 平台占位定义，保障跨平台模块导入与单元测试通过
+    GUID = None  # type: ignore[assignment]
+    _NotifyIconTimeoutOrVersion = None  # type: ignore[assignment]
+    NOTIFYICONDATAW = None  # type: ignore[assignment]
 
 
 class SystemTrayIcon:

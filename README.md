@@ -1,58 +1,165 @@
 # ExpHub
 
-面向多编码智能体（Coding Harness）的本地个人经验与引导生命周期管理引擎（**v0.5.0**）。
+[![CI](https://github.com/Jie-account/exphub/actions/workflows/ci.yml/badge.svg)](https://github.com/Jie-account/exphub/actions/workflows/ci.yml)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![MCP SDK v2](https://img.shields.io/badge/MCP-SDK%20v2-10B981)](https://modelcontextprotocol.io/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-0F172A.svg)](LICENSE)
+[![Version](https://img.shields.io/badge/version-v0.6.0-4F46E5)](pyproject.toml)
 
-以现有 **Git + Markdown 经验库**为单一真相源（零侵入、零数据锁死），围绕三大对称 SPI 扩展架构、跨机即用两层配置与原生桌面工作台构建：
-- **固定两层配置（跨机拉取即用）**：严格解耦**机器级配置**（`~/.exphub/config.toml`：本机仓库路径、索引路径、检索模式、监听开关）与**项目级配置**（`<repo>/.exphub/repo.toml`、`guidance.toml`、`classification.toml`、可选 `entry-template.md`）；平铺未配置仓库按需延迟创建零侵入，换机拉取含 `.exphub/repo.toml` 的仓库时自动识别并跳过目录步直接继承全部目录与质检规则；
-- **`Embedder` SPI**：SQLite 中英混合 FTS5 + 可插拔 `none / local`（底层保留 `api` 扩展口）语义向量 + RRF 融合（`local` 模式内置按需懒加载、增量脏向量按需补算、闲置 TTL 自动释放内存、缺失索引自动冷启动重建与自动降级 FTS5）；
-- **`LintRule` SPI + 统一检查方式规则引擎**：精简为 8 条核心检测项（默认全关、全中文说明、去除冗余规则编码与「内置/自定义」标签，旧规则静默兼容）；所有检测项统一由「检查方式（`kind`）」驱动同一新建/编辑表单（单文档正则/章节/字段规则与跨文档断链/目录/查重规则平等增删改），改动直写 `.exphub/repo.toml` 并自动热同步至 MCP；
-- **中英兼容统一模板**：退役 `schema_profile`，提供无 Frontmatter 的中英兼容自然 Markdown 条目模板，并支持仓库级 `<repo>/.exphub/entry-template.md` 自定义覆盖；
-- **`HarnessAdapter` SPI + 个人指令中心**：以 `<repo>/.exphub/guidance.toml` 为单一指令真相源，首期内置 `CodexAdapter`（幂等 `AGENTS.md` + TOML MCP 配置）与 `AntigravityAdapter`（对齐官方 `~/.gemini/config/rules/` 行为准则 + `skills/exphub/SKILL.md` 执行技能 + JSON MCP 配置），支持低成本扩展更多客户端；
-- **通用双轨分类与无侵入清单**：清晰区分**唯一集中目录**（`experience_root` / `template_root`，可选开启 1 层子目录 `category`、直属文件为 `root`）与**多路径辅助打标目录**（`experience_dirs` / `template_dirs`，不限制外部存放、不开启分类）；未匹配文档显式进入 `unclassified`，通过 `<repo>/.exphub/classification.toml` 与 MCP 原子刷入 SQLite（零污染原 Markdown）；
-- **双轨自动同步（Auto-Sync）**：零外部依赖标准库 `os.scandir` 轻量指纹检测（覆盖 `.md`、`classification.toml`、`guidance.toml` 与 `repo.toml`），桌面端常驻防抖后台监听与 MCP 端按需毫秒级冷路径同步，全程 **0 MB** ONNX 内存占用；
-- **渐进展开 MCP Server（MCP SDK v2）**：8 个高内聚工具（带标准 `ToolAnnotations`、双配置文件 `config.toml` + `repo.toml` `mtime` 自动热重载与 `server_version` 版本可观测），握手阶段动态注入受控长度的领域地图、`[Templates]` 复用模板与条件 `[Unclassified]` 提示：`search_experiences`、`get_experience_detail`、`list_documents`、`classify_documents`、`get_entry_template`、`lint_experience_base`、`record_feedback`、`get_index_status`；
-- **零命令行原生桌面客户端**：基于 Starlette + `pywebview`（自动降级 Edge `--app`）+ 纯 Win32 启动卡与原生系统托盘常驻（点击关闭默认隐藏至任务栏托盘后台，托盘右键可彻底退出），提供 7 标签专业工作台（单列默认折叠运行总览与调用记录手动清理 / 经验检索 / 知识图谱 / 文档分类 / 质量体检 / Agent 指令 / MCP 接入）、扁平两块式「⚙ 设置」抽屉（展示机器级/项目级配置路径与一键打开目录）以及智能探测接入向导。
+面向多编码智能体（Coding Harness）的**本地优先（Local-First）个人经验与引导生命周期管理引擎**。
 
-## 快速开始（v0.5.0）
+以现有 **Git + Markdown 经验库**为单一真相源（零侵入、零数据锁死），通过四组对称 SPI 扩展架构、四级自适应 Markdown 混合分块检索、渐进展开 MCP Server 与原生桌面工作台，让 Codex、Antigravity 等不同 AI 编程助手在跨会话、跨项目协作中持续复用已验证的个人/团队工程经验。
 
-```powershell
-# 1. 安装核心依赖、开发依赖与可选桌面端/本地语义依赖
+---
+
+## 核心亮点
+
+- **渐进展开 MCP（`O(1)` 上下文开销）**：传统逐层读取嵌套 `README.md` 的上下文消耗随库规模线性增长；ExpHub 固定 2 轮调用（摘要卡片 + 按需展开命中全文），在 5,000 篇文档规模下节省 **85.9% ~ 92.8%** 上下文 Token。
+- **四级自适应 Markdown 分块 + 分值加权混合检索**：不写死 `##` 标题层级，自动兼容短文档直通、任意 `#`–`######` 标题栈（免疫代码块内 `#` 注释）、无标题长文段落重叠打包与表格/代码结构保持；配合 `chunk_hash` 块级增量复用（改一节只重算一节）、进程内 L2 归一化 `numpy` 矩阵缓存（零拷贝 BLAS Max-Sim）与模型无关的分值加权 RRF，5,000 篇混合检索 P95 仅 **53.2 ms**（较 v0.5.0 提速 **28.3×**），长文档尾部纯向量 Top-1 召回提升 **+40.0 pp**。
+- **冷路径 0 MB 驻留与按需内存回收**：目录监听、状态查询、质量体检与详情阅读等冷路径完全不加载 ONNX 模型；本地语义检索懒加载并内置闲置 TTL 自动卸载与矩阵缓存联动释放。
+- **跨机即用两层配置 + 零命令行 8 标签桌面工作台**：解耦本机配置（`~/.exphub/config.toml`）与随仓便携配置（`<repo>/.exphub/{repo,guidance,classification}.toml`），内置双轨自动同步、动态规则 Linter 与原生系统托盘常驻客户端。
+
+---
+
+## 系统架构
+
+```mermaid
+flowchart TB
+    subgraph SSOT["单一真相源 (Git + Markdown 经验库)"]
+        MD["Markdown 经验正文 / 复用模板 / 待分类文档"]
+        REPO_CFG[".exphub/repo.toml · guidance.toml · classification.toml"]
+    end
+
+    subgraph SPI["四组对称核心 SPI"]
+        CHUNKER["Chunker SPI\n四级自适应 Markdown 混合分块 / WholeDoc"]
+        EMBEDDER["Embedder SPI\nnone / local ONNX (闲置 TTL) / api"]
+        LINTER["LintRule SPI\n8 项核心规则 + 统一检查方式表单"]
+        ADAPTER["HarnessAdapter SPI\nCodexAdapter / AntigravityAdapter"]
+    end
+
+    subgraph ENGINE["本地索引与混合检索引擎 (可随时重建 SQLite WAL)"]
+        FTS["SQLite FTS5 + 覆盖索引\n中英双语 Bigram + 原生 BM25 rank"]
+        VEC["chunk_embeddings + embeddings\n块级 chunk_hash 增量复用 + 均值池化兼容"]
+        CACHE["VectorIndexCache (进程内 L2 归一化矩阵)\n零拷贝 BLAS Max-Sim + PRAGMA data_version 失效"]
+        RRF["分值加权 RRF 融合器\nBM25 相对置信度 + 余弦置信度 + 命中章节透传"]
+    end
+
+    subgraph RUNTIME["多端运行时与交互层"]
+        MCP["MCP Server (SDK v2)\n8 个渐进展开工具 + 动态握手地图"]
+        UI["原生 8 标签桌面工作台\npywebview + Win32 托盘 + 双轨 Auto-Sync"]
+        CLI["Typer CLI\ninit / reindex / search / lint / guidance / sync"]
+    end
+
+    MD --> CHUNKER
+    MD --> FTS
+    REPO_CFG --> LINTER
+    REPO_CFG --> ADAPTER
+    CHUNKER --> EMBEDDER --> VEC --> CACHE
+    FTS --> RRF
+    CACHE --> RRF
+    RRF --> MCP
+    RRF --> UI
+    RRF --> CLI
+    LINTER --> MCP
+    LINTER --> UI
+    ADAPTER --> UI
+    ADAPTER --> CLI
+```
+
+---
+
+## 工程基准实测（v0.5.0 → v0.6.0）
+
+全部评测基于自包含零隐私合成语料（20 篇四形态探针文档 × 44 道题，含 12 道零/极低词面重叠口语难题）在本地 ONNX CPU（`BAAI/bge-small-zh-v1.5`）一键复现，完整报告见 [eval/results/scale-ablation-v060.md](eval/results/scale-ablation-v060.md)。
+
+| 评估维度 | 指标 | v0.5.0 基线 | **v0.6.0 升级后** | 提升幅度 |
+|---|---|---:|---:|---:|
+| **建库吞吐** | 5,000 篇 FTS5 + 元数据全量建库 | 198.62 s | **8.71 s** | **22.8× 提速** |
+| **千级检索延迟** | 1,000 篇混合检索 均值 / P95 | 311.6 / 352.8 ms | **21.2 / 26.1 ms** | **14.7× / 13.5× 提速** |
+| **五千级检索延迟** | 5,000 篇混合检索 均值 / P95 | 1,316.5 / 1,506.5 ms | **39.5 / 53.2 ms** | **33.4× / 28.3× 提速** |
+| **长 `##` 多章节** | 纯向量 Top-1 / Top-3 召回 | 36.4% / 45.5% | **72.7% / 72.7%** | **+36.3 pp (2.0×)** |
+| **无标题纯自然段** | 纯向量 Top-1 / Top-3 召回 | 54.5% / 63.6% | **81.8% / 81.8%** | **+27.3 pp** |
+| **长文档尾部 15 题** | 纯向量 Top-1 / Top-3 召回 | 46.7% / 53.3% | **86.7% / 93.3%** | **+40.0 pp** |
+| **混合检索精度** | 原 32 题混合 RRF Top-1 / Top-3 / MRR | 78.1% / 84.4% / 0.847 | **100.0% / 100.0% / 1.000** | **+21.9 pp / +15.6 pp** |
+| **上下文 Token 节省** | 5,000 篇 MCP vs 嵌套 README（最优/误判1次） | 87.9% / 93.8% | **85.9% / 92.8%**（含章节片段） | 近常量 `O(1)` |
+| **动态规则 Linter** | 6 类注入缺陷 召回率 / 精确率 / 耗时 | 100% / 100% / 1.59 ms | **100% / 100% / 1.61 ms** | 合规样本 0 误报 |
+
+### 实测对比图表
+
+![文档嵌套基线 vs ExpHub MCP 上下文 Token 开销](eval/results/charts/token-scaling.svg)
+
+![检索引擎性能演进：v0.5.0 基线 vs v0.6.0 架构升级](eval/results/charts/latency-speedup.svg)
+
+![多形态 Markdown 检索消融（四形态 + 长文档尾部）](eval/results/charts/chunk-ablation-by-style.svg)
+
+---
+
+## 1 分钟快速体验（内置零隐私演示库）
+
+仓库自带开箱即用的 [examples/demo-repo/](examples/demo-repo/)（含四形态 Markdown 经验、复用模板、待分类文档与故意注入的质检缺陷样例）：
+
+```bash
+# 1. 克隆仓库并安装基础与开发依赖
+git clone git@github.com:Jie-account/exphub.git
+cd exphub
 uv sync --extra dev
-uv sync --extra desktop --extra local   # 可选：原生桌面窗口 (pywebview) + 本地 ONNX 语义检索
 
-# 2. 方式 A：零命令行直接启动桌面端（首启自动探测目录，若存在 .exphub/repo.toml 则自动跳过目录步直接继承）
-uv run exphub desktop
-uv run exphub shortcut                  # 生成桌面与开始菜单快捷方式（可右键固定到任务栏）
+# （可选）按需安装原生桌面窗口与本地 ONNX 语义检索引擎
+uv sync --extra desktop --extra local
 
-# 2. 方式 B：CLI 初始化（若仓库已有 .exphub/repo.toml 将自动继承全部目录与质检规则）
-uv run exphub init --repo /path/to/my-experience-repo --mode local
-# 自定义结构示例：
-# uv run exphub init --repo /path/to/my-notes --experience-root lessons --template-dir snippets
-
-# 3. 增量构建索引 & 渐进检索（默认覆盖经验正文、复用模板与待分类文档）
+# 2. 用内置演示经验库一键跑通全链路（纯 FTS5 零模型下载即可秒级运行）
+uv run exphub init --repo examples/demo-repo --mode none
 uv run exphub reindex
-uv run exphub search "PowerShell 注册表"
-uv run exphub show "experiences/系统与环境/PowerShell修改注册表时怎样保留已有配置.md"
-
-# 4. 动态规则 Linter、模板引导与状态查看
-uv run exphub rules
-uv run exphub template
+uv run exphub search "Redis 拓扑刷新"
 uv run exphub lint
+uv run exphub guidance list
 uv run exphub status
+```
 
-# 5. 个人指令中心与多 Harness 幂等同步（Codex / Antigravity）
+### 接入你自己的 Git + Markdown 经验库
+
+```bash
+# 方式 A：零命令行启动 8 标签原生桌面工作台（首启自动探测目录结构，支持直接继承 .exphub/repo.toml）
+uv run exphub desktop
+uv run exphub shortcut                  # Windows 一键生成桌面与开始菜单快捷方式
+
+# 方式 B：CLI 初始化并启用本地 ONNX 语义混合检索
+uv run exphub init --repo /path/to/my-experience-repo --mode local
+uv run exphub reindex
+uv run exphub search "数据库连接池超时"
+
+# 同步个人行为准则与 MCP 配置到 Codex / Antigravity（幂等标记块，不破坏手动内容）
 uv run exphub guidance init
 uv run exphub sync --harness all --scope user --apply
 
-# 6. 遥测统计与本地 MCP Server（支持 --default-harness 固化遥测归属）
-uv run exphub stats
-uv run exphub ui
+# 启动本地 MCP Server（支持 --default-harness 固化调用来源遥测）
 uv run exphub serve-mcp --default-harness codex
 ```
 
-## 文档导航
+---
 
-- 工程架构与路线图：[docs/architecture.md](docs/architecture.md)
-- 待做事项与扩展方向清单：[docs/roadmap-backlog.md](docs/roadmap-backlog.md)
-- 工程评测数据与脚本：[eval/README.md](eval/README.md)
-- SRTP 汇报、对比基线与实测日志：[report/README.md](report/README.md)
+## 核心模块与功能一览
+
+1. **两层配置与可选 `[retrieval]` 调优**：
+   - 机器级配置（`~/.exphub/config.toml`）：本机 `repo_path`、`db_path`、`[embedder]`、`[watcher]` 及可选 `[retrieval]`（`chunk_strategy = "markdown_hybrid" | "whole_doc"`、`max_chunk_chars`、`min_vector_similarity` 等）；
+   - 项目级配置（`<repo>/.exphub/repo.toml`、`guidance.toml`、`classification.toml`、可选 `entry-template.md`）：纯便携相对路径，随 Git 同步实现跨机即用。
+2. **渐进展开 MCP Server（8 个高内聚工具）**：
+   - 全部附带标准 `ToolAnnotations`（区分只读/幂等写/追加遥测），支持双配置文件 `mtime` 自动热重载，并在握手阶段动态注入领域地图：
+     `search_experiences` · `get_experience_detail` · `list_documents` · `classify_documents` · `get_entry_template` · `lint_experience_base` · `record_feedback` · `get_index_status`。
+3. **原生 8 标签桌面工作台**：
+   - 基于 Starlette + `pywebview`（自动降级浏览器 App 模式）+ 纯 Win32 启动卡与系统托盘常驻，提供「运行总览 / 经验检索 / 知识图谱 / 文档分类 / 质量体检 / 经验模板 / Agent 指令 / MCP 接入」8 标签完整工作流。
+
+---
+
+## 文档与评测导航
+
+- **演示经验库**：[examples/demo-repo/README.md](examples/demo-repo/README.md)
+- **工程架构与设计演进**：[docs/architecture.md](docs/architecture.md)
+- **工程评测脚本与复现指南**：[eval/README.md](eval/README.md)
+- **阶段 2 完整五路消融报告**：[eval/results/scale-ablation-v060.md](eval/results/scale-ablation-v060.md)
+- **路线图与待做扩展**：[docs/roadmap-backlog.md](docs/roadmap-backlog.md)
+- **SRTP 汇报与实测记录**：[report/README.md](report/README.md)
+
+## License
+
+本项目采用 [MIT License](LICENSE) 开源。
