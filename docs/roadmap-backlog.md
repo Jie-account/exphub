@@ -1,7 +1,7 @@
 # ExpHub 待做事项与扩展方向清单（Roadmap & Backlog）
 
 > **文档职责**：集中维护 ExpHub 的**已规划待做项**与**可选扩展方向**（单一真相源），便于随个人长期使用与 SRTP 推进按优先级勾选迭代；架构现状见 [architecture.md](architecture.md)，工程评测数据见 [`eval/`](../eval/README.md)，汇报材料仅引用本清单。  
-> **最近更新**：2026-11-30（基于 v0.5.0 跨机配置解耦、总览折叠与手动调用清理、原生系统托盘常驻完成状态）
+> **最近更新**：2026-12-06（同步至 v0.6.0：完成规模扩容与五路分块消融、SQLite WAL/MCP 并发压测、SVG 图表生成、双平台 CI 与 Tag 自动发布）
 
 ---
 
@@ -10,10 +10,10 @@
 ### 1.1 工程功能与发布
 - [ ] **`HarnessAdapter.collect_signals()` 日志信号采集**：可选解析 Codex / Antigravity 本地会话日志，补充统计“未通过 MCP 但涉及规则遵循/忽略”的行为信号（关联：[architecture.md#3.1](architecture.md)）。
 - [ ] **存量一般 Markdown 平滑迁移辅助（`lint --fix` 预览 Diff）**：对普通 Markdown 仓库提供机械性 Frontmatter 骨架补全与相对路径修复的干跑预览；语义提炼仍交由编码 Agent 完成（关联：[architecture.md#3.4](architecture.md)）。
-- [ ] **GitHub Release 打包与发布流程**：补齐 `.whl` / 可执行发行包构建脚本与发布说明（关联：[architecture.md#5](architecture.md)）。
+- [x] **GitHub Release 打包与发布流程**：已完成 v0.6.0（新增 `.github/workflows/release.yml`，推送 `v*` Tag 自动构建 `.whl`/`sdist` 并创建 GitHub Release）。
 
 ### 1.2 工程评测与数据补齐（沉淀至 `eval/`）
-- [ ] **实验 7：100+ 规模模拟扩容与基线对比评测**：构造 100+ 条目模拟仓库，在 `eval/` 中量化对比基线（纯文档嵌套库）vs ExpHub 的 Token 消耗、文件读取轮次、扩容后召回延迟/准确率及动态规则 Linter 检出率。
+- [x] **实验 7：100 → 5,000 篇规模扩容、五路分块消融与基线对比评测**：已完成 v0.6.0（`eval/scripts/run_scale_and_ablation_eval.py`、`eval/results/scale-ablation-v060.md` 与 `eval/scripts/run_concurrency_eval.py`、`eval/results/concurrency-wal-v060.md`）。
 - [ ] **`api` 模式对比实测（可选）**：接入兼容 OpenAI 协议的 Embedding API，补齐 `none` vs `local` vs `api` 三档在同查询集下的召回与延迟对比。
 - [ ] **多 Harness 适配与长期自用统计回填**：记录新增项目或切换 Codex / Antigravity 的配置同步耗时与出错率，并汇总真实使用周期内的总召回次数、有效采纳率与修订闭环次数。
 
@@ -38,9 +38,9 @@
 
 ### 2.2 工程健壮性与长期维护
 - [x] **同步刷新 [docs/architecture.md](architecture.md)**：已完成（已同步至 2026-11-30 最新状态：涵盖固定两层配置、8 个 MCP 工具面、个人指令中心、四态双轨分类体系、统一检查方式 Linter、调用记录清理、原生系统托盘常驻与 61 项回归测试）。
-- [ ] **GitHub Actions CI 工作流（`.github/workflows/ci.yml`）**：每次 push 自动运行 `pytest` 回归测试（含 Windows / Linux 跨平台校验）；打版本 tag 时自动构建并发布 GitHub Release。
+- [x] **GitHub Actions CI 工作流（`.github/workflows/ci.yml`）**：已完成 v0.6.0（Windows + Ubuntu × Python 3.11/3.13 自动运行 `pytest`、模块化 JS 语法校验与 `examples/demo-repo` CLI 冒烟；`release.yml` 支持版本 Tag 自动发布）。
 - [ ] **遥测 CLI 导出与清理命令（`exphub telemetry export / prune`）**：桌面端已落地按条数保留清理（`POST /api/telemetry/prune`），后续补齐 CLI 侧导出（便于换机迁移）与按条数/天数清理命令。
 - [ ] **补齐原生 `exphub-app.exe` 同步**：重启占用 `.venv/Scripts/exphub.exe` 的进程后，运行 `uv sync --extra dev --extra desktop` 正式生成 `exphub-app.exe` 并更新 `uv.lock`。
 
 ### 2.3 答辩视觉与演示加分项
-- [ ] **评测图表自动生成脚本（`eval/scripts/plot_charts.py`）**：直接读取 `eval/results/*.json` 自动导出高清召回分组柱状图与 `local` 内存生命周期阶梯曲线图，便于答辩 PPT 直接插图。
+- [x] **评测图表自动生成脚本（`eval/scripts/plot_charts.py`）**：已完成 v0.6.0（零外部依赖自动导出 3 张高清矢量 SVG 对比图至 `eval/results/charts/` 并嵌入根 `README.md`）。

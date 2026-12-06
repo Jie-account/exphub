@@ -40,7 +40,7 @@ flowchart TB
     subgraph ENGINE["本地索引与混合检索引擎 (可随时重建 SQLite WAL)"]
         FTS["SQLite FTS5 + 覆盖索引\n中英双语 Bigram + 原生 BM25 rank"]
         VEC["chunk_embeddings + embeddings\n块级 chunk_hash 增量复用 + 均值池化兼容"]
-        CACHE["VectorIndexCache (进程内 L2 归一化矩阵)\n零拷贝 BLAS Max-Sim + PRAGMA data_version 失效"]
+        CACHE["VectorIndexCache (进程内 L2 归一化矩阵)\n零拷贝 BLAS Max-Sim + vector_version 精细失效"]
         RRF["分值加权 RRF 融合器\nBM25 相对置信度 + 余弦置信度 + 命中章节透传"]
     end
 
@@ -83,6 +83,10 @@ flowchart TB
 | **混合检索精度** | 原 32 题混合 RRF Top-1 / Top-3 / MRR | 78.1% / 84.4% / 0.847 | **100.0% / 100.0% / 1.000** | **+21.9 pp / +15.6 pp** |
 | **上下文 Token 节省** | 5,000 篇 MCP vs 嵌套 README（最优/误判1次） | 87.9% / 93.8% | **85.9% / 92.8%**（含章节片段） | 近常量 `O(1)` |
 | **动态规则 Linter** | 6 类注入缺陷 召回率 / 精确率 / 耗时 | 100% / 100% / 1.59 ms | **100% / 100% / 1.61 ms** | 合规样本 0 误报 |
+| **多连接 WAL 并发** | 16 / 32 独立连接混合读写 + 跨连接缓存失效 | 2.4 QPS / 6.95 s (伪失效) | **41.7 / 49.8 QPS · 0 锁错** | **17.4× 吞吐 · 100% 一致** |
+| **MCP HTTP 并发** | `streamable-http` + 真实 ONNX（8/16/32 并发） | — | **560 / 560 请求 100% 成功** | 0 报错稳定服务 |
+
+> 完整并发压测数据（含通过精细 `index_meta.vector_version` 解决遥测写入引发的 `PRAGMA data_version` 伪缓存失效风暴）见 [eval/results/concurrency-wal-v060.md](eval/results/concurrency-wal-v060.md)。
 
 ### 实测对比图表
 
@@ -91,6 +95,31 @@ flowchart TB
 ![检索引擎性能演进：v0.5.0 基线 vs v0.6.0 架构升级](eval/results/charts/latency-speedup.svg)
 
 ![多形态 Markdown 检索消融（四形态 + 长文档尾部）](eval/results/charts/chunk-ablation-by-style.svg)
+
+---
+
+## 原生桌面工作台实拍（基于 `examples/demo-repo`）
+
+<details open>
+<summary><strong>1. 经验检索：本地混合检索（温态 8.67 ms）与分块命中章节/片段透传</strong></summary>
+
+![ExpHub 经验检索界面](docs/assets/ui-search.png)
+
+</details>
+
+<details>
+<summary><strong>2. 知识图谱：四态文档与子目录分类关系可视化</strong></summary>
+
+![ExpHub 知识图谱界面](docs/assets/ui-graph.png)
+
+</details>
+
+<details>
+<summary><strong>3. 质量体检：静态缺陷定位与统一检查方式规则管理</strong></summary>
+
+![ExpHub 质量体检界面](docs/assets/ui-lint.png)
+
+</details>
 
 ---
 
@@ -146,8 +175,8 @@ uv run exphub serve-mcp --default-harness codex
 2. **渐进展开 MCP Server（8 个高内聚工具）**：
    - 全部附带标准 `ToolAnnotations`（区分只读/幂等写/追加遥测），支持双配置文件 `mtime` 自动热重载，并在握手阶段动态注入领域地图：
      `search_experiences` · `get_experience_detail` · `list_documents` · `classify_documents` · `get_entry_template` · `lint_experience_base` · `record_feedback` · `get_index_status`。
-3. **原生 8 标签桌面工作台**：
-   - 基于 Starlette + `pywebview`（自动降级浏览器 App 模式）+ 纯 Win32 启动卡与系统托盘常驻，提供「运行总览 / 经验检索 / 知识图谱 / 文档分类 / 质量体检 / 经验模板 / Agent 指令 / MCP 接入」8 标签完整工作流。
+3. **原生 8 标签桌面工作台（零构建模块化前端）**：
+   - 基于 Starlette + `pywebview`（自动降级浏览器 App 模式）+ 纯 Win32 启动卡与系统托盘常驻，提供「运行总览 / 经验检索 / 知识图谱 / 文档分类 / 质量体检 / 经验模板 / Agent 指令 / MCP 接入」8 标签完整工作流；前端采用零 npm/打包依赖的 `index.html` + `styles.css` + 10 个独立 `js/*.js` 模块。
 
 ---
 
@@ -157,6 +186,7 @@ uv run exphub serve-mcp --default-harness codex
 - **工程架构与设计演进**：[docs/architecture.md](docs/architecture.md)
 - **工程评测脚本与复现指南**：[eval/README.md](eval/README.md)
 - **阶段 2 完整五路消融报告**：[eval/results/scale-ablation-v060.md](eval/results/scale-ablation-v060.md)
+- **并发与 WAL 稳定性压测报告**：[eval/results/concurrency-wal-v060.md](eval/results/concurrency-wal-v060.md)
 - **路线图与待做扩展**：[docs/roadmap-backlog.md](docs/roadmap-backlog.md)
 - **SRTP 汇报与实测记录**：[report/README.md](report/README.md)
 

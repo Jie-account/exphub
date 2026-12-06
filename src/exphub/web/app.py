@@ -9,14 +9,16 @@ from typing import Callable
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse
-from starlette.routing import Route
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
 
 from exphub import __version__
 from exphub.core.config import ExpHubConfig, default_config_path, load_config
 from exphub.core.store import ExpHubStore
 from exphub.web.service import DashboardService
 
-_STATIC_INDEX = Path(__file__).parent / "static" / "index.html"
+_STATIC_DIR = Path(__file__).parent / "static"
+_STATIC_INDEX = _STATIC_DIR / "index.html"
 
 
 def _resolve_exphub_cli_path() -> str:
@@ -379,6 +381,7 @@ def create_web_app(
         Route("/api/guidance/toggle", api_guidance_toggle, methods=["POST"]),
         Route("/api/feedback", api_feedback, methods=["POST"]),
         Route("/api/telemetry/prune", api_telemetry_prune, methods=["POST"]),
+        Mount("/static", app=StaticFiles(directory=str(_STATIC_DIR)), name="static"),
     ]
 
     app = Starlette(routes=routes)

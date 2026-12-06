@@ -1,17 +1,17 @@
 # ExpHub 系统架构设计与迭代路线图
 
 > **项目名**：`ExpHub`（CLI 命令：`exphub`；桌面入口：`exphub-app` / `exphub desktop`）  
-> **当前版本**：`v0.5.0`  
+> **当前版本**：`v0.6.0`  
 > **定位**：面向多编码智能体（Coding Harness）的本地个人经验与引导生命周期管理引擎  
-> **技术栈**：Python 3.11+（`uv` 管理）+ MCP SDK v2 (`MCPServer`) + SQLite（内置 FTS5 + 向量 BLOB 缓存 + 遥测）+ `fastembed` (ONNX) + Typer（CLI）+ Starlette/Uvicorn + `pywebview` 原生桌面工作台  
+> **技术栈**：Python 3.11+（`uv` 管理）+ MCP SDK v2 (`MCPServer`) + SQLite（WAL + FTS5 覆盖索引 + `chunk_embeddings` 块级缓存 + 遥测）+ `fastembed` (ONNX) + `numpy` 零拷贝矩阵缓存 + Typer（CLI）+ Starlette/Uvicorn + `pywebview` 原生桌面工作台  
 > **首期适配**：Codex、Antigravity（通过插件化 Adapter SPI 保持高可扩展性）  
-> **创建日期**：2026-11-24 ｜ **最近同步**：2026-11-30（同步至 v0.5.0 实际架构与桌面端常驻/总览优化）
+> **创建日期**：2026-11-24 ｜ **最近同步**：2026-12-06（同步至 v0.6.0 四级自适应分块、分值加权 RRF、精细并发缓存版本、模块化 Web UI 与双平台 CI）
 
 ---
 
 ## 1. 总体架构分层
 
-系统采用**本地优先（Local-First）模块化单体架构 + 三大对称 SPI 插件层 + 固定两层配置模型**，严格遵循“**Git + Markdown 真相源（含随库 `.exphub/` 项目级配置）与本机运行配置/可重建 SQLite 缓存分离**”原则：
+系统采用**本地优先（Local-First）模块化单体架构 + 四大对称 SPI 插件层 + 固定两层配置模型**，严格遵循“**Git + Markdown 真相源（含随库 `.exphub/` 项目级配置）与本机运行配置/可重建 SQLite 缓存分离**”原则：
 
 ```mermaid
 flowchart TD
@@ -22,24 +22,25 @@ flowchart TD
     end
 
     subgraph Entry["接入与交互层"]
-        MCP["本地 MCP Server (MCP SDK v2, 8 Tools + 动态握手指令 + 双配置 mtime 热重载)"]
+        MCP["本地 MCP Server (MCP SDK v2, 8 Tools + 动态握手指令 + 双配置 mtime 热重载 + streamable-http)"]
         CLI["CLI 命令行 (exphub init/reindex/search/lint/guidance/sync/stats/desktop)"]
-        Desktop["原生桌面工作台 (pywebview/Edge + Win32 启动卡/系统托盘常驻 + Starlette 7-Tab UI)"]
+        Desktop["原生桌面工作台 (pywebview/Edge + Win32 启动卡/系统托盘常驻 + Starlette 模块化 8-Tab UI)"]
     end
 
     subgraph Core["核心引擎层 (exphub.core)"]
-        Parser["通用双轨解析器 (唯一目录 / Frontmatter / 清单 / 辅助目录 / BOM+GBK+LF 容错)"]
-        Indexer["增量索引器与原子分类刷库 (缺失/空库冷启动自愈)"]
+        Parser["通用双轨解析器 (唯一目录 / Frontmatter / 清单 / 辅助目录 / 词法相对链接归约)"]
+        Chunker["Chunker SPI (四级自适应 Markdown 混合分块 + WholeDoc 基线 + 上下文路径前缀)"]
+        Indexer["批量事务增量索引器 (chunk_hash 块级增量复用 + 零额外成本均值池化)"]
         Embedder["可插拔 Embedder SPI (none / local 懒加载+TTL卸载；预留 api 接口)"]
-        Search["混合检索引擎 (SQLite FTS5 + 余弦相似度 + RRF 分类权重)"]
+        Search["混合检索引擎 (FTS5 覆盖索引 + 进程内 L2 归一化矩阵 Max-Sim + 分值加权 RRF)"]
         Linter["统一检查方式 Linter (LintRule SPI + 8 默认全关规则 + 声明式单文档规则 + 4 兼容规则)"]
         Guidance["个人指令中心 (guidance.toml) & HarnessAdapter SPI"]
         Telemetry["召回遥测与有效性反馈分析"]
     end
 
     subgraph Data["双层本地存储"]
-        MD["项目级随库真相源: Git + Markdown + .exphub/{repo,guidance,classification}.toml (按需创建、跨机继承)"]
-        DB["机器级运行态: config.toml + 可重建 SQLite index.db (元数据 / FTS5 / 向量 BLOB / 链接 / 遥测)"]
+        MD["项目级随库真相源: Git + Markdown + .exphub/{repo,guidance,classification,entry-template}.*"]
+        DB["机器级运行态: config.toml + 可重建 SQLite WAL (FTS5 / chunk_embeddings / embeddings / index_meta / 遥测)"]
     end
 
     Codex & AGY & Ext <--> MCP
@@ -51,39 +52,45 @@ flowchart TD
 
 ---
 
-## 2. 项目目录结构（v0.5.0 实际布局）
+## 2. 项目目录结构（v0.6.0 实际布局）
 
 ```text
 exphub/
-├── pyproject.toml                       # uv 项目配置、可选 extras (dev/local/web/desktop) 与入口
+├── LICENSE                              # MIT 开源协议
+├── pyproject.toml                       # uv 项目配置 (v0.6.0)、可选 extras (dev/local/web/desktop) 与入口
+├── .github/workflows/
+│   ├── ci.yml                           # Windows + Ubuntu × Python 3.11/3.13 自动测试、JS 语法校验与 demo-repo 冒烟
+│   └── release.yml                      # 版本 Tag 触发自动打包 (.whl / sdist) 与 GitHub Release
+├── examples/demo-repo/                  # 零隐私开箱演示经验库（四形态文档、模板、待分类草稿、质检缺陷样例与随仓配置）
 ├── src/exphub/
 │   ├── cli/main.py                      # Typer CLI (init/reindex/search/show/lint/rules/template/guidance/sync/status/stats/ui/desktop/shortcut/serve-mcp)
-│   ├── mcp/server.py                    # MCP SDK v2 Server（8 工具 + ToolAnnotations + 动态握手指令 + config/repo.toml 双 mtime 热重载 + 按需脏同步 + server_version）
+│   ├── mcp/server.py                    # MCP SDK v2 Server（8 工具 + ToolAnnotations + 动态握手指令 + 双配置热重载 + stdio/streamable-http）
 │   ├── core/
-│   │   ├── config.py                    # 固定两层配置模型（机器级 config.toml + 按需随库 .exphub/repo.toml）、布局自动探测与跨机自动继承
+│   │   ├── config.py                    # 固定两层配置模型（本机 config.toml + 可选 [retrieval] + 随库 .exphub/repo.toml）
+│   │   ├── chunker.py                   # Chunker SPI：四级自适应 Markdown 混合分块器 + WholeDocChunker + Contextual Retrieval 前缀
 │   │   ├── classification.py            # <repo>/.exphub/classification.toml 无侵入分类清单与失效路径检测
 │   │   ├── guidance.py                  # <repo>/.exphub/guidance.toml 集中式个人指令与技能库
-│   │   ├── parser.py                    # 多级优先级分类解析、H1/H2 提纲提取、BOM/GB18030+LF 规范化读取、链接解析
-│   │   ├── indexer.py                   # 增量索引同步、入向断链实时刷新、空库自愈、懒加载脏向量补算 (sync_dirty_embeddings)、原子分类刷库
-│   │   ├── watcher.py                   # 零外部依赖 os.scandir 指纹快照（含 repo.toml）、冷路径按需脏同步与桌面端防抖监听 (RepoWatcher)
-│   │   ├── store.py                     # SQLite 存储层（WAL + busy_timeout + RLock 并发防护、FTS5 / embeddings / links / telemetry 与 prune_telemetry）
-│   │   ├── embedder/                    # Embedder SPI：none / local (ONNX 懒加载+闲置 TTL 卸载) / 预留 api 扩展口
-│   │   ├── search.py                    # FTS5 + 语义向量 RRF 混合检索（热检索前自动触发 sync_dirty_embeddings）
+│   │   ├── parser.py                    # 多级优先级分类解析、BOM/GB18030+LF 规范化读取、POSIX 词法相对链接校验
+│   │   ├── indexer.py                   # 单事务批量索引、chunk_hash 块级增量复用、均值池化兼容、doc_kinds 作用域脏向量补算
+│   │   ├── watcher.py                   # 零外部依赖 os.scandir 指纹快照（含 repo.toml 与 entry-template.md）与双轨自动同步
+│   │   ├── store.py                     # SQLite WAL 存储（busy_timeout 前置 + synchronous=NORMAL + 覆盖索引 + chunk_embeddings + index_meta.vector_version）
+│   │   ├── embedder/                    # Embedder SPI：none / local (ONNX 懒加载+闲置 TTL 卸载与矩阵缓存联动释放) / api 扩展口
+│   │   ├── search.py                    # VectorIndexCache (零拷贝 BLAS Max-Sim) + 分值加权 RRF + 命中章节/片段透传 + 双检锁防惊群
 │   │   ├── templates.py                 # 中英兼容统一自然 Markdown 契约模板 + 可选 <repo>/.exphub/entry-template.md 覆盖
 │   │   ├── telemetry.py                 # 跨 Harness 遥测汇总、覆盖率、采纳率、P95 延迟与零命中条目识别
-│   │   └── linter/                      # LintRule SPI：统一检查方式（kind）模型、8 条默认全关核心规则 + 4 条旧兼容规则 + 声明式单文档规则
+│   │   └── linter/                      # LintRule SPI：统一检查方式（kind）模型、8 条默认全关核心规则 + 4 条旧兼容规则
 │   ├── adapters/
 │   │   ├── base.py                      # HarnessAdapter SPI、受管区块幂等合并 (EXPHUB:START/END) 与注册表
 │   │   ├── codex.py                     # Codex 适配器（~/.codex/AGENTS.md + TOML MCP 配置）
 │   │   └── antigravity.py               # Antigravity 适配器（~/.gemini/config/rules/ + skills/exphub/SKILL.md + JSON MCP 配置）
 │   ├── web/
-│   │   ├── service.py                   # 冷路径零模型加载业务服务（含 save_lint_rule、open_config_folder、prune_telemetry、RepoWatcher 生命周期）
-│   │   ├── app.py                       # 轻量本地 Starlette HTTP API 路由（含 /api/rules/save、/api/config/open-folder、/api/telemetry/prune、/api/heartbeat）
-│   │   └── static/index.html            # 离线零外部依赖 7 标签单页工作台（单列默认折叠总览与清理弹窗 + 扁平两块式「⚙ 设置」抽屉 + 统一检测项弹窗 + 智能向导）
-│   └── desktop/                         # Windows 原生桌面客户端（launcher.py 单实例探活、splash.py 启动卡、tray.py 原生系统托盘、icon.py、shortcut.py）
-├── tests/                               # pytest 单元测试（61 项，覆盖跨机继承 repo.toml、统一规则 CRUD、调用记录清理、系统托盘与关闭拦截、中文路径、BOM/GBK/CRLF 与双轨自动监听）
-├── eval/                                # 工程评测数据与复现脚本（查询集、原始 JSON 与摘要 MD）
-├── docs/                                # 工程与架构文档（本文件 + roadmap-backlog.md）
+│   │   ├── service.py                   # 冷路径零模型加载业务服务（含经验模板读写、统一规则保存、遥测清理、RepoWatcher 生命周期）
+│   │   ├── app.py                       # 轻量本地 Starlette HTTP API 与 /static 静态资源挂载
+│   │   └── static/                      # 零构建模块化 8 标签桌面前端（精简 index.html + styles.css + 10 个按职责拆分 js/*.js）
+│   └── desktop/                         # 原生桌面客户端（launcher.py 单实例探活、splash.py 启动卡、tray.py 原生系统托盘，已做非 Windows 导入守护）
+├── tests/                               # pytest 单元测试（78+ 项，覆盖四形态分块、块级增量复用、并发 WAL、demo-repo 与全端契约）
+├── eval/                                # 规模扩容、五路消融、并发压测脚本、实测 JSON/MD 报告与零依赖 SVG 对比图
+├── docs/                                # 工程与架构文档（本文件 + roadmap-backlog.md + assets/ 工作台实拍截图）
 └── report/                              # SRTP 汇报与答辩材料（仅引用 docs/ 与 eval/）
 ```
 
@@ -112,10 +119,12 @@ exphub/
 系统彻底分离“随机器变化的运行配置”与“随经验库共享的项目级资产”，消除重复开关与跨机重配成本：
 - **机器级配置（`~/.exphub/config.toml` 或 `--config` 指定路径，永不入库）**：仅存 `repo_path`、`db_path`、`embedder`、`watcher`；
 - **项目级配置（`<repo>/.exphub/`，可随 Git 仓库同步）**：固定承载 `repo.toml`（目录组织方式、`meta_files`、`[lint]` 规则）、`guidance.toml`（个人指令库）、按需生成的 `classification.toml`（分类清单）及可选的 `entry-template.md`；平铺零配置仓库不主动创建 `.exphub/repo.toml`（零侵入），一旦配置目录或质检规则即自动落盘；换机 `git clone` 接入时自动读取并继承全部目录与质检规则；
-- **可重建 SQLite 缓存（`index.db`）**：启用 `WAL` 模式、`busy_timeout = 5000` 与进程内 `RLock` 并发防护；缺失/离线改动时由 `sync_repository_if_dirty()` 冷路径毫秒级自愈对齐，热语义检索前由 `sync_dirty_embeddings()` 按需增量补算脏向量：
-  - `documents`：`id`, `rel_path`, `title`, `doc_kind`, `category`, `summary`, `conditions`, `source_line`, `verification_status`, `tags_json`, `content`, `content_hash`, `mtime`, `updated_at`
-  - `documents_fts`：SQLite FTS5 虚拟表（中英双语 bigram + ASCII 子词分词）
-  - `embeddings`：`doc_id`, `provider`, `model_name`, `dim`, `vector_blob`, `content_hash`, `updated_at`
+- **可重建 SQLite 缓存（`index.db`）**：按严格顺序启用 `PRAGMA busy_timeout = 5000`、`PRAGMA journal_mode = WAL`、`PRAGMA synchronous = NORMAL` 与进程内 `RLock` 并发防护；采用精细表级版本号 `index_meta.vector_version` 驱动多连接/跨进程 `VectorIndexCache` O(1) 精准失效（彻底屏蔽遥测写入引发的伪失效风暴，16 并发多连接 WAL 吞吐提速 17.4×，32 并发 0 `database is locked`）：
+  - `documents`：`id`, `rel_path`, `title`, `doc_kind`, `category`, `summary`, `conditions`, `source_line`, `verification_status`, `tags_json`, `content`, `content_hash`, `mtime`, `updated_at`（配 `idx_documents_id_kind_cat` 与 `idx_documents_kind_id_hash` 覆盖索引）
+  - `documents_fts`：SQLite FTS5 虚拟表（中英双语 bigram + ASCII 子词分词，配置原生 `bm25(0.0, 4.0, 2.5, 1.5, 1.0)` `rank` 快速路径）
+  - `chunk_embeddings`：`doc_id`, `chunk_index`, `provider`, `model_name`, `chunk_strategy`, `heading_path`, `snippet`, `dim`, `vector_blob`, `chunk_hash`, `doc_content_hash`, `updated_at`（支持策略共存与单节修改 `chunk_hash` 零重算复用）
+  - `embeddings`：文档级 L2 归一化均值池化向量（由分块向量零额外推理派生，100% 兼容 `SemanticDuplicateRule`）
+  - `index_meta`：持久化表级版本号（`vector_version`）
   - `links`：`source_doc_id`, `raw_target`, `target_kind`, `resolved_rel_path`, `is_valid`
   - `telemetry_events`：`id`, `timestamp`, `harness`, `event_type`, `query`, `doc_id`, `outcome`, `note`, `latency_ms`
 
@@ -141,7 +150,7 @@ exphub/
 
 ### 3.6 原生桌面工作台、双轨自动同步与冷启动优化（`src/exphub/desktop/` & `src/exphub/web/` & `watcher.py`）
 - **零终端启动、快速首帧与原生系统托盘常驻**：直连原生基础 `pythonw.exe` + `.pyw` 引导，标准库探活单实例唤醒，采用「纯 Win32 `ctypes` 启动卡 + Uvicorn 服务 + WebView2 窗口」三路并行冷启动（冷导入提速 4.3×，59.5 ms 弹出首帧反馈）；通过零外部依赖 `desktop/tray.py`（Win32 `Shell_NotifyIconW` + `TrackPopupMenu`）默认在关闭窗口时隐藏至任务栏右侧托盘后台，左键托盘或单实例唤醒瞬时恢复、右键菜单「退出 ExpHub」真实退出，支持 `TaskbarCreated` 重连、Windows 关机放行、`--no-tray` 开关及无托盘环境自动降级；
-- **7 标签专业工作台与扁平化设置**：`运行总览`（顶部 KPI + 4 块单列全宽默认折叠详情卡片、总记录数实时展示与按条数保留手动清理弹窗 `POST /api/telemetry/prune`）/ `经验检索` / `知识图谱`（原文件名节点、跨目录重名自动展完整相对路径、空列/无分类自适应隐藏）/ `文档分类`（按 `kind` 折叠 + 多分类自动二级折叠、行内/按组批量打标、失效清理、复制 Agent 分类提示词）/ `质量体检`（按严重级别折叠 + 单级复制修复提示词 + 统一检测项管理）/ `Agent 指令`（集中编辑 `guidance.toml` 并同页完成多端编译预览与幂等同步）/ `MCP 接入`（Codex / Antigravity MCP 配置片段一键复制）；
+- **8 标签专业工作台与模块化零构建前端**：`运行总览` / `经验检索`（支持高亮透传分块命中的 `matched_heading` 与紧凑 `matched_snippet`）/ `知识图谱` / `文档分类` / `质量体检` / `经验模板`（只读防误改 + 显式编辑态 + 3 折叠辅助上下文卡片 + 实时同步 MCP `get_entry_template`）/ `Agent 指令` / `MCP 接入`；前端采用零 npm/打包依赖的纯静态模块拆分（`index.html` + `styles.css` + 10 个 `js/*.js`）；
   - **扁平两块式「⚙ 设置」抽屉**：去除折叠「高级选项」与冗余字段，清晰分为「**机器级配置**」与「**项目级配置**」两块，均展示当前配置文件路径并提供一键「**打开目录**」（`POST /api/config/open-folder`）；
   - **智能首次接入向导**：探测到仓库已自带 `.exphub/repo.toml` 时自动展示摘要并折叠跳过目录配置步，全新仓库提供直观的 3 选 1 目录组织模式；
 - **零外部依赖双轨自动同步（Auto-Sync）**：基于纯标准库 `os.scandir` 生成毫秒级 `(mtime_ns, size)` 指纹快照（覆盖 `.md`、`classification.toml`、`guidance.toml` 与 `repo.toml`）：
@@ -169,7 +178,7 @@ exphub/
 
 ---
 
-## 5. 分阶段迭代路线图（v0.1 → v0.5.0）
+## 5. 分阶段迭代路线图（v0.1 → v0.6.0）
 
 | 阶段 | 核心交付物 | 状态 |
 |---|---|---|
@@ -177,6 +186,7 @@ exphub/
 | **v0.2 质量保障与多 Harness 适配** | 动态规则 Linter（`LintRule` SPI + 声明式自定义规则）+ 模板引导 MCP + `CodexAdapter` & `AntigravityAdapter` | ✅ 已完成 |
 | **v0.3 可观测闭环与原生桌面端** | 遥测统计引擎 + 本地离线 Web 看板 + 交互式知识图谱 + 零终端原生桌面客户端（Win32 启动卡、三路并行冷启动、快捷方式） | ✅ 已完成 |
 | **v0.4 指令中心、通用分类与双轨自动同步（v0.4.0–v0.4.4）** | `guidance.toml` 个人指令中心 + `~/.gemini/config/` 官方路径对齐与双端盲测闭环 + `ToolAnnotations` + 桌面端可视化设置与 MCP 热重载 + 模板一等召回 + 缺失库自愈 + 唯一集中目录/辅助目录双模式、可选单层 `category`、`unclassified` + `classification.toml` + MCP `list_documents`/`classify_documents` + 「文档分类」工作台 + 6 类仓库集中测试 + 零外部依赖双轨自动监听（Auto-Sync）、懒加载增量脏向量、入向断链实时刷新、CRLF 归一化与折叠分组 UI | ✅ 已完成 |
-| **v0.5 跨机配置解耦、统一规则与桌面端常驻（v0.5.0）** | 固定两层配置（本机 `config.toml` vs 按需随库 `<repo>/.exphub/repo.toml`）与双配置 `mtime` 热重载 + 换机拉取自动继承与 3 选 1 接入引导 + 退役 `schema_profile` 的中英兼容统一模板（支持 `entry-template.md` 覆盖）+ 精简 8 条默认全关检测项（4 条旧规则兼容保留）、去除规则编码与内置/自定义标签、全中文说明与按检查方式（`kind`）驱动的统一单页编辑/新建工作台 + 扁平两块式「机器级/项目级」系统设置 + 合并多端同步入「Agent 指令」与「MCP 接入」页 + 单列默认折叠运行总览与按条数手动清理调用记录 + 零依赖 Win32 原生系统托盘后台常驻与右键退出（61 项单测） | ✅ 已完成 |
+| **v0.5 跨机配置解耦、统一规则与桌面端常驻（v0.5.0）** | 固定两层配置（本机 `config.toml` vs 按需随库 `<repo>/.exphub/repo.toml`）与双配置 `mtime` 热重载 + 换机拉取自动继承与 3 选 1 接入引导 + 退役 `schema_profile` 的中英兼容统一模板（支持 `entry-template.md` 覆盖）+ 精简 8 条默认全关检测项与按检查方式（`kind`）驱动的统一规则工作台 + 独立「经验模板」只读防误改页 + 单列默认折叠运行总览与按条数手动清理调用记录 + 零依赖 Win32 原生系统托盘后台常驻 | ✅ 已完成 |
+| **v0.6 检索引擎深度升级、并发加固与开源工程化（v0.6.0）** | `Chunker` SPI + 四级自适应 Markdown 混合分块（短文直通 / 任意 `#`–`######` 标题栈 / 围栏免疫 / 无标题段落重叠 / 表格与代码结构保持）+ `chunk_embeddings` 块级 `chunk_hash` 增量复用 + 零成本均值池化兼容 + 进程内 L2 归一化 `VectorIndexCache`（零拷贝 BLAS Max-Sim，5,000 篇混合 P95 提速 **28.3×**、建库提速 **22.8×**）+ 模型无关分值加权 RRF（长尾纯向量 Top-1 **+40.0 pp**）+ `index_meta.vector_version` 精细并发缓存失效（16 并发多连接 WAL 吞吐 **17.4×**，32 并发 0 锁报错）+ 零构建前端模块拆分 + 零依赖 SVG 图表 + `examples/demo-repo` + MIT / 双平台 CI / Tag 自动发布 | ✅ 已完成 |
 
 > 后续待办与可选扩展方向统一维护在 [待做事项与扩展方向清单](roadmap-backlog.md)。

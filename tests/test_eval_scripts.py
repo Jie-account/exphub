@@ -185,3 +185,28 @@ def test_plot_charts_generates_valid_svg_outputs(tmp_path: Path) -> None:
         assert p.exists()
         root = ET.fromstring(p.read_text(encoding="utf-8"))
         assert root.tag.endswith("svg")
+
+
+def test_concurrency_eval_script_wal_and_streamable_http_smoke() -> None:
+    """轻量端到端验证并发压测脚本（共享引擎、多连接 WAL 与 streamable-http MCP 零锁报错）。"""
+    concur_mod = _load_script_module("eval/scripts/run_concurrency_eval.py", "exphub_eval_concurrency")
+    payload = concur_mod.run_concurrency_benchmark(
+        total_docs=25,
+        concurrency_levels=(4,),
+        ops_per_worker=3,
+        http_requests_per_client=3,
+        http_embedder_mode="fast",
+        tag="unit-test-concur",
+    )
+    payload["json_filename"] = "unit-test-concur.json"
+
+    s0 = payload["shared_engine"][0]
+    w0 = payload["multi_connection_wal"][0]
+    h0 = payload["streamable_http_mcp"][0]
+    assert s0["database_locked_errors"] == 0 and s0["probe_visible_after_write"] is True
+    assert w0["database_locked_errors"] == 0 and w0["cross_conn_cache_consistent_ratio"] == 1.0
+    assert h0["error_requests"] == 0 and h0["success_rate"] == 1.0
+
+    md = concur_mod.render_concurrency_markdown(payload)
+    assert "SQLite WAL 与 MCP 多并发稳定性压测报告" in md
+    assert "streamable-http" in md

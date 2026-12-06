@@ -140,8 +140,9 @@ class ExpHubStore:
         with self._lock, self._conn:
             self._conn.executescript(
                 """
-                PRAGMA journal_mode = WAL;
                 PRAGMA busy_timeout = 5000;
+                PRAGMA journal_mode = WAL;
+                PRAGMA synchronous = NORMAL;
                 PRAGMA foreign_keys = ON;
 
                 CREATE TABLE IF NOT EXISTS documents (
@@ -220,6 +221,12 @@ class ExpHubStore:
                     latency_ms REAL
                 );
 
+                CREATE TABLE IF NOT EXISTS index_meta (
+                    key TEXT PRIMARY KEY,
+                    value INTEGER NOT NULL
+                );
+                INSERT OR IGNORE INTO index_meta (key, value) VALUES ('vector_version', 0);
+
                 CREATE INDEX IF NOT EXISTS idx_documents_kind_cat
                     ON documents(doc_kind, category);
                 CREATE INDEX IF NOT EXISTS idx_documents_id_kind_cat
@@ -250,12 +257,24 @@ class ExpHubStore:
             row = self._conn.execute("SELECT 1 FROM documents LIMIT 1").fetchone()
             return row is not None
 
+    def _bump_vector_version_locked(self) -> None:
+        """仅在文档或向量实际变更时递增持久化版本号，避免遥测写入引发多连接缓存伪失效风暴。"""
+        self._embedding_revision += 1
+        self._conn.execute(
+            """
+            INSERT INTO index_meta (key, value) VALUES ('vector_version', 1)
+            ON CONFLICT(key) DO UPDATE SET value = value + 1
+            """
+        )
+
     def get_vector_cache_token(self) -> tuple[int, int]:
-        """返回 `(进程内写版本号, SQLite PRAGMA data_version)` 用于 O(1) 校验内存向量缓存新鲜度。"""
+        """返回 `(进程内写版本号, 持久化 vector_version)` 用于跨进程/多连接 O(1) 精确缓存失效校验。"""
         with self._lock:
-            row = self._conn.execute("PRAGMA data_version").fetchone()
-            data_ver = int(row[0]) if row else 0
-            return (self._embedding_revision, data_ver)
+            row = self._conn.execute(
+                "SELECT value FROM index_meta WHERE key = 'vector_version'"
+            ).fetchone()
+            persisted_ver = int(row[0]) if row else 0
+            return (self._embedding_revision, persisted_ver)
 
     def get_document_hashes(self, doc_kinds: Sequence[str] | None = None) -> dict[str, str]:
         """获取文档内容哈希映射，支持按 `doc_kinds` 过滤以避免对无关类型触发脏向量补算。"""
@@ -384,7 +403,7 @@ class ExpHubStore:
                     """,
                     link_insert_rows,
                 )
-            self._embedding_revision += 1
+            self._bump_vector_version_locked()
         return len(docs)
 
     def delete_documents(self, doc_ids: Sequence[str]) -> int:
@@ -394,7 +413,7 @@ class ExpHubStore:
         with self._lock, self._conn:
             self._conn.executemany("DELETE FROM documents_fts WHERE doc_id = ?", id_rows)
             self._conn.executemany("DELETE FROM documents WHERE id = ?", id_rows)
-            self._embedding_revision += 1
+            self._bump_vector_version_locked()
         return len(doc_ids)
 
     def _row_to_document(self, row: sqlite3.Row) -> StoredDocument:
@@ -546,7 +565,7 @@ class ExpHubStore:
                 """,
                 rows,
             )
-            self._embedding_revision += 1
+            self._bump_vector_version_locked()
         return len(items)
 
     def list_embedding_blobs(
@@ -727,7 +746,7 @@ class ExpHubStore:
                     """,
                     insert_rows,
                 )
-            self._embedding_revision += 1
+            self._bump_vector_version_locked()
         return len(insert_rows)
 
     def list_chunk_embedding_blobs(

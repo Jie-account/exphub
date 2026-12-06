@@ -1,0 +1,77 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build Distribution & Publish GitHub Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          python-version: "3.11"
+
+      - name: Verify full test suite before packaging
+        run: |
+          uv sync --extra dev
+          uv run pytest -q
+
+      - name: Validate modular Web UI JavaScript syntax
+        shell: bash
+        run: |
+          for f in src/exphub/web/static/js/*.js; do
+            node --check "${f}"
+          done
+
+      - name: Build sdist and wheel
+        run: uv build --out-dir dist
+
+      - name: Verify wheel includes modular static assets
+        run: |
+          uv run python -c "
+          import zipfile
+          from pathlib import Path
+          wheels = list(Path('dist').glob('*.whl'))
+          assert len(wheels) == 1, wheels
+          with zipfile.ZipFile(wheels[0]) as zf:
+              names = set(zf.namelist())
+          assert 'exphub/web/static/index.html' in names
+          assert 'exphub/web/static/styles.css' in names
+          assert 'exphub/web/static/js/app.js' in names
+          print('Wheel verified:', wheels[0].name, f'({len(names)} files)')
+          "
+
+      - name: Generate SHA-256 checksums
+        shell: bash
+        run: |
+          cd dist
+          sha256sum *.whl *.tar.gz > SHA256SUMS.txt
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: exphub-dist
+          path: dist/*
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/*.whl
+            dist/*.tar.gz
+            dist/SHA256SUMS.txt

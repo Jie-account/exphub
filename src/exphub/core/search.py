@@ -419,7 +419,8 @@ class HybridSearchEngine:
         self._embedder = embedder or create_embedder(config.embedder)
         self._use_vector_cache = use_vector_cache
         self._vector_cache = VectorIndexCache(use_numpy=use_numpy)
-        # 按 doc_kinds 维度记录上次已完成脏向量校验的缓存版本号，避免无关类型文档变更触发无效推理
+        # 按 doc_kinds 维度记录上次已完成脏向量校验的缓存版本号，并用互斥锁防止高并发首查惊群重复补算
+        self._sync_lock = threading.Lock()
         self._last_synced_tokens: dict[tuple[str, ...] | None, tuple[int, int]] = {}
         self._embedder.register_unload_listener(self._on_embedder_unload)
 
@@ -496,16 +497,19 @@ class HybridSearchEngine:
             kind_sync_key = tuple(sorted(set(doc_kinds))) if doc_kinds else None
             current_token = self._store.get_vector_cache_token()
             if self._last_synced_tokens.get(kind_sync_key) != current_token:
-                _, embed_warn = sync_dirty_embeddings(
-                    self._config,
-                    self._store,
-                    self._embedder,
-                    doc_kinds=doc_kinds,
-                )
-                if embed_warn:
-                    fallback_reason = embed_warn
-                else:
-                    self._last_synced_tokens[kind_sync_key] = self._store.get_vector_cache_token()
+                with self._sync_lock:
+                    current_token = self._store.get_vector_cache_token()
+                    if self._last_synced_tokens.get(kind_sync_key) != current_token:
+                        _, embed_warn = sync_dirty_embeddings(
+                            self._config,
+                            self._store,
+                            self._embedder,
+                            doc_kinds=doc_kinds,
+                        )
+                        if embed_warn:
+                            fallback_reason = embed_warn
+                        else:
+                            self._last_synced_tokens[kind_sync_key] = self._store.get_vector_cache_token()
 
             if self._use_vector_cache:
                 if not self._vector_cache.has_candidates(

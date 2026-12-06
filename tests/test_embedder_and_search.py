@@ -212,7 +212,19 @@ def test_vector_cache_equivalence_unload_cleanup_and_cross_connection_invalidati
             assert eng_numpy.vector_cache.is_populated is True
             assert r_reload.hits[0].doc_id == "经验/工程与环境/Spring代理.md"
 
-            # 跨连接写入（模拟桌面端/MCP 双进程共享 index.db）必须通过 PRAGMA data_version 自动触发缓存失效
+            # 跨连接写入遥测事件（record_telemetry）不得引发向量矩阵缓存伪失效
+            token_before_tel = store.get_vector_cache_token()
+            with ExpHubStore(cfg.resolved_db_path()) as tel_store:
+                tel_store.record_telemetry(
+                    harness="other-mcp",
+                    event_type="search",
+                    query="noop",
+                    outcome="fts_only",
+                    latency_ms=1.0,
+                )
+            assert store.get_vector_cache_token() == token_before_tel
+
+            # 跨连接写入新文档与向量（模拟桌面端/MCP 双进程共享 index.db）必须通过 index_meta.vector_version 自动触发缓存失效
             new_doc = repo / "经验" / "协作与文档" / "新增事务回滚.md"
             new_doc.write_text("# 新增事务回滚记录\n\n演示跨进程数据库回滚写入。\n", encoding="utf-8")
             with ExpHubStore(cfg.resolved_db_path()) as other_store:

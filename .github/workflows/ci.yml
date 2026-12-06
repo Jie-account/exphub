@@ -35,18 +35,13 @@ jobs:
       - name: Run full pytest suite
         run: uv run pytest -q
 
-      - name: Validate embedded desktop Web UI JavaScript syntax
+      - name: Validate modular desktop Web UI JavaScript syntax
         shell: bash
         run: |
-          uv run python -c "
-          import os, re
-          from pathlib import Path
-          html = Path('src/exphub/web/static/index.html').read_text(encoding='utf-8')
-          scripts = re.findall(r'<script[^>]*>(.*?)</script>', html, re.DOTALL)
-          target = Path(os.environ['RUNNER_TEMP']) / 'exphub_ui_check.js'
-          target.write_text('\n'.join(scripts), encoding='utf-8')
-          "
-          node --check "${RUNNER_TEMP}/exphub_ui_check.js"
+          for f in src/exphub/web/static/js/*.js; do
+            echo "Checking ${f}"
+            node --check "${f}"
+          done
 
       - name: Smoke test CLI against examples/demo-repo
         shell: bash

@@ -525,7 +525,12 @@ def test_telemetry_prune_and_overview_ui_contract(tmp_path: Path) -> None:
             assert 'id="btn-telemetry-prune"' in html
             assert 'id="telemetry-prune-modal"' in html
             assert 'id="prune-keep-input"' in html
-            assert "/api/telemetry/prune" in html
+            assert 'href="/static/styles.css"' in html
+            assert 'src="/static/js/overview-search.js"' in html
+            assert client.get("/static/styles.css").status_code == 200
+            overview_js = client.get("/static/js/overview-search.js")
+            assert overview_js.status_code == 200
+            assert "/api/telemetry/prune" in overview_js.text
 
             # 3. Invalid payloads rejected with HTTP 400
             for bad_payload in ({}, {"keep_recent": -2}, {"keep_recent": True}, {"keep_recent": "abc"}, {"keep_recent": 1.5}):
@@ -619,9 +624,12 @@ def test_entry_template_api_mcp_sync_and_ui_contract(tmp_path: Path) -> None:
                 'class="card overview-card" id="tpl-card-rules"',
                 'class="card overview-card" id="tpl-card-workflow"',
                 'class="card overview-card" id="tpl-json-card"',
-                "/api/entry-template",
+                'src="/static/js/template.js"',
             ):
                 assert marker in html
+            tpl_js = client.get("/static/js/template.js")
+            assert tpl_js.status_code == 200
+            assert "/api/entry-template" in tpl_js.text
 
             # 2. 初始状态为内置默认模板且不主动污染仓库目录
             r_init = client.get("/api/entry-template")

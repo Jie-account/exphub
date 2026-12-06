@@ -1,0 +1,145 @@
+{
+  "timestamp_utc": "2026-12-06T12:23:49+00:00",
+  "tag": "v0.6.0-wal-concurrency",
+  "total_docs": 1000,
+  "total_chunks": 1095,
+  "concurrency_levels": [
+    8,
+    16,
+    32
+  ],
+  "http_embedder_label": "真实本地 ONNX (BAAI/bge-small-zh-v1.5)",
+  "shared_engine": [
+    {
+      "concurrency": 8,
+      "total_read_ops": 120,
+      "writer_commits": 1,
+      "elapsed_s": 3.812,
+      "qps": 31.5,
+      "avg_ms": 218.96,
+      "p50_ms": 145.36,
+      "p95_ms": 1366.08,
+      "p99_ms": 1401.0,
+      "database_locked_errors": 0,
+      "other_errors": 0,
+      "probe_visible_after_write": true
+    },
+    {
+      "concurrency": 16,
+      "total_read_ops": 240,
+      "writer_commits": 2,
+      "elapsed_s": 6.118,
+      "qps": 39.2,
+      "avg_ms": 369.91,
+      "p50_ms": 278.58,
+      "p95_ms": 1649.14,
+      "p99_ms": 1660.19,
+      "database_locked_errors": 0,
+      "other_errors": 0,
+      "probe_visible_after_write": true
+    },
+    {
+      "concurrency": 32,
+      "total_read_ops": 480,
+      "writer_commits": 4,
+      "elapsed_s": 11.207,
+      "qps": 42.8,
+      "avg_ms": 686.1,
+      "p50_ms": 606.89,
+      "p95_ms": 1793.9,
+      "p99_ms": 2086.14,
+      "database_locked_errors": 0,
+      "other_errors": 0,
+      "probe_visible_after_write": true
+    }
+  ],
+  "multi_connection_wal": [
+    {
+      "concurrency": 8,
+      "independent_connections": 8,
+      "total_read_write_ops": 120,
+      "external_writer_commits": 1,
+      "elapsed_s": 4.322,
+      "qps": 27.8,
+      "avg_ms": 113.53,
+      "p50_ms": 114.39,
+      "p95_ms": 157.73,
+      "p99_ms": 194.27,
+      "database_locked_errors": 0,
+      "other_errors": 0,
+      "cross_conn_cache_consistent_ratio": 1.0
+    },
+    {
+      "concurrency": 16,
+      "independent_connections": 16,
+      "total_read_write_ops": 240,
+      "external_writer_commits": 1,
+      "elapsed_s": 5.762,
+      "qps": 41.7,
+      "avg_ms": 262.67,
+      "p50_ms": 259.7,
+      "p95_ms": 395.65,
+      "p99_ms": 573.56,
+      "database_locked_errors": 0,
+      "other_errors": 0,
+      "cross_conn_cache_consistent_ratio": 1.0
+    },
+    {
+      "concurrency": 32,
+      "independent_connections": 32,
+      "total_read_write_ops": 480,
+      "external_writer_commits": 1,
+      "elapsed_s": 9.633,
+      "qps": 49.8,
+      "avg_ms": 514.34,
+      "p50_ms": 498.47,
+      "p95_ms": 812.71,
+      "p99_ms": 1396.56,
+      "database_locked_errors": 0,
+      "other_errors": 0,
+      "cross_conn_cache_consistent_ratio": 1.0
+    }
+  ],
+  "streamable_http_mcp": [
+    {
+      "concurrency": 8,
+      "total_requests": 80,
+      "ok_requests": 80,
+      "error_requests": 0,
+      "success_rate": 1.0,
+      "elapsed_s": 4.289,
+      "qps": 18.7,
+      "avg_ms": 381.19,
+      "p50_ms": 348.11,
+      "p95_ms": 671.02,
+      "p99_ms": 1500.77
+    },
+    {
+      "concurrency": 16,
+      "total_requests": 160,
+      "ok_requests": 160,
+      "error_requests": 0,
+      "success_rate": 1.0,
+      "elapsed_s": 10.031,
+      "qps": 15.9,
+      "avg_ms": 836.9,
+      "p50_ms": 494.92,
+      "p95_ms": 2067.79,
+      "p99_ms": 4787.53
+    },
+    {
+      "concurrency": 32,
+      "total_requests": 320,
+      "ok_requests": 320,
+      "error_requests": 0,
+      "success_rate": 1.0,
+      "elapsed_s": 22.24,
+      "qps": 14.4,
+      "avg_ms": 1857.89,
+      "p50_ms": 994.85,
+      "p95_ms": 5665.59,
+      "p99_ms": 10565.72
+    }
+  ],
+  "json_filename": "concurrency-wal-v060.json"
+}
