@@ -98,7 +98,15 @@ def test_scale_and_ablation_eval_corpus_structure_and_pipeline() -> None:
 
     docs, queries = scale_mod.build_golden_docs_and_queries()
     assert len(docs) == 20
-    assert len(queries) == 32
+    assert len(queries) == 44
+    zero_lex = [q for q in queries if q.query_type == "zero_lexical_semantic"]
+    assert len(zero_lex) == 12
+    assert {q.doc_style for q in zero_lex} == {
+        "short_structured",
+        "long_h2_sections",
+        "long_h3_nested",
+        "long_headingless",
+    }
 
     by_style: dict[str, list[Any]] = {}
     for d in docs:
@@ -118,7 +126,7 @@ def test_scale_and_ablation_eval_corpus_structure_and_pipeline() -> None:
         assert "### " in d.content and "```" in d.content, d.rel_path
         assert "\n## " not in d.content, d.rel_path
 
-    # 端到端轻量运行 30 篇规模基准（使用确定性假向量）
+    # 端到端轻量运行 30 篇规模基准（使用确定性假向量验证五路消融与门控消融）
     payload = scale_mod.run_benchmark(
         scales=[30],
         model_name="fake-eval-hash-v1",
@@ -132,9 +140,16 @@ def test_scale_and_ablation_eval_corpus_structure_and_pipeline() -> None:
     assert payload["scale_order"] == ["30"]
     s30 = payload["scales"]["30"]
     assert s30["total_docs"] == 30
-    assert s30["modes"]["fts_only"]["total_queries"] == 32
-    assert s30["modes"]["vector_only"]["total_queries"] == 32
-    assert s30["modes"]["hybrid_local"]["total_queries"] == 32
+    for mode_key in (
+        "fts_only",
+        "vector_whole_doc",
+        "hybrid_whole_doc",
+        "vector_chunk_hybrid",
+        "hybrid_chunk",
+    ):
+        assert s30["modes"][mode_key]["total_queries"] == 44
+    assert len(s30["gating_ablation"]) == 3
+    assert s30["embedding_info"]["markdown_hybrid"]["chunk_expansion_ratio"] > 1.0
     assert s30["context_overhead"]["exphub_mcp_io_rounds"] == 2
     assert s30["context_overhead"]["baseline_best_io_rounds"] == 3
 
@@ -145,4 +160,28 @@ def test_scale_and_ablation_eval_corpus_structure_and_pipeline() -> None:
 
     md = scale_mod.render_markdown_report(payload)
     assert "文档嵌套基线 vs ExpHub MCP" in md
+    assert "总体五路消融" in md
+    assert "zero_lexical_semantic" in md
     assert "动态规则 Linter 缺陷检出率实测" in md
+
+
+def test_plot_charts_generates_valid_svg_outputs(tmp_path: Path) -> None:
+    """验证零依赖 SVG 绘图脚本能够基于真实基准 JSON 生成 3 张合法 XML 矢量图。"""
+    import xml.etree.ElementTree as ET
+
+    plot_mod = _load_script_module("eval/scripts/plot_charts.py", "exphub_eval_plot_charts")
+    baseline_json = _REPO_ROOT / "eval" / "results" / "scale-baseline-v050.json"
+    v060_json = _REPO_ROOT / "eval" / "results" / "scale-ablation-v060.json"
+    assert baseline_json.exists() and v060_json.exists()
+
+    out_dir = tmp_path / "charts"
+    paths = plot_mod.generate_all_charts(
+        baseline_json=baseline_json,
+        v060_json=v060_json,
+        out_dir=out_dir,
+    )
+    assert len(paths) == 3
+    for p in paths:
+        assert p.exists()
+        root = ET.fromstring(p.read_text(encoding="utf-8"))
+        assert root.tag.endswith("svg")

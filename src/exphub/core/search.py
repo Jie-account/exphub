@@ -476,6 +476,11 @@ class HybridSearchEngine:
         fts_ranks: dict[str, int] = {
             match.doc_id: rank for rank, match in enumerate(fts_matches, start=1)
         }
+        # 计算当前查询下的 BM25 相对置信度（模型无关），避免单字噪声命中借助 RRF 压过精确词法 Top-1
+        fts_bm25: dict[str, float] = {
+            match.doc_id: max(0.0, -float(match.bm25_score)) for match in fts_matches
+        }
+        best_bm25 = max(fts_bm25.values(), default=0.0)
 
         vector_ranks: dict[str, int] = {}
         vector_sims: dict[str, float] = {}
@@ -622,7 +627,8 @@ class HybridSearchEngine:
                                 raise
                             fallback_reason = f"Semantic search unavailable, fell back to FTS5: {exc}"
 
-        # Reciprocal Rank Fusion (RRF) with subtle kind weighting on multi-kind queries
+        # 分值加权 RRF（Score-Weighted RRF, k=60）：保留秩融合稳定性，同时引入当前查询内的
+        # BM25 相对置信度与余弦相似度置信度，兼顾零词面语义召回与精确词法 Top-1 抗噪声能力
         rrf_k = 60.0
         apply_kind_weights = doc_kinds is None or len(doc_kinds) > 1
         candidate_ids = set(fts_ranks.keys()) | set(vector_ranks.keys())
@@ -636,10 +642,12 @@ class HybridSearchEngine:
             score = 0.0
             sources: list[str] = []
             if doc_id in fts_ranks:
-                score += 1.0 / (rrf_k + fts_ranks[doc_id])
+                fts_rel = (fts_bm25[doc_id] / best_bm25) if best_bm25 > 0.0 else 1.0
+                score += fts_rel / (rrf_k + fts_ranks[doc_id])
                 sources.append("fts")
             if doc_id in vector_ranks:
-                score += 1.0 / (rrf_k + vector_ranks[doc_id])
+                sim_conf = min(1.0, max(0.0, vector_sims[doc_id]))
+                score += sim_conf / (rrf_k + vector_ranks[doc_id])
                 sources.append(f"vector:{self._embedder.provider}")
             if apply_kind_weights:
                 score *= _KIND_WEIGHTS.get(doc.doc_kind, 1.0)
@@ -689,7 +697,9 @@ class HybridSearchEngine:
                 )
                 if hp:
                     matched_heading = hp
-                if snip and (hp or c_idx > 0 or chunk_cnt > 1):
+                # 仅在命中非首块或章节正文与文档摘要不重复时附加紧凑片段，防止重复输出摘要推高 MCP Token
+                summary_overlap = bool(snip and doc.summary and snip[:24] in doc.summary)
+                if snip and not summary_overlap and (c_idx > 0 or (hp and chunk_cnt > 1)):
                     matched_snippet = snip
 
             hits.append(

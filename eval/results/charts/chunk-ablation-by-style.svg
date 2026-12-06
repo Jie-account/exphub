@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="450" viewBox="0 0 900 450" role="img" aria-label="多形态 Markdown 检索消融（真实 ONNX，全量 44 题 Top-1 准确率）">
+  <defs>
+    <style>
+      .title { font: 700 18px 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #0f172a; }
+      .subtitle { font: 400 12.5px 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #475569; }
+      .panel-title { font: 600 14px 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #1e293b; }
+      .axis-label { font: 500 12px 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #334155; }
+      .tick { font: 400 11px 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #64748b; }
+      .val { font: 600 11px 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #0f172a; }
+      .badge { font: 700 11px 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #047857; }
+      .legend { font: 500 11.5px 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #334155; }
+      .footnote { font: 400 10.5px 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #64748b; }
+    </style>
+  </defs>
+  <rect x="0.5" y="0.5" width="899" height="449" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="32" y="38" class="title">多形态 Markdown 检索消融（真实 ONNX，全量 44 题 Top-1 准确率）</text>
+  <text x="32" y="59" class="subtitle">对比整篇单向量截断基线、四级自适应分块 Max-Sim 纯向量，以及分值加权混合 RRF（全形态零硬编码 ##）</text>
+  <rect x="32" y="74" width="12" height="12" rx="3" fill="#f59e0b"/>
+  <text x="50" y="84" class="legend">纯整篇单向量 (whole_doc 基线)</text>
+  <rect x="308" y="74" width="12" height="12" rx="3" fill="#4f46e5"/>
+  <text x="326" y="84" class="legend">纯自适应分块 Max-Sim (markdown_hybrid)</text>
+  <rect x="584" y="74" width="12" height="12" rx="3" fill="#10b981"/>
+  <text x="602" y="84" class="legend">FTS5 + 自适应分块分值加权 RRF (v0.6.0 默认)</text>
+  <line x1="66" y1="369.0" x2="864" y2="369.0" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+  <text x="56" y="373.0" text-anchor="end" class="tick">0%</text>
+  <line x1="66" y1="322.0" x2="864" y2="322.0" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+  <text x="56" y="326.0" text-anchor="end" class="tick">20%</text>
+  <line x1="66" y1="275.0" x2="864" y2="275.0" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+  <text x="56" y="279.0" text-anchor="end" class="tick">40%</text>
+  <line x1="66" y1="228.0" x2="864" y2="228.0" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+  <text x="56" y="232.0" text-anchor="end" class="tick">60%</text>
+  <line x1="66" y1="181.0" x2="864" y2="181.0" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+  <text x="56" y="185.0" text-anchor="end" class="tick">80%</text>
+  <line x1="66" y1="134.0" x2="864" y2="134.0" stroke="#e2e8f0" stroke-dasharray="3,3"/>
+  <text x="56" y="138.0" text-anchor="end" class="tick">100%</text>
+  <line x1="66" y1="369" x2="864" y2="369" stroke="#94a3b8" stroke-width="1.2"/>
+  <rect x="86.8" y="198.1" width="34" height="170.9" rx="4" fill="#f59e0b" opacity="0.93"/>
+  <text x="103.8" y="192.1" text-anchor="middle" class="val">72.7%</text>
+  <rect x="128.8" y="219.4" width="34" height="149.6" rx="4" fill="#4f46e5" opacity="0.93"/>
+  <text x="145.8" y="213.4" text-anchor="middle" class="val">63.6%</text>
+  <rect x="170.8" y="176.7" width="34" height="192.3" rx="4" fill="#10b981" opacity="0.93"/>
+  <text x="187.8" y="170.7" text-anchor="middle" class="val">81.8%</text>
+  <text x="145.8" y="389" text-anchor="middle" class="axis-label">短标准条目</text>
+  <text x="145.8" y="405" text-anchor="middle" class="axis-label">(~400字)</text>
+  <rect x="246.4" y="283.6" width="34" height="85.4" rx="4" fill="#f59e0b" opacity="0.93"/>
+  <text x="263.4" y="277.6" text-anchor="middle" class="val">36.4%</text>
+  <rect x="288.4" y="198.1" width="34" height="170.9" rx="4" fill="#4f46e5" opacity="0.93"/>
+  <text x="305.4" y="192.1" text-anchor="middle" class="val">72.7%</text>
+  <rect x="330.4" y="155.4" width="34" height="213.6" rx="4" fill="#10b981" opacity="0.93"/>
+  <text x="347.4" y="149.4" text-anchor="middle" class="val">90.9%</text>
+  <rect x="259.4" y="96.0" width="92" height="19" rx="9" fill="#eef2ff" stroke="#a5b4fc"/>
+  <text x="305.4" y="109.0" text-anchor="middle" style="font: 700 10.5px 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #4338ca;">分块 +36.4pp</text>
+  <text x="305.4" y="389" text-anchor="middle" class="axis-label">长 ## 多章节</text>
+  <text x="305.4" y="405" text-anchor="middle" class="axis-label">(~2200字)</text>
+  <rect x="406.0" y="176.7" width="34" height="192.3" rx="4" fill="#f59e0b" opacity="0.93"/>
+  <text x="423.0" y="170.7" text-anchor="middle" class="val">81.8%</text>
+  <rect x="448.0" y="155.4" width="34" height="213.6" rx="4" fill="#4f46e5" opacity="0.93"/>
+  <text x="465.0" y="149.4" text-anchor="middle" class="val">90.9%</text>
+  <rect x="490.0" y="134.0" width="34" height="235.0" rx="4" fill="#10b981" opacity="0.93"/>
+  <text x="507.0" y="128.0" text-anchor="middle" class="val">100.0%</text>
+  <rect x="419.0" y="96.0" width="92" height="19" rx="9" fill="#eef2ff" stroke="#a5b4fc"/>
+  <text x="465.0" y="109.0" text-anchor="middle" style="font: 700 10.5px 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #4338ca;">分块 +9.1pp</text>
+  <text x="465.0" y="389" text-anchor="middle" class="axis-label">长 ###+代码块</text>
+  <text x="465.0" y="405" text-anchor="middle" class="axis-label">(~2200字)</text>
+  <rect x="565.6" y="240.8" width="34" height="128.2" rx="4" fill="#f59e0b" opacity="0.93"/>
+  <text x="582.6" y="234.8" text-anchor="middle" class="val">54.5%</text>
+  <rect x="607.6" y="176.7" width="34" height="192.3" rx="4" fill="#4f46e5" opacity="0.93"/>
+  <text x="624.6" y="170.7" text-anchor="middle" class="val">81.8%</text>
+  <rect x="649.6" y="134.0" width="34" height="235.0" rx="4" fill="#10b981" opacity="0.93"/>
+  <text x="666.6" y="128.0" text-anchor="middle" class="val">100.0%</text>
+  <rect x="578.6" y="96.0" width="92" height="19" rx="9" fill="#eef2ff" stroke="#a5b4fc"/>
+  <text x="624.6" y="109.0" text-anchor="middle" style="font: 700 10.5px 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #4338ca;">分块 +27.3pp</text>
+  <text x="624.6" y="389" text-anchor="middle" class="axis-label">无标题长文</text>
+  <text x="624.6" y="405" text-anchor="middle" class="axis-label">(~2000字)</text>
+  <rect x="725.2" y="259.3" width="34" height="109.7" rx="4" fill="#f59e0b" opacity="0.93"/>
+  <text x="742.2" y="253.3" text-anchor="middle" class="val">46.7%</text>
+  <rect x="767.2" y="165.3" width="34" height="203.7" rx="4" fill="#4f46e5" opacity="0.93"/>
+  <text x="784.2" y="159.3" text-anchor="middle" class="val">86.7%</text>
+  <rect x="809.2" y="134.0" width="34" height="235.0" rx="4" fill="#10b981" opacity="0.93"/>
+  <text x="826.2" y="128.0" text-anchor="middle" class="val">100.0%</text>
+  <rect x="738.2" y="96.0" width="92" height="19" rx="9" fill="#eef2ff" stroke="#a5b4fc"/>
+  <text x="784.2" y="109.0" text-anchor="middle" style="font: 700 10.5px 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #4338ca;">分块 +40.0pp</text>
+  <text x="784.2" y="389" text-anchor="middle" class="axis-label">长文档尾部题</text>
+  <text x="784.2" y="405" text-anchor="middle" class="axis-label">(15 题汇总)</text>
+  <text x="32" y="432" class="footnote">数据来源：eval/results/scale-ablation-v060.json（100 篇全量真实 BAAI/bge-small-zh-v1.5 ONNX 编码；短文档免切分直通保持 1 块）</text>
+</svg>

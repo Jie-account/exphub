@@ -22,12 +22,19 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Sequence
 
-from exphub.core.config import CustomLintRuleConfig, ExpHubConfig, LintConfig, LintRuleOverride
+from exphub.core.chunker import create_chunker
+from exphub.core.config import (
+    CustomLintRuleConfig,
+    ExpHubConfig,
+    LintConfig,
+    LintRuleOverride,
+    RetrievalConfig,
+)
 from exphub.core.embedder import Embedder, LocalOnnxEmbedder, NoneEmbedder
-from exphub.core.indexer import reindex_repository
+from exphub.core.indexer import _make_chunk_snippet, _mean_pool_vectors, reindex_repository
 from exphub.core.linter import run_lint
-from exphub.core.search import HybridSearchEngine, cosine_similarity
-from exphub.core.store import ExpHubStore
+from exphub.core.search import HybridSearchEngine
+from exphub.core.store import ExpHubStore, pack_vector, utc_now_iso
 
 _CJK_CHAR_RE = re.compile(r"[\u4e00-\u9fff]")
 _ASCII_TOKEN_RE = re.compile(r"[A-Za-z0-9_.\-/]+")
@@ -60,7 +67,7 @@ class EvalQuerySpec:
     """评测查询定义。"""
 
     query_id: str
-    query_type: str  # exact_lexical | paraphrase_semantic | long_tail_detail | cross_lingual
+    query_type: str  # exact_lexical | paraphrase_semantic | long_tail_detail | cross_lingual | zero_lexical_semantic
     doc_style: str
     query: str
     expected_doc_id: str
@@ -682,6 +689,19 @@ def build_golden_docs_and_queries() -> tuple[list[GoldenDocSpec], list[EvalQuery
         EvalQuerySpec("HL_06", "long_tail_detail", "long_headingless", "EventSource Last-Event-ID retry 5000 HTTP 204 终止浏览器无限自动重连", docs[18].rel_path),
         EvalQuerySpec("HL_07", "long_tail_detail", "long_headingless", "NCCL_SOCKET_IFNAME eth0 NCCL_IB_DISABLE TORCH_NCCL_BLOCKING_WAIT 排除 docker0 虚拟网卡", docs[19].rel_path),
         EvalQuerySpec("HL_08", "cross_lingual", "long_headingless", "PyTorch DDP NCCL collective timeout hang bind eth0 avoid docker0 virtual bridge", docs[19].rel_path),
+        # ---- zero_lexical_semantic (12 queries: 3 per doc style, 零/极低词面重叠的真实口语排障提问) ----
+        EvalQuerySpec("ZL_S1", "zero_lexical_semantic", "short_structured", "本地写好的自动化批处理程序被系统权限拦住禁止启动怎么办", docs[0].rel_path),
+        EvalQuerySpec("ZL_S2", "zero_lexical_semantic", "short_structured", "单文件嵌入式数据库同时读写发生争抢卡死如何优化", docs[1].rel_path),
+        EvalQuerySpec("ZL_S3", "zero_lexical_semantic", "short_structured", "隔离运行环境里发请求连不到外面物理机跑的后台接口", docs[3].rel_path),
+        EvalQuerySpec("ZL_H2_1", "zero_lexical_semantic", "long_h2_sections", "内存键值集群主备倒换完毕后调用方还是连着老机器一直报错", docs[5].rel_path),
+        EvalQuerySpec("ZL_H2_2", "zero_lexical_semantic", "long_h2_sections", "关系型数据库表行数没变但硬盘容量暴涨怎么在线瘦身", docs[6].rel_path),
+        EvalQuerySpec("ZL_H2_3", "zero_lexical_semantic", "long_h2_sections", "本地跑完深度学习模型后闲置着内存却死活不还给操作系统", docs[9].rel_path),
+        EvalQuerySpec("ZL_H3_1", "zero_lexical_semantic", "long_h3_nested", "打字机式逐字推送经过网关转发后变成攒一大坨才一次性出来", docs[10].rel_path),
+        EvalQuerySpec("ZL_H3_2", "zero_lexical_semantic", "long_h3_nested", "订阅端单台机器重启导致整个队列组全部暂停重分配而且重复消费", docs[11].rel_path),
+        EvalQuerySpec("ZL_H3_3", "zero_lexical_semantic", "long_h3_nested", "长连接发保活探测太勤快反而被远端服务器嫌弃直接掐断", docs[12].rel_path),
+        EvalQuerySpec("ZL_HL_1", "zero_lexical_semantic", "long_headingless", "搜索引擎集群因为硬盘快满自动锁死禁止写入清理完空间后怎么解锁", docs[16].rel_path),
+        EvalQuerySpec("ZL_HL_2", "zero_lexical_semantic", "long_headingless", "浏览器打开加密站点正常但后端代码调用却报证书校验不信任", docs[17].rel_path),
+        EvalQuerySpec("ZL_HL_3", "zero_lexical_semantic", "long_headingless", "服务端主动结束推送后网页端却停不下来疯狂重试建连怎么彻底叫停", docs[18].rel_path),
     ]
     return docs, queries
 
@@ -842,23 +862,28 @@ def evaluate_nested_baseline_vs_exphub(
         miss_combined = best_combined + "\n" + other_cat_text + "\n" + target_text[:800]
         baseline_miss_tokens.append(estimate_tokens(miss_combined))
 
-        # ExpHub MCP 渐进展开（固定 2 轮调用）：复用已检索的 Top-5 摘要卡片 + 展开 Top-1 全文
+        # ExpHub MCP 渐进展开（固定 2 轮调用）：复用已检索的 Top-5 摘要卡片（含命中章节/片段）+ 展开 Top-1 全文
         resp = cached_search_responses[q.query_id]
+        hit_cards: list[dict[str, Any]] = []
+        for h in resp.hits:
+            card: dict[str, Any] = {
+                "doc_id": h.doc_id,
+                "title": h.title,
+                "category": h.category,
+                "summary": h.summary,
+                "conditions": h.conditions,
+                "score": h.score,
+            }
+            if h.matched_heading:
+                card["matched_heading"] = h.matched_heading
+            if h.matched_snippet:
+                card["matched_snippet"] = h.matched_snippet
+            hit_cards.append(card)
         search_payload = json.dumps(
             {
                 "query": resp.query,
                 "mode_used": resp.mode_used,
-                "hits": [
-                    {
-                        "doc_id": h.doc_id,
-                        "title": h.title,
-                        "category": h.category,
-                        "summary": h.summary,
-                        "conditions": h.conditions,
-                        "score": h.score,
-                    }
-                    for h in resp.hits
-                ],
+                "hits": hit_cards,
             },
             ensure_ascii=False,
         )
@@ -891,134 +916,179 @@ def evaluate_nested_baseline_vs_exphub(
     }
 
 
-def _bulk_insert_embeddings(
-    store: ExpHubStore,
-    rows: list[tuple[str, str, str, int, bytes, str, str]],
-) -> None:
-    """评测夹具辅助函数：单事务批量写入扩容测试向量，避免非被测路径产生数千次空转 fsync。"""
-    with store._lock, store._conn:
-        store._conn.executemany(
-            """
-            INSERT INTO embeddings (doc_id, provider, model_name, dim, vector_blob, content_hash, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(doc_id, provider, model_name) DO UPDATE SET
-                dim = excluded.dim,
-                vector_blob = excluded.vector_blob,
-                content_hash = excluded.content_hash,
-                updated_at = excluded.updated_at
-            """,
-            rows,
-        )
-        store._embedding_revision += 1
-
-
-def _populate_embeddings_for_scale(
+def _populate_strategy_embeddings_for_scale(
     cfg: ExpHubConfig,
     store: ExpHubStore,
     embedder: Embedder,
     golden_ids: set[str],
     *,
+    chunk_strategy: str,
     real_embed_limit: int,
-    real_vec_cache: dict[str, tuple[str, list[float]]],
+    real_chunk_cache: dict[tuple[str, str], tuple[str, list[tuple[int, str, str, str, list[float]]]]],
     seed: int = 2026,
+    write_doc_embeddings: bool = True,
 ) -> dict[str, Any]:
-    """为当前规模库填充向量缓存；超出 `real_embed_limit` 的干扰文档使用确定性单位向量以测真实 SQLite 扫描开销。"""
-    from exphub.core.indexer import _build_embedding_text
-    from exphub.core.parser import ParsedDocument
-    from exphub.core.store import pack_vector, utc_now_iso
+    """为指定分块策略填充 `chunk_embeddings`（及可选 `embeddings` 文档均值向量）。
 
+    - 在 `real_embed_limit` 以内使用真实 ONNX 分块编码并跨规模复用；
+    - 超出上限的规模干扰文档仍执行真实 `MarkdownHybridChunker` / `WholeDocChunker` 分块计数，
+      并基于真实干扰向量加微小受控扰动生成归一化向量批量落库，使千/五千级规模准确反映真实分块膨胀系数与矩阵扫描开销。
+    """
     t0 = time.perf_counter()
+    strategy_cfg = cfg.model_copy(
+        update={"retrieval": cfg.retrieval.model_copy(update={"chunk_strategy": chunk_strategy})}
+    )
+    chunker = create_chunker(strategy_cfg.retrieval)
     docs = store.list_documents(doc_kinds=("experience",))
+
     if real_embed_limit <= 0 or len(docs) <= real_embed_limit:
-        res = reindex_repository(cfg, store, embedder=embedder, force=False)
+        res = reindex_repository(strategy_cfg, store, embedder=embedder, force=False)
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-        # 缓存本档真实 ONNX 向量，供更大规模档位复用相同文档的真实向量
-        for rec in store.list_embeddings(embedder.provider, embedder.model_name, doc_kinds=("experience",)):
-            real_vec_cache[rec.doc_id] = (rec.content_hash, rec.vector)
+        # 缓存本档各文档的真实分块向量，供 1,000 / 5,000 档位直接复用
+        blobs = store.list_chunk_embedding_blobs(embedder.provider, embedder.model_name, chunk_strategy)
+        doc_map = {d.doc_id: d for d in docs}
+        grouped: dict[str, list[tuple[int, bytes]]] = defaultdict(list)
+        for doc_id, c_idx, doc_kind, _, _, blob in blobs:
+            if doc_kind == "experience" and doc_id in doc_map:
+                grouped[doc_id].append((c_idx, blob))
+
+        from exphub.core.store import unpack_vector
+
+        total_chunks = 0
+        for doc_id, doc in doc_map.items():
+            chunks = chunker.chunk_document(doc)
+            total_chunks += len(chunks)
+            blob_by_idx = dict(grouped.get(doc_id, []))
+            cached_entries: list[tuple[int, str, str, str, list[float]]] = []
+            for ch in chunks:
+                blob = blob_by_idx.get(ch.chunk_index)
+                if blob is not None:
+                    cached_entries.append(
+                        (
+                            ch.chunk_index,
+                            ch.heading_path,
+                            _make_chunk_snippet(ch.raw_text),
+                            ch.chunk_hash,
+                            unpack_vector(blob),
+                        )
+                    )
+            if cached_entries:
+                real_chunk_cache[(chunk_strategy, doc_id)] = (doc.content_hash, cached_entries)
+
         return {
+            "chunk_strategy": chunk_strategy,
             "embedding_coverage": "real_onnx_all",
             "real_embedded_docs": res.embedded,
-            "synthetic_scale_vectors": 0,
+            "synthetic_scale_docs": 0,
+            "total_experience_docs": len(docs),
+            "total_experience_chunks": total_chunks,
+            "chunk_expansion_ratio": round(total_chunks / len(docs), 2) if docs else 0.0,
             "embed_ms": elapsed_ms,
         }
 
-    # 先对全部探针文档 + 首批干扰文档复用或执行真实 ONNX 编码
+    # 先对全部探针文档 + 首批干扰文档复用或执行真实 ONNX 分块编码
     golden_docs = [d for d in docs if d.doc_id in golden_ids]
     other_docs = [d for d in docs if d.doc_id not in golden_ids]
     real_quota = max(len(golden_docs), real_embed_limit)
     real_batch = golden_docs + other_docs[: max(0, real_quota - len(golden_docs))]
     synth_batch = other_docs[max(0, real_quota - len(golden_docs)) :]
 
-    def _to_text(doc: Any) -> str:
-        fake_parsed = ParsedDocument(
-            doc_id=doc.doc_id,
-            rel_path=doc.rel_path,
-            title=doc.title,
-            doc_kind=doc.doc_kind,
-            category=doc.category,
-            summary=doc.summary,
-            conditions=doc.conditions,
-            source_line=doc.source_line,
-            verification_status=doc.verification_status,
-            tags=doc.tags,
-            content=doc.content,
-            content_hash=doc.content_hash,
-            mtime=doc.mtime,
-            links=[],
-        )
-        return _build_embedding_text(fake_parsed)
-
     missing_real = [
-        d for d in real_batch if d.doc_id not in real_vec_cache or real_vec_cache[d.doc_id][0] != d.content_hash
+        d
+        for d in real_batch
+        if (chunk_strategy, d.doc_id) not in real_chunk_cache
+        or real_chunk_cache[(chunk_strategy, d.doc_id)][0] != d.content_hash
     ]
     if missing_real:
-        encoded = embedder.embed_texts([_to_text(d) for d in missing_real])
-        for doc, vec in zip(missing_real, encoded, strict=True):
-            real_vec_cache[doc.doc_id] = (doc.content_hash, vec)
+        missing_chunks_per_doc = [(d, chunker.chunk_document(d)) for d in missing_real]
+        flat_texts = [ch.embed_text for _, chs in missing_chunks_per_doc for ch in chs]
+        encoded_vecs = embedder.embed_texts(flat_texts)
+        cursor = 0
+        for d, chs in missing_chunks_per_doc:
+            entries: list[tuple[int, str, str, str, list[float]]] = []
+            for ch in chs:
+                entries.append(
+                    (
+                        ch.chunk_index,
+                        ch.heading_path,
+                        _make_chunk_snippet(ch.raw_text),
+                        ch.chunk_hash,
+                        encoded_vecs[cursor],
+                    )
+                )
+                cursor += 1
+            real_chunk_cache[(chunk_strategy, d.doc_id)] = (d.content_hash, entries)
 
-    real_vecs = [real_vec_cache[d.doc_id][1] for d in real_batch]
-    now = utc_now_iso()
-    rows_to_insert: list[tuple[str, str, str, int, bytes, str, str]] = [
-        (
-            doc.doc_id,
-            embedder.provider,
-            embedder.model_name,
-            len(vec),
-            pack_vector(vec),
-            doc.content_hash,
-            now,
-        )
-        for doc, vec in zip(real_batch, real_vecs, strict=True)
-    ]
+    chunk_rows: list[tuple[str, int, str, str, int, bytes, str, str]] = []
+    doc_emb_rows: list[tuple[str, str, str, Sequence[float], str]] = []
+    touched_ids: list[str] = []
+    distractor_seed_vecs: list[list[float]] = []
 
-    # 其余规模干扰文档基于真实干扰向量加微小受控扰动生成归一化 512 维向量，单事务批量落库
-    base_distractor_vecs = real_vecs[len(golden_docs) :] or real_vecs
-    dim = len(base_distractor_vecs[0])
-    rng = random.Random(seed + len(docs))
-    for i, doc in enumerate(synth_batch):
-        base = base_distractor_vecs[i % len(base_distractor_vecs)]
-        perturbed = [val + rng.uniform(-0.08, 0.08) for val in base]
-        norm = math.sqrt(sum(v * v for v in perturbed)) or 1.0
-        unit_vec = [v / norm for v in perturbed]
-        rows_to_insert.append(
-            (
-                doc.doc_id,
-                embedder.provider,
-                embedder.model_name,
-                dim,
-                pack_vector(unit_vec),
-                doc.content_hash,
-                now,
+    for d in real_batch:
+        touched_ids.append(d.doc_id)
+        _, entries = real_chunk_cache[(chunk_strategy, d.doc_id)]
+        doc_vecs: list[list[float]] = []
+        for c_idx, hp, snip, c_hash, vec in entries:
+            doc_vecs.append(vec)
+            chunk_rows.append((d.doc_id, c_idx, hp, snip, len(vec), pack_vector(vec), c_hash, d.content_hash))
+            if d.doc_id not in golden_ids:
+                distractor_seed_vecs.append(vec)
+        if write_doc_embeddings and doc_vecs:
+            doc_emb_rows.append((d.doc_id, embedder.provider, embedder.model_name, _mean_pool_vectors(doc_vecs), d.content_hash))
+
+    if not distractor_seed_vecs:
+        distractor_seed_vecs = [real_chunk_cache[(chunk_strategy, real_batch[0].doc_id)][1][0][4]]
+    dim = len(distractor_seed_vecs[0])
+    rng = random.Random(seed + len(docs) + (17 if chunk_strategy == "markdown_hybrid" else 0))
+
+    # 干扰文档使用真实分块器切分并生成受控扰动单位向量，真实还原多块存储与矩阵扫描规模
+    for i, d in enumerate(synth_batch):
+        touched_ids.append(d.doc_id)
+        chunks = chunker.chunk_document(d)
+        doc_vecs_synth: list[list[float]] = []
+        for ch in chunks:
+            base = distractor_seed_vecs[(i + ch.chunk_index) % len(distractor_seed_vecs)]
+            perturbed = [val + rng.uniform(-0.08, 0.08) for val in base]
+            norm = math.sqrt(sum(v * v for v in perturbed)) or 1.0
+            unit_vec = [v / norm for v in perturbed]
+            doc_vecs_synth.append(unit_vec)
+            chunk_rows.append(
+                (
+                    d.doc_id,
+                    ch.chunk_index,
+                    ch.heading_path,
+                    _make_chunk_snippet(ch.raw_text),
+                    dim,
+                    pack_vector(unit_vec),
+                    ch.chunk_hash,
+                    d.content_hash,
+                )
             )
-        )
+        if write_doc_embeddings and doc_vecs_synth:
+            doc_emb_rows.append(
+                (d.doc_id, embedder.provider, embedder.model_name, _mean_pool_vectors(doc_vecs_synth), d.content_hash)
+            )
 
-    _bulk_insert_embeddings(store, rows_to_insert)
+    store.replace_doc_chunk_embeddings_batch(
+        embedder.provider,
+        embedder.model_name,
+        chunk_strategy,
+        touched_ids,
+        chunk_rows,
+    )
+    if write_doc_embeddings and doc_emb_rows:
+        store.upsert_embeddings_batch(doc_emb_rows)
 
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+    total_chunks = len(chunk_rows)
     return {
+        "chunk_strategy": chunk_strategy,
         "embedding_coverage": f"real_first_{len(real_batch)}_plus_synthetic_scale_{len(synth_batch)}",
         "real_embedded_docs": len(real_batch),
-        "synthetic_scale_vectors": len(synth_batch),
+        "synthetic_scale_docs": len(synth_batch),
+        "total_experience_docs": len(docs),
+        "total_experience_chunks": total_chunks,
+        "chunk_expansion_ratio": round(total_chunks / len(docs), 2) if docs else 0.0,
         "embed_ms": elapsed_ms,
         "vector_dim": dim,
     }
@@ -1031,16 +1101,29 @@ def evaluate_retrieval_queries(
     queries: Sequence[EvalQuerySpec],
     *,
     mode_label: str,
+    chunk_strategy: str = "markdown_hybrid",
+    min_vector_similarity: float = 0.0,
     vector_only: bool = False,
     top_k: int = 5,
     out_responses: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """执行完整查询集评测并按文档结构与查询类型拆解指标。"""
-    engine = HybridSearchEngine(cfg, store, embedder=embedder)
+    eval_cfg = cfg.model_copy(
+        update={
+            "retrieval": cfg.retrieval.model_copy(
+                update={
+                    "chunk_strategy": chunk_strategy,
+                    "min_vector_similarity": min_vector_similarity,
+                }
+            )
+        }
+    )
+    engine = HybridSearchEngine(eval_cfg, store, embedder=embedder)
     latencies: list[float] = []
     top1_hits = 0
     top3_hits = 0
     mrr_sum = 0.0
+    heading_hits = 0
 
     by_style: dict[str, dict[str, Any]] = defaultdict(
         lambda: {"total": 0, "top1": 0, "top3": 0, "mrr_sum": 0.0, "latencies": []}
@@ -1050,56 +1133,65 @@ def evaluate_retrieval_queries(
     )
     per_query: list[dict[str, Any]] = []
 
-    for q in queries:
-        if vector_only:
-            t0 = time.perf_counter()
-            q_vec = embedder.embed_query(q.query)
-            _, scored = engine.vector_cache.score(
-                store,
-                embedder.provider,
-                embedder.model_name,
-                q_vec,
-                doc_kinds=("experience",),
-                limit=top_k,
+    try:
+        for q in queries:
+            matched_heading: str | None = None
+            if vector_only:
+                t0 = time.perf_counter()
+                q_vec = embedder.embed_query(q.query)
+                _, scored = engine.vector_cache.score_with_chunks(
+                    store,
+                    embedder.provider,
+                    embedder.model_name,
+                    q_vec,
+                    chunk_strategy=chunk_strategy,
+                    doc_kinds=("experience",),
+                    limit=top_k,
+                )
+                hit_ids = [doc_id for doc_id, sim, _ in scored[:top_k] if sim > min_vector_similarity]
+                latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            else:
+                resp = engine.search(q.query, top_k=top_k, doc_kinds=("experience",), record_telemetry=False)
+                if out_responses is not None:
+                    out_responses[q.query_id] = resp
+                hit_ids = [h.doc_id for h in resp.hits]
+                latency_ms = resp.latency_ms
+                if resp.hits and resp.hits[0].matched_heading:
+                    matched_heading = resp.hits[0].matched_heading
+                    heading_hits += 1
+
+            rank = hit_ids.index(q.expected_doc_id) + 1 if q.expected_doc_id in hit_ids else None
+            is_top1 = rank == 1
+            is_top3 = rank is not None and rank <= 3
+            rr = (1.0 / rank) if rank is not None else 0.0
+
+            top1_hits += int(is_top1)
+            top3_hits += int(is_top3)
+            mrr_sum += rr
+            latencies.append(latency_ms)
+
+            for bucket in (by_style[q.doc_style], by_qtype[q.query_type]):
+                bucket["total"] += 1
+                bucket["top1"] += int(is_top1)
+                bucket["top3"] += int(is_top3)
+                bucket["mrr_sum"] += rr
+                bucket["latencies"].append(latency_ms)
+
+            per_query.append(
+                {
+                    "id": q.query_id,
+                    "doc_style": q.doc_style,
+                    "query_type": q.query_type,
+                    "rank": rank,
+                    "top1": is_top1,
+                    "top3": is_top3,
+                    "latency_ms": latency_ms,
+                    "matched_heading": matched_heading,
+                    "top3_returned": hit_ids[:3],
+                }
             )
-            hit_ids = [doc_id for doc_id, _ in scored[:top_k]]
-            latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-        else:
-            resp = engine.search(q.query, top_k=top_k, doc_kinds=("experience",), record_telemetry=False)
-            if out_responses is not None:
-                out_responses[q.query_id] = resp
-            hit_ids = [h.doc_id for h in resp.hits]
-            latency_ms = resp.latency_ms
-
-        rank = hit_ids.index(q.expected_doc_id) + 1 if q.expected_doc_id in hit_ids else None
-        is_top1 = rank == 1
-        is_top3 = rank is not None and rank <= 3
-        rr = (1.0 / rank) if rank is not None else 0.0
-
-        top1_hits += int(is_top1)
-        top3_hits += int(is_top3)
-        mrr_sum += rr
-        latencies.append(latency_ms)
-
-        for bucket in (by_style[q.doc_style], by_qtype[q.query_type]):
-            bucket["total"] += 1
-            bucket["top1"] += int(is_top1)
-            bucket["top3"] += int(is_top3)
-            bucket["mrr_sum"] += rr
-            bucket["latencies"].append(latency_ms)
-
-        per_query.append(
-            {
-                "id": q.query_id,
-                "doc_style": q.doc_style,
-                "query_type": q.query_type,
-                "rank": rank,
-                "top1": is_top1,
-                "top3": is_top3,
-                "latency_ms": latency_ms,
-                "top3_returned": hit_ids[:3],
-            }
-        )
+    finally:
+        engine.close()
 
     def _summarize_buckets(raw: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
         out: dict[str, dict[str, Any]] = {}
@@ -1118,10 +1210,13 @@ def evaluate_retrieval_queries(
     total = len(queries)
     return {
         "mode": mode_label,
+        "chunk_strategy": chunk_strategy,
+        "min_vector_similarity": min_vector_similarity,
         "total_queries": total,
         "top1_acc": round(top1_hits / total, 4) if total else 0.0,
         "top3_acc": round(top3_hits / total, 4) if total else 0.0,
         "mrr_at_5": round(mrr_sum / total, 4) if total else 0.0,
+        "top1_heading_hits": heading_hits,
         "avg_latency_ms": _mean(latencies),
         "p50_latency_ms": _percentile(latencies, 0.50),
         "p95_latency_ms": _percentile(latencies, 0.95),
@@ -1256,14 +1351,16 @@ def evaluate_linter_detection(tmp_root: Path) -> dict[str, Any]:
 
 
 def render_markdown_report(payload: dict[str, Any]) -> str:
-    """将规模扩容与混合结构评测结果渲染为结构化 Markdown 报告。"""
+    """将规模扩容与 5 路混合分块消融评测结果渲染为结构化 Markdown 报告。"""
+    first_scale = payload["scales"][payload["scale_order"][0]]
+    total_q = first_scale["modes"]["fts_only"]["total_queries"]
     lines = [
-        f"# ExpHub 规模扩容与混合结构基准评测报告（`{payload['tag']}`）",
+        f"# ExpHub 规模扩容与五路检索消融基准报告（`{payload['tag']}`）",
         "",
         f"- **评测时间 (UTC)**：`{payload['timestamp_utc']}`",
         f"- **评测标签**：`{payload['tag']}`",
-        f"- **本地模型**：`{payload['model_name']}`（ONNX CPU）",
-        f"- **合成探针集**：20 篇多形态文档（短条目 / 长 `##` 多章节 / 长 `###` 含代码块 / 无标题纯段落各 5 篇）× 32 道测试题",
+        f"- **本地模型**：`{payload['model_name']}`（ONNX CPU + 进程内 L2 归一化矩阵缓存）",
+        f"- **合成探针集**：20 篇四形态文档（短条目 / 长 `##` 多章节 / 长 `###` 含代码块 / 无标题纯段落各 5 篇）× {total_q} 道评测题（含 12 道零词面重叠纯语义难题）",
         f"- **原始数据**：[{payload['json_filename']}]({payload['json_filename']})",
         "",
         "## 1. 文档嵌套基线 vs ExpHub MCP 上下文开销随规模变化",
@@ -1283,44 +1380,48 @@ def render_markdown_report(payload: dict[str, Any]) -> str:
     lines.extend(
         [
             "",
-            "## 2. 检索延迟与建库耗时随规模变化（100 → 1,000 → 5,000 篇）",
+            "## 2. 检索延迟、分块膨胀比与建库耗时随规模变化（100 → 1,000 → 5,000 篇）",
             "",
-            "| 仓库规模 | FTS5 建库耗时 | `none` 均/P95 延迟 | `local` 均/P95 延迟 | `local` 向量覆盖方式 | `none` Top-3 / MRR@5 | `local` Top-3 / MRR@5 |",
-            "|---:|---:|---:|---:|---|---:|---:|",
+            "| 仓库规模 | FTS5 建库耗时 | 分块总数（膨胀比） | `none` 均/P95 | `whole_doc` RRF 均/P95 | `markdown_hybrid` RRF 均/P95 | `none` Top-3 / MRR@5 | `hybrid_chunk` Top-3 / MRR@5 |",
+            "|---:|---:|---:|---:|---:|---:|---:|---:|",
         ]
     )
     for scale_key in payload["scale_order"]:
         item = payload["scales"][scale_key]
         n_res = item["modes"]["fts_only"]
-        h_res = item["modes"]["hybrid_local"]
-        cov = item["embedding_info"]["embedding_coverage"]
+        hw_res = item["modes"]["hybrid_whole_doc"]
+        hc_res = item["modes"]["hybrid_chunk"]
+        ch_info = item["embedding_info"]["markdown_hybrid"]
         lines.append(
             f"| {item['total_docs']} 篇 | {item['fts_index_ms']} ms | "
+            f"{ch_info['total_experience_chunks']} 块 (`{ch_info['chunk_expansion_ratio']}×`) | "
             f"{n_res['avg_latency_ms']} / {n_res['p95_latency_ms']} ms | "
-            f"**{h_res['avg_latency_ms']} / {h_res['p95_latency_ms']} ms** | `{cov}` | "
+            f"{hw_res['avg_latency_ms']} / {hw_res['p95_latency_ms']} ms | "
+            f"**{hc_res['avg_latency_ms']} / {hc_res['p95_latency_ms']} ms** | "
             f"{n_res['top3_acc']*100:.1f}% / {n_res['mrr_at_5']:.3f} | "
-            f"**{h_res['top3_acc']*100:.1f}% / {h_res['mrr_at_5']:.3f}** |"
+            f"**{hc_res['top3_acc']*100:.1f}% / {hc_res['mrr_at_5']:.3f}** |"
         )
 
-    # 重点拆解全量真实 ONNX 编码档位（默认 100 篇）下不同文档结构的召回表现
-    first_scale = payload["scales"][payload["scale_order"][0]]
     modes = first_scale["modes"]
     lines.extend(
         [
             "",
-            f"## 3. 全量真实 ONNX 编码消融拆解（{first_scale['total_docs']} 篇规模，按文档结构与查询类型）",
+            f"## 3. 全量真实 ONNX 五路消融拆解（{first_scale['total_docs']} 篇规模，全量 {total_q} 题）",
             "",
-            "### 3.1 总体三路消融（纯词法 vs 纯单向量 vs RRF 混合）",
+            "### 3.1 总体五路消融（纯 FTS5 vs 整篇单向量 vs 整篇 RRF vs 分块单向量 vs 分块混合 RRF）",
             "",
             "| 策略 | Top-1 准确率 | Top-3 准确率 | MRR@5 | 平均耗时 | P95 耗时 |",
             "|---|---:|---:|---:|---:|---:|",
         ]
     )
-    for mkey, label in (
-        ("fts_only", "纯 FTS5 (`none`)"),
-        ("vector_only", "纯整篇单向量 (`local` vector-only)"),
-        ("hybrid_local", "FTS5 + 整篇单向量 RRF (`local` hybrid)"),
-    ):
+    strategy_order = (
+        ("fts_only", "① 纯 FTS5 (`none`)"),
+        ("vector_whole_doc", "② 纯整篇单向量 (`whole_doc` 基线)"),
+        ("hybrid_whole_doc", "③ FTS5 + 整篇单向量 RRF (`whole_doc` 基线)"),
+        ("vector_chunk_hybrid", "④ 纯自适应分块 Max-Sim (`markdown_hybrid`)"),
+        ("hybrid_chunk", "**⑤ FTS5 + 自适应分块 Max-Sim RRF (`markdown_hybrid`)**"),
+    )
+    for mkey, label in strategy_order:
         if mkey not in modes:
             continue
         m = modes[mkey]
@@ -1332,10 +1433,10 @@ def render_markdown_report(payload: dict[str, Any]) -> str:
     lines.extend(
         [
             "",
-            "### 3.2 按 Markdown 文档形态拆解（重点观测长文档尾部截断影响）",
+            "### 3.2 按 Markdown 文档形态拆解（重点对比四形态下整篇截断 vs 自适应分块）",
             "",
-            "| 文档形态 | 题数 | 纯 FTS5 Top-1 / Top-3 | 纯单向量 Top-1 / Top-3 | RRF 混合 Top-1 / Top-3 | RRF MRR@5 |",
-            "|---|---:|---:|---:|---:|---:|",
+            "| 文档形态 | 题数 | 纯 FTS5 Top-1/Top-3 | 整篇向量 Top-1/Top-3 | 分块向量 Top-1/Top-3 | 整篇 RRF Top-1/Top-3 | **分块 RRF Top-1/Top-3 (MRR)** |",
+            "|---|---:|---:|---:|---:|---:|---:|",
         ]
     )
     style_labels = {
@@ -1346,34 +1447,65 @@ def render_markdown_report(payload: dict[str, Any]) -> str:
     }
     for skey in ("short_structured", "long_h2_sections", "long_h3_nested", "long_headingless"):
         fb = modes["fts_only"]["by_doc_style"][skey]
-        vb = modes["vector_only"]["by_doc_style"][skey]
-        hb = modes["hybrid_local"]["by_doc_style"][skey]
+        vw = modes["vector_whole_doc"]["by_doc_style"][skey]
+        vc = modes["vector_chunk_hybrid"]["by_doc_style"][skey]
+        hw = modes["hybrid_whole_doc"]["by_doc_style"][skey]
+        hc = modes["hybrid_chunk"]["by_doc_style"][skey]
         lines.append(
-            f"| {style_labels[skey]} | {hb['count']} | "
+            f"| {style_labels[skey]} | {hc['count']} | "
             f"{fb['top1_acc']*100:.1f}% / {fb['top3_acc']*100:.1f}% | "
-            f"{vb['top1_acc']*100:.1f}% / {vb['top3_acc']*100:.1f}% | "
-            f"**{hb['top1_acc']*100:.1f}% / {hb['top3_acc']*100:.1f}%** | **{hb['mrr_at_5']:.3f}** |"
+            f"{vw['top1_acc']*100:.1f}% / {vw['top3_acc']*100:.1f}% | "
+            f"{vc['top1_acc']*100:.1f}% / {vc['top3_acc']*100:.1f}% | "
+            f"{hw['top1_acc']*100:.1f}% / {hw['top3_acc']*100:.1f}% | "
+            f"**{hc['top1_acc']*100:.1f}% / {hc['top3_acc']*100:.1f}% ({hc['mrr_at_5']:.3f})** |"
         )
 
     lines.extend(
         [
             "",
-            "### 3.3 按查询难度类型拆解",
+            "### 3.3 按查询难度类型拆解（含 `zero_lexical_semantic` 零词面重叠纯语义难题）",
             "",
-            "| 查询类型 | 题数 | 纯 FTS5 Top-1 / Top-3 | 纯单向量 Top-1 / Top-3 | RRF 混合 Top-1 / Top-3 | RRF MRR@5 |",
-            "|---|---:|---:|---:|---:|---:|",
+            "| 查询类型 | 题数 | 纯 FTS5 Top-1/Top-3 | 整篇向量 Top-1/Top-3 | 分块向量 Top-1/Top-3 | 整篇 RRF Top-1/Top-3 | **分块 RRF Top-1/Top-3 (MRR)** |",
+            "|---|---:|---:|---:|---:|---:|---:|",
         ]
     )
-    for qtype in ("exact_lexical", "paraphrase_semantic", "long_tail_detail", "cross_lingual"):
+    for qtype in ("exact_lexical", "paraphrase_semantic", "long_tail_detail", "cross_lingual", "zero_lexical_semantic"):
+        if qtype not in modes["hybrid_chunk"]["by_query_type"]:
+            continue
         fb = modes["fts_only"]["by_query_type"][qtype]
-        vb = modes["vector_only"]["by_query_type"][qtype]
-        hb = modes["hybrid_local"]["by_query_type"][qtype]
+        vw = modes["vector_whole_doc"]["by_query_type"][qtype]
+        vc = modes["vector_chunk_hybrid"]["by_query_type"][qtype]
+        hw = modes["hybrid_whole_doc"]["by_query_type"][qtype]
+        hc = modes["hybrid_chunk"]["by_query_type"][qtype]
         lines.append(
-            f"| `{qtype}` | {hb['count']} | "
+            f"| `{qtype}` | {hc['count']} | "
             f"{fb['top1_acc']*100:.1f}% / {fb['top3_acc']*100:.1f}% | "
-            f"{vb['top1_acc']*100:.1f}% / {vb['top3_acc']*100:.1f}% | "
-            f"**{hb['top1_acc']*100:.1f}% / {hb['top3_acc']*100:.1f}%** | **{hb['mrr_at_5']:.3f}** |"
+            f"{vw['top1_acc']*100:.1f}% / {vw['top3_acc']*100:.1f}% | "
+            f"{vc['top1_acc']*100:.1f}% / {vc['top3_acc']*100:.1f}% | "
+            f"{hw['top1_acc']*100:.1f}% / {hw['top3_acc']*100:.1f}% | "
+            f"**{hc['top1_acc']*100:.1f}% / {hc['top3_acc']*100:.1f}% ({hc['mrr_at_5']:.3f})** |"
         )
+
+    gating = first_scale.get("gating_ablation", [])
+    if gating:
+        lines.extend(
+            [
+                "",
+                "### 3.4 向量相似度门控敏感性消融（`min_vector_similarity` on `hybrid_chunk`）",
+                "",
+                "| `min_vector_similarity` | 全量 44 题 Top-1 / Top-3 / MRR@5 | 零词面语义 12 题 Top-1 / Top-3 / MRR@5 | 长文档尾部 15 题 Top-1 / Top-3 |",
+                "|---:|---:|---:|---:|",
+            ]
+        )
+        for item_g in gating:
+            zl = item_g["by_query_type"].get("zero_lexical_semantic", {})
+            lt = item_g["by_query_type"].get("long_tail_detail", {})
+            lines.append(
+                f"| `{item_g['min_vector_similarity']:.2f}` | "
+                f"{item_g['top1_acc']*100:.1f}% / {item_g['top3_acc']*100:.1f}% / {item_g['mrr_at_5']:.3f} | "
+                f"{zl.get('top1_acc', 0.0)*100:.1f}% / {zl.get('top3_acc', 0.0)*100:.1f}% / {zl.get('mrr_at_5', 0.0):.3f} | "
+                f"{lt.get('top1_acc', 0.0)*100:.1f}% / {lt.get('top3_acc', 0.0)*100:.1f}% |"
+            )
 
     lint_res = payload["linter_benchmark"]
     lines.extend(
@@ -1401,13 +1533,13 @@ def run_benchmark(
     model_name: str = "BAAI/bge-small-zh-v1.5",
     real_embed_limit: int = 100,
     seed: int = 2026,
-    tag: str = "v0.5.0-baseline",
+    tag: str = "v0.6.0-chunk-ablation",
     embedder_override: Embedder | None = None,
 ) -> dict[str, Any]:
-    """执行完整规模扩容、混合结构召回与 Linter 基准评测（支持注入轻量 Embedder 供单测）。"""
+    """执行完整规模扩容、五路混合分块消融与 Linter 基准评测（支持注入轻量 Embedder 供单测）。"""
     scale_results: dict[str, Any] = {}
     scale_order: list[str] = []
-    real_vec_cache: dict[str, tuple[str, list[float]]] = {}
+    real_chunk_cache: dict[tuple[str, str], tuple[str, list[tuple[int, str, str, str, list[float]]]]] = {}
 
     with tempfile.TemporaryDirectory(prefix="exphub-scale-eval-") as tmpdir:
         tmp_root = Path(tmpdir)
@@ -1443,6 +1575,7 @@ def run_benchmark(
                     experience_root="experiences",
                     experience_dirs=[],
                     template_dirs=[],
+                    retrieval=RetrievalConfig(chunk_strategy="markdown_hybrid"),
                 )
                 cfg.embedder.mode = "local"
                 cfg.embedder.local.model_name = model_name
@@ -1460,20 +1593,36 @@ def run_benchmark(
                         none_emb,
                         queries,
                         mode_label="fts_only",
+                        chunk_strategy="markdown_hybrid",
                         vector_only=False,
                     )
 
-                    embed_info = _populate_embeddings_for_scale(
+                    embed_whole = _populate_strategy_embeddings_for_scale(
                         cfg,
                         store,
                         active_embedder,
                         golden_ids,
+                        chunk_strategy="whole_doc",
                         real_embed_limit=real_embed_limit,
-                        real_vec_cache=real_vec_cache,
+                        real_chunk_cache=real_chunk_cache,
                         seed=seed,
+                        write_doc_embeddings=False,
+                    )
+                    embed_hybrid = _populate_strategy_embeddings_for_scale(
+                        cfg,
+                        store,
+                        active_embedder,
+                        golden_ids,
+                        chunk_strategy="markdown_hybrid",
+                        real_embed_limit=real_embed_limit,
+                        real_chunk_cache=real_chunk_cache,
+                        seed=seed,
+                        write_doc_embeddings=True,
                     )
                     print(
-                        f"[scale={total_docs}] embeddings ready ({embed_info['embedding_coverage']}) in {embed_info['embed_ms']} ms",
+                        f"[scale={total_docs}] embeddings ready | whole={embed_whole['total_experience_chunks']} "
+                        f"({embed_whole['embed_ms']} ms) | hybrid={embed_hybrid['total_experience_chunks']} chunks "
+                        f"({embed_hybrid['chunk_expansion_ratio']}x, {embed_hybrid['embed_ms']} ms)",
                         flush=True,
                     )
 
@@ -1481,29 +1630,72 @@ def run_benchmark(
                     active_embedder.embed_query("warmup query")
 
                     modes_dict: dict[str, Any] = {"fts_only": fts_res}
+                    gating_ablation: list[dict[str, Any]] = []
+
                     if total_docs == scales[0]:
-                        modes_dict["vector_only"] = evaluate_retrieval_queries(
+                        modes_dict["vector_whole_doc"] = evaluate_retrieval_queries(
                             cfg,
                             store,
                             active_embedder,
                             queries,
-                            mode_label="vector_only",
+                            mode_label="vector_whole_doc",
+                            chunk_strategy="whole_doc",
                             vector_only=True,
                         )
-                    hybrid_responses: dict[str, Any] = {}
-                    modes_dict["hybrid_local"] = evaluate_retrieval_queries(
+                        modes_dict["vector_chunk_hybrid"] = evaluate_retrieval_queries(
+                            cfg,
+                            store,
+                            active_embedder,
+                            queries,
+                            mode_label="vector_chunk_hybrid",
+                            chunk_strategy="markdown_hybrid",
+                            vector_only=True,
+                        )
+
+                    modes_dict["hybrid_whole_doc"] = evaluate_retrieval_queries(
                         cfg,
                         store,
                         active_embedder,
                         queries,
-                        mode_label="hybrid_local",
+                        mode_label="hybrid_whole_doc",
+                        chunk_strategy="whole_doc",
+                        vector_only=False,
+                    )
+
+                    hybrid_responses: dict[str, Any] = {}
+                    modes_dict["hybrid_chunk"] = evaluate_retrieval_queries(
+                        cfg,
+                        store,
+                        active_embedder,
+                        queries,
+                        mode_label="hybrid_chunk",
+                        chunk_strategy="markdown_hybrid",
                         vector_only=False,
                         out_responses=hybrid_responses,
                     )
+
+                    if total_docs == scales[0]:
+                        gating_ablation.append(modes_dict["hybrid_chunk"])
+                        for gate in (0.45, 0.55):
+                            gating_ablation.append(
+                                evaluate_retrieval_queries(
+                                    cfg,
+                                    store,
+                                    active_embedder,
+                                    queries,
+                                    mode_label=f"hybrid_chunk_gate_{gate:.2f}",
+                                    chunk_strategy="markdown_hybrid",
+                                    min_vector_similarity=gate,
+                                    vector_only=False,
+                                )
+                            )
+
                     print(
-                        f"[scale={total_docs}] hybrid_local avg={modes_dict['hybrid_local']['avg_latency_ms']} ms "
-                        f"p95={modes_dict['hybrid_local']['p95_latency_ms']} ms "
-                        f"Top3={modes_dict['hybrid_local']['top3_acc']*100:.1f}%",
+                        f"[scale={total_docs}] hybrid_chunk avg={modes_dict['hybrid_chunk']['avg_latency_ms']} ms "
+                        f"p95={modes_dict['hybrid_chunk']['p95_latency_ms']} ms "
+                        f"Top1={modes_dict['hybrid_chunk']['top1_acc']*100:.1f}% "
+                        f"Top3={modes_dict['hybrid_chunk']['top3_acc']*100:.1f}% "
+                        f"MRR={modes_dict['hybrid_chunk']['mrr_at_5']:.3f}",
                         flush=True,
                     )
 
@@ -1520,9 +1712,13 @@ def run_benchmark(
                         "total_docs": total_docs,
                         "indexed_files": idx_fts.total_files,
                         "fts_index_ms": fts_index_ms,
-                        "embedding_info": embed_info,
+                        "embedding_info": {
+                            "whole_doc": embed_whole,
+                            "markdown_hybrid": embed_hybrid,
+                        },
                         "context_overhead": ctx_overhead,
                         "modes": modes_dict,
+                        "gating_ablation": gating_ablation,
                     }
         finally:
             if owned_local:
@@ -1541,7 +1737,7 @@ def run_benchmark(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Scale, mixed-format retrieval, and linter benchmark for ExpHub.")
+    parser = argparse.ArgumentParser(description="Scale, 5-way chunk ablation, and linter benchmark for ExpHub.")
     parser.add_argument("--scales", type=str, default="100,1000,5000", help="Comma-separated doc counts (e.g. 100,1000,5000).")
     parser.add_argument("--model", type=str, default="BAAI/bge-small-zh-v1.5")
     parser.add_argument(
@@ -1551,8 +1747,8 @@ def main() -> None:
         help="Max docs per scale to encode with real ONNX (0 = encode all docs with real ONNX).",
     )
     parser.add_argument("--seed", type=int, default=2026)
-    parser.add_argument("--tag", type=str, default="v0.5.0-baseline")
-    parser.add_argument("--out-prefix", type=str, default="scale-baseline-v050")
+    parser.add_argument("--tag", type=str, default="v0.6.0-chunk-ablation")
+    parser.add_argument("--out-prefix", type=str, default="scale-ablation-v060")
     parser.add_argument("--out-dir", type=Path, default=Path("eval/results"))
     args = parser.parse_args()
 
@@ -1580,13 +1776,14 @@ def main() -> None:
     for skey in payload["scale_order"]:
         item = payload["scales"][skey]
         fts = item["modes"]["fts_only"]
-        hyb = item["modes"]["hybrid_local"]
+        hw = item["modes"]["hybrid_whole_doc"]
+        hc = item["modes"]["hybrid_chunk"]
         ctx = item["context_overhead"]
         print(
-            f"[N={item['total_docs']:>4}] FTS5 avg={fts['avg_latency_ms']:>6}ms p95={fts['p95_latency_ms']:>6}ms "
-            f"Top3={fts['top3_acc']*100:>5.1f}% | "
-            f"Hybrid avg={hyb['avg_latency_ms']:>6}ms p95={hyb['p95_latency_ms']:>6}ms "
-            f"Top3={hyb['top3_acc']*100:>5.1f}% MRR={hyb['mrr_at_5']:.3f} | "
+            f"[N={item['total_docs']:>4}] FTS5 avg={fts['avg_latency_ms']:>6}ms Top3={fts['top3_acc']*100:>5.1f}% | "
+            f"WholeRRF avg={hw['avg_latency_ms']:>6}ms Top3={hw['top3_acc']*100:>5.1f}% | "
+            f"ChunkRRF avg={hc['avg_latency_ms']:>6}ms p95={hc['p95_latency_ms']:>6}ms "
+            f"Top1={hc['top1_acc']*100:>5.1f}% Top3={hc['top3_acc']*100:>5.1f}% MRR={hc['mrr_at_5']:.3f} | "
             f"Token saving vs best={ctx['token_saving_vs_best_pct']}%"
         )
     lint = payload["linter_benchmark"]

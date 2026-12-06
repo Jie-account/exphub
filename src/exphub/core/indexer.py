@@ -54,8 +54,8 @@ def _build_embedding_text(doc: ChunkableDocument) -> str:
     return build_whole_doc_embedding_text(doc)
 
 
-def _make_chunk_snippet(raw_text: str, max_chars: int = 160) -> str:
-    """生成紧凑的单行命中片段预览（≤160 字符），供检索卡片展示而不显著膨胀上下文 Token。"""
+def _make_chunk_snippet(raw_text: str, max_chars: int = 110) -> str:
+    """生成紧凑的单行命中片段预览（≤110 字符），供检索卡片精准定位而不显著膨胀上下文 Token。"""
     cleaned = re.sub(r"```[A-Za-z0-9_+\-]*|~~~[A-Za-z0-9_+\-]*", " ", raw_text)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     if len(cleaned) <= max_chars:
