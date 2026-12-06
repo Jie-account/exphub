@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Sequence
 
 from exphub.core.config import ExpHubConfig, LocalEmbedderConfig
-from exphub.core.embedder import Embedder, EmbedderError, LocalOnnxEmbedder
+from exphub.core.embedder import Embedder, EmbedderError, LocalOnnxEmbedder, NoneEmbedder
 from exphub.core.indexer import reindex_repository
 from exphub.core.search import HybridSearchEngine
 from exphub.core.store import ExpHubStore
@@ -146,3 +146,92 @@ def test_hybrid_search_graceful_fallback_to_fts(tmp_path: Path) -> None:
         assert response.fallback_reason is not None
         assert len(response.hits) == 1
         assert response.hits[0].doc_id == "经验/工程与环境/Gradle构建问题.md"
+
+
+def test_vector_cache_equivalence_unload_cleanup_and_cross_connection_invalidation(tmp_path: Path) -> None:
+    """验证 numpy/纯Python 向量矩阵缓存一致性、闲置卸载联动清空及跨连接写入自动失效。"""
+    repo = tmp_path / "中文缓存测试库"
+    (repo / "经验" / "工程与环境").mkdir(parents=True)
+    (repo / "经验" / "协作与文档").mkdir(parents=True)
+
+    (repo / "经验" / "工程与环境" / "Spring代理.md").write_text(
+        "# Spring Transactional 代理失效\n\n同类自调用绕过事务代理。\n",
+        encoding="utf-8",
+    )
+    (repo / "经验" / "工程与环境" / "Gradle缓存.md").write_text(
+        "# Gradle 缓存目录锁定\n\n升级 Gradle 版本修复 AccessDenied。\n",
+        encoding="utf-8",
+    )
+    (repo / "经验" / "协作与文档" / "评审规范.md").write_text(
+        "# 代码评审规范\n\n小步提交便于审阅。\n",
+        encoding="utf-8",
+    )
+
+    cfg = ExpHubConfig(
+        repo_path=str(repo),
+        db_path=str(tmp_path / "vec_cache.db"),
+        experience_root="经验",
+        experience_dirs=[],
+    )
+    cfg.embedder.mode = "local"
+    embedder = LocalOnnxEmbedder(
+        LocalEmbedderConfig(model_name="fake-onnx-cache", idle_ttl_seconds=60),
+        model_factory=lambda _: _FakeOnnxModel(),
+    )
+
+    with ExpHubStore(cfg.resolved_db_path()) as store:
+        assert store.has_any_documents() is False
+        reindex_repository(cfg, store, embedder=embedder)
+        assert store.has_any_documents() is True
+
+        # 批量 ID 查询应准确返回且去重
+        fetched = store.get_documents_by_ids(
+            ["经验/工程与环境/Gradle缓存.md", "经验/工程与环境/Gradle缓存.md", "不存在.md"]
+        )
+        assert list(fetched.keys()) == ["经验/工程与环境/Gradle缓存.md"]
+
+        eng_numpy = HybridSearchEngine(cfg, store, embedder=embedder, use_vector_cache=True, use_numpy=True)
+        eng_py = HybridSearchEngine(cfg, store, embedder=embedder, use_vector_cache=True, use_numpy=False)
+        eng_raw = HybridSearchEngine(cfg, store, embedder=embedder, use_vector_cache=False)
+        try:
+            r_np = eng_numpy.search("数据库回滚", top_k=3, category="工程与环境")
+            r_py = eng_py.search("数据库回滚", top_k=3, category="工程与环境")
+            r_raw = eng_raw.search("数据库回滚", top_k=3, category="工程与环境")
+
+            assert [h.doc_id for h in r_np.hits] == [h.doc_id for h in r_py.hits] == [h.doc_id for h in r_raw.hits]
+            assert r_np.hits[0].doc_id == "经验/工程与环境/Spring代理.md"
+            assert abs((r_np.hits[0].vector_similarity or 0.0) - (r_raw.hits[0].vector_similarity or 0.0)) < 1e-4
+
+            # 模型卸载时，矩阵缓存必须联动清空（冷路径零内存占用）
+            assert eng_numpy.vector_cache.is_populated is True
+            assert embedder.unload() is True
+            assert eng_numpy.vector_cache.is_populated is False
+
+            # 下一次查询透明重建矩阵缓存
+            r_reload = eng_numpy.search("数据库回滚", top_k=3)
+            assert eng_numpy.vector_cache.is_populated is True
+            assert r_reload.hits[0].doc_id == "经验/工程与环境/Spring代理.md"
+
+            # 跨连接写入（模拟桌面端/MCP 双进程共享 index.db）必须通过 PRAGMA data_version 自动触发缓存失效
+            new_doc = repo / "经验" / "协作与文档" / "新增事务回滚.md"
+            new_doc.write_text("# 新增事务回滚记录\n\n演示跨进程数据库回滚写入。\n", encoding="utf-8")
+            with ExpHubStore(cfg.resolved_db_path()) as other_store:
+                reindex_repository(cfg, other_store, embedder=embedder)
+
+            r_after = eng_numpy.search("数据库回滚", top_k=5)
+            returned_ids = {h.doc_id for h in r_after.hits}
+            assert "经验/协作与文档/新增事务回滚.md" in returned_ids
+
+            # 修改 meta 导航文档（README.md）后，仅检索 experience 时不应为 README 触发多余向量推理
+            (repo / "README.md").write_text("# 导航页变更\n\n仅更新目录索引。\n", encoding="utf-8")
+            reindex_repository(cfg, store, embedder=NoneEmbedder())
+            emb_before = store.get_embedding_hashes(embedder.provider, embedder.model_name)
+            assert "README.md" not in emb_before
+            eng_numpy.search("数据库回滚", top_k=3, doc_kinds=("experience",))
+            emb_after = store.get_embedding_hashes(embedder.provider, embedder.model_name)
+            assert "README.md" not in emb_after
+        finally:
+            eng_numpy.close()
+            eng_py.close()
+            eng_raw.close()
+            embedder.close()

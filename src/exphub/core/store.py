@@ -120,6 +120,8 @@ class ExpHubStore:
         self.db_path = db_path
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
+        # 进程内向量/分类写版本号，配合 SQLite PRAGMA data_version 实现跨进程 O(1) 缓存失效校验
+        self._embedding_revision = 0
         self._conn = sqlite3.connect(str(self.db_path), timeout=5.0, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._init_schema()
@@ -200,12 +202,51 @@ class ExpHubStore:
                     note TEXT,
                     latency_ms REAL
                 );
+
+                CREATE INDEX IF NOT EXISTS idx_documents_kind_cat
+                    ON documents(doc_kind, category);
+                CREATE INDEX IF NOT EXISTS idx_documents_id_kind_cat
+                    ON documents(id, doc_kind, category);
+                CREATE INDEX IF NOT EXISTS idx_documents_kind_id_hash
+                    ON documents(doc_kind, id, content_hash);
+                CREATE INDEX IF NOT EXISTS idx_embeddings_provider_model
+                    ON embeddings(provider, model_name);
+                CREATE INDEX IF NOT EXISTS idx_embeddings_pm_id_hash
+                    ON embeddings(provider, model_name, doc_id, content_hash);
+                CREATE INDEX IF NOT EXISTS idx_links_source
+                    ON links(source_doc_id);
+                CREATE INDEX IF NOT EXISTS idx_links_target
+                    ON links(target_kind, resolved_rel_path);
+
+                INSERT INTO documents_fts(documents_fts, rank)
+                    VALUES('rank', 'bm25(0.0, 4.0, 2.5, 1.5, 1.0)');
                 """
             )
 
-    def get_document_hashes(self) -> dict[str, str]:
+    def has_any_documents(self) -> bool:
+        """O(1) 判断索引库是否已包含任意文档，避免高频冷检拉取全表哈希。"""
         with self._lock:
-            rows = self._conn.execute("SELECT id, content_hash FROM documents").fetchall()
+            row = self._conn.execute("SELECT 1 FROM documents LIMIT 1").fetchone()
+            return row is not None
+
+    def get_vector_cache_token(self) -> tuple[int, int]:
+        """返回 `(进程内写版本号, SQLite PRAGMA data_version)` 用于 O(1) 校验内存向量缓存新鲜度。"""
+        with self._lock:
+            row = self._conn.execute("PRAGMA data_version").fetchone()
+            data_ver = int(row[0]) if row else 0
+            return (self._embedding_revision, data_ver)
+
+    def get_document_hashes(self, doc_kinds: Sequence[str] | None = None) -> dict[str, str]:
+        """获取文档内容哈希映射，支持按 `doc_kinds` 过滤以避免对无关类型触发脏向量补算。"""
+        with self._lock:
+            if doc_kinds:
+                placeholders = ", ".join("?" for _ in doc_kinds)
+                rows = self._conn.execute(
+                    f"SELECT id, content_hash FROM documents WHERE doc_kind IN ({placeholders})",
+                    list(doc_kinds),
+                ).fetchall()
+            else:
+                rows = self._conn.execute("SELECT id, content_hash FROM documents").fetchall()
             return {row["id"]: row["content_hash"] for row in rows}
 
     def get_document_index_state(self) -> dict[str, tuple[str, str, str]]:
@@ -229,9 +270,57 @@ class ExpHubStore:
             return int(row[0]) if row else 0
 
     def upsert_document(self, doc: ParsedDocument) -> None:
+        self.upsert_documents_batch([doc])
+
+    def upsert_documents_batch(self, docs: Sequence[ParsedDocument]) -> int:
+        """在单个 SQLite 事务内批量写入文档、FTS5 分词与出向链接，大幅削减大规模重建时的 WAL 提交开销。"""
+        if not docs:
+            return 0
         now = utc_now_iso()
+        doc_rows = [
+            (
+                doc.doc_id,
+                doc.rel_path,
+                doc.title,
+                doc.doc_kind,
+                doc.category,
+                doc.summary,
+                doc.conditions,
+                doc.source_line,
+                doc.verification_status,
+                json.dumps(doc.tags, ensure_ascii=False),
+                doc.content,
+                doc.content_hash,
+                doc.mtime,
+                now,
+            )
+            for doc in docs
+        ]
+        fts_delete_rows = [(doc.doc_id,) for doc in docs]
+        fts_insert_rows = [
+            (
+                doc.doc_id,
+                tokenize_for_fts(doc.title),
+                tokenize_for_fts(doc.summary),
+                tokenize_for_fts(doc.conditions),
+                tokenize_for_fts(doc.content),
+            )
+            for doc in docs
+        ]
+        link_insert_rows = [
+            (
+                doc.doc_id,
+                link.raw_target,
+                link.target_kind,
+                link.resolved_rel_path,
+                1 if link.is_valid else 0,
+            )
+            for doc in docs
+            for link in doc.links
+        ]
+
         with self._lock, self._conn:
-            self._conn.execute(
+            self._conn.executemany(
                 """
                 INSERT INTO documents (
                     id, rel_path, title, doc_kind, category, summary, conditions,
@@ -253,66 +342,38 @@ class ExpHubStore:
                     mtime = excluded.mtime,
                     updated_at = excluded.updated_at
                 """,
-                (
-                    doc.doc_id,
-                    doc.rel_path,
-                    doc.title,
-                    doc.doc_kind,
-                    doc.category,
-                    doc.summary,
-                    doc.conditions,
-                    doc.source_line,
-                    doc.verification_status,
-                    json.dumps(doc.tags, ensure_ascii=False),
-                    doc.content,
-                    doc.content_hash,
-                    doc.mtime,
-                    now,
-                ),
+                doc_rows,
             )
-
-            self._conn.execute("DELETE FROM documents_fts WHERE doc_id = ?", (doc.doc_id,))
-            self._conn.execute(
+            self._conn.executemany("DELETE FROM documents_fts WHERE doc_id = ?", fts_delete_rows)
+            self._conn.executemany(
                 """
                 INSERT INTO documents_fts (
                     doc_id, title_tokens, summary_tokens, conditions_tokens, body_tokens
                 ) VALUES (?, ?, ?, ?, ?)
                 """,
-                (
-                    doc.doc_id,
-                    tokenize_for_fts(doc.title),
-                    tokenize_for_fts(doc.summary),
-                    tokenize_for_fts(doc.conditions),
-                    tokenize_for_fts(doc.content),
-                ),
+                fts_insert_rows,
             )
-
-            self._conn.execute("DELETE FROM links WHERE source_doc_id = ?", (doc.doc_id,))
-            self._conn.executemany(
-                """
-                INSERT INTO links (
-                    source_doc_id, raw_target, target_kind, resolved_rel_path, is_valid
-                ) VALUES (?, ?, ?, ?, ?)
-                """,
-                [
-                    (
-                        doc.doc_id,
-                        link.raw_target,
-                        link.target_kind,
-                        link.resolved_rel_path,
-                        1 if link.is_valid else 0,
-                    )
-                    for link in doc.links
-                ],
-            )
+            self._conn.executemany("DELETE FROM links WHERE source_doc_id = ?", fts_delete_rows)
+            if link_insert_rows:
+                self._conn.executemany(
+                    """
+                    INSERT INTO links (
+                        source_doc_id, raw_target, target_kind, resolved_rel_path, is_valid
+                    ) VALUES (?, ?, ?, ?, ?)
+                    """,
+                    link_insert_rows,
+                )
+            self._embedding_revision += 1
+        return len(docs)
 
     def delete_documents(self, doc_ids: Sequence[str]) -> int:
         if not doc_ids:
             return 0
+        id_rows = [(doc_id,) for doc_id in doc_ids]
         with self._lock, self._conn:
-            for doc_id in doc_ids:
-                self._conn.execute("DELETE FROM documents_fts WHERE doc_id = ?", (doc_id,))
-                self._conn.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
+            self._conn.executemany("DELETE FROM documents_fts WHERE doc_id = ?", id_rows)
+            self._conn.executemany("DELETE FROM documents WHERE id = ?", id_rows)
+            self._embedding_revision += 1
         return len(doc_ids)
 
     def _row_to_document(self, row: sqlite3.Row) -> StoredDocument:
@@ -340,6 +401,26 @@ class ExpHubStore:
                 (doc_id, doc_id),
             ).fetchone()
             return self._row_to_document(row) if row else None
+
+    def get_documents_by_ids(self, doc_ids: Sequence[str]) -> dict[str, StoredDocument]:
+        """按 ID 列表分批查询文档，消除搜索排序与脏向量补算时的 N+1 查询。"""
+        unique_ids = list(dict.fromkeys(doc_ids))
+        if not unique_ids:
+            return {}
+        result: dict[str, StoredDocument] = {}
+        chunk_size = 500
+        with self._lock:
+            for start in range(0, len(unique_ids), chunk_size):
+                batch = unique_ids[start : start + chunk_size]
+                placeholders = ", ".join("?" for _ in batch)
+                rows = self._conn.execute(
+                    f"SELECT * FROM documents WHERE id IN ({placeholders})",
+                    batch,
+                ).fetchall()
+                for row in rows:
+                    doc = self._row_to_document(row)
+                    result[doc.doc_id] = doc
+        return result
 
     def list_documents(
         self,
@@ -386,13 +467,14 @@ class ExpHubStore:
             params.append(category)
 
         params.append(limit)
+        # 依赖 idx_documents_id_kind_cat 覆盖索引与 FTS5 原生 rank 快速路径，避免回表读取大正文页
         sql = f"""
             SELECT documents_fts.doc_id AS doc_id,
-                   bm25(documents_fts, 0.0, 4.0, 2.5, 1.5, 1.0) AS score
+                   documents_fts.rank AS score
             FROM documents_fts
             JOIN documents d ON d.id = documents_fts.doc_id
             WHERE {' AND '.join(clauses)}
-            ORDER BY score ASC
+            ORDER BY documents_fts.rank ASC
             LIMIT ?
         """
         with self._lock:
@@ -415,9 +497,22 @@ class ExpHubStore:
         vector: Sequence[float],
         content_hash: str,
     ) -> None:
+        self.upsert_embeddings_batch([(doc_id, provider, model_name, vector, content_hash)])
+
+    def upsert_embeddings_batch(
+        self,
+        items: Sequence[tuple[str, str, str, Sequence[float], str]],
+    ) -> int:
+        """单事务批量写入文档向量并递增缓存版本号。"""
+        if not items:
+            return 0
         now = utc_now_iso()
+        rows = [
+            (doc_id, provider, model_name, len(vector), pack_vector(vector), content_hash, now)
+            for doc_id, provider, model_name, vector, content_hash in items
+        ]
         with self._lock, self._conn:
-            self._conn.execute(
+            self._conn.executemany(
                 """
                 INSERT INTO embeddings (
                     doc_id, provider, model_name, dim, vector_blob, content_hash, updated_at
@@ -428,16 +523,35 @@ class ExpHubStore:
                     content_hash = excluded.content_hash,
                     updated_at = excluded.updated_at
                 """,
-                (
-                    doc_id,
-                    provider,
-                    model_name,
-                    len(vector),
-                    pack_vector(vector),
-                    content_hash,
-                    now,
-                ),
+                rows,
             )
+            self._embedding_revision += 1
+        return len(items)
+
+    def list_embedding_blobs(
+        self,
+        provider: str,
+        model_name: str,
+    ) -> list[tuple[str, str, str, int, bytes]]:
+        """以原始 float32 BLOB 批量读取指定模型全部向量及文档分类元数据，供矩阵缓存零装箱构建。"""
+        sql = """
+            SELECT e.doc_id, d.doc_kind, d.category, e.dim, e.vector_blob
+            FROM embeddings e
+            JOIN documents d ON d.id = e.doc_id
+            WHERE e.provider = ? AND e.model_name = ?
+        """
+        with self._lock:
+            rows = self._conn.execute(sql, (provider, model_name)).fetchall()
+            return [
+                (
+                    str(row["doc_id"]),
+                    str(row["doc_kind"]),
+                    str(row["category"]),
+                    int(row["dim"]),
+                    bytes(row["vector_blob"]),
+                )
+                for row in rows
+            ]
 
     def list_embeddings(
         self,
@@ -508,16 +622,22 @@ class ExpHubStore:
                 "SELECT id, resolved_rel_path, is_valid FROM links WHERE target_kind = 'internal'"
             ).fetchall()
             updates: list[tuple[int, int]] = []
+            exists_cache: dict[str, int] = {}
             for row in rows:
                 rel = row["resolved_rel_path"]
                 if not rel:
                     now_valid = 0
                 else:
-                    try:
-                        candidate = (resolved_root / str(rel)).resolve()
-                        now_valid = 1 if (candidate.is_relative_to(resolved_root) and candidate.exists()) else 0
-                    except OSError:
-                        now_valid = 0
+                    rel_str = str(rel)
+                    cached = exists_cache.get(rel_str)
+                    if cached is None:
+                        try:
+                            candidate = (resolved_root / rel_str).resolve()
+                            cached = 1 if (candidate.is_relative_to(resolved_root) and candidate.exists()) else 0
+                        except OSError:
+                            cached = 0
+                        exists_cache[rel_str] = cached
+                    now_valid = cached
                 if int(row["is_valid"]) != now_valid:
                     updates.append((now_valid, int(row["id"])))
 

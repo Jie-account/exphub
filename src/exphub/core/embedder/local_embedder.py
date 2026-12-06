@@ -50,6 +50,19 @@ class LocalOnnxEmbedder(Embedder):
         self._last_used_at: float | None = None
         self._load_count: int = 0
         self._unload_count: int = 0
+        # 供下游检索缓存订阅模型卸载事件，实现闲置释放时同步清空内存矩阵
+        self._unload_listeners: list[Callable[[], None]] = []
+
+    def register_unload_listener(self, callback: Callable[[], None]) -> None:
+        """注册模型卸载回调（幂等去重）。"""
+        with self._lock:
+            if callback not in self._unload_listeners:
+                self._unload_listeners.append(callback)
+
+    def unregister_unload_listener(self, callback: Callable[[], None]) -> None:
+        """注销已注册的模型卸载回调。"""
+        with self._lock:
+            self._unload_listeners = [cb for cb in self._unload_listeners if cb != callback]
 
     @property
     def provider(self) -> str:
@@ -125,6 +138,11 @@ class LocalOnnxEmbedder(Embedder):
             return False
         self._model = None
         self._unload_count += 1
+        for callback in list(self._unload_listeners):
+            try:
+                callback()
+            except Exception:
+                pass
         gc.collect()
         return True
 

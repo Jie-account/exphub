@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import posixpath
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -399,9 +400,19 @@ def _safe_path_exists(path: Path) -> bool:
         return False
 
 
-def _extract_links(body: str, file_path: Path, repo_root: Path) -> list[ParsedLink]:
+def _extract_links(
+    body: str,
+    file_path: Path,
+    repo_root: Path,
+    *,
+    rel_path: str | None = None,
+    repo_root_resolved: Path | None = None,
+    known_existing_rel_paths: set[str] | None = None,
+    link_exists_cache: dict[str, bool] | None = None,
+) -> list[ParsedLink]:
     links: list[ParsedLink] = []
-    repo_root_resolved = repo_root.resolve()
+    root_resolved = repo_root_resolved or repo_root.resolve()
+    doc_rel_dir = posixpath.dirname(rel_path) if rel_path is not None else None
 
     # Strip fenced code blocks to avoid false-positive link extraction
     body_no_code = re.sub(r"```.*?```", "", body, flags=re.DOTALL)
@@ -425,6 +436,25 @@ def _extract_links(body: str, file_path: Path, repo_root: Path) -> list[ParsedLi
             links.append(ParsedLink(raw_target, "external_path", None, ext_exists))
             continue
 
+        # 优先使用词法 POSIX 路径归约 + 已知文件集合校验，避免 Windows 上为每条链接触发 nt._getfinalpathname
+        if doc_rel_dir is not None:
+            rel_target = target_without_anchor.replace("\\", "/")
+            joined = f"{doc_rel_dir}/{rel_target}" if doc_rel_dir else rel_target
+            norm_rel = posixpath.normpath(joined)
+            if norm_rel != ".." and not norm_rel.startswith("../"):
+                if norm_rel == ".":
+                    is_valid = True
+                elif known_existing_rel_paths is not None and norm_rel in known_existing_rel_paths:
+                    is_valid = True
+                elif link_exists_cache is not None and norm_rel in link_exists_cache:
+                    is_valid = link_exists_cache[norm_rel]
+                else:
+                    is_valid = _safe_path_exists(root_resolved / norm_rel)
+                    if link_exists_cache is not None:
+                        link_exists_cache[norm_rel] = is_valid
+                links.append(ParsedLink(raw_target, "internal", norm_rel, is_valid))
+                continue
+
         try:
             resolved = (file_path.parent / target_without_anchor).resolve()
         except OSError:
@@ -432,7 +462,7 @@ def _extract_links(body: str, file_path: Path, repo_root: Path) -> list[ParsedLi
             continue
 
         try:
-            rel = resolved.relative_to(repo_root_resolved).as_posix()
+            rel = resolved.relative_to(root_resolved).as_posix()
             is_valid = _safe_path_exists(resolved)
             links.append(ParsedLink(raw_target, "internal", rel, is_valid))
         except ValueError:
@@ -461,12 +491,20 @@ def parse_markdown_file(
     config: ExpHubConfig,
     *,
     classification_overrides: dict[str, ClassificationOverride] | None = None,
+    repo_root_resolved: Path | None = None,
+    already_resolved: bool = False,
+    known_existing_rel_paths: set[str] | None = None,
+    link_exists_cache: dict[str, bool] | None = None,
 ) -> ParsedDocument:
     """Parse a single Markdown file using canonical_root > Frontmatter > manifest > aux > unclassified."""
     from exphub.core.classification import load_classification_manifest
 
-    resolved_file = file_path.resolve()
-    rel_path = to_posix_relpath(resolved_file, repo_root)
+    root_resolved = repo_root_resolved or repo_root.resolve()
+    resolved_file = file_path if already_resolved else file_path.resolve()
+    if already_resolved:
+        rel_path = resolved_file.relative_to(root_resolved).as_posix()
+    else:
+        rel_path = to_posix_relpath(resolved_file, root_resolved)
     content = read_markdown_text(resolved_file)
     content_hash = compute_content_hash(content)
     mtime = resolved_file.stat().st_mtime
@@ -498,7 +536,15 @@ def parse_markdown_file(
         if meta_tags not in tags:
             tags.append(meta_tags)
 
-    links = _extract_links(body, resolved_file, repo_root)
+    links = _extract_links(
+        body,
+        resolved_file,
+        repo_root,
+        rel_path=rel_path,
+        repo_root_resolved=root_resolved,
+        known_existing_rel_paths=known_existing_rel_paths,
+        link_exists_cache=link_exists_cache,
+    )
 
     return ParsedDocument(
         doc_id=rel_path,

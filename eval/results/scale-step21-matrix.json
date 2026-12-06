@@ -1,0 +1,3820 @@
+{
+  "timestamp_utc": "2026-12-06T10:54:09+00:00",
+  "tag": "step2.1-matrix-cache",
+  "model_name": "BAAI/bge-small-zh-v1.5",
+  "seed": 2026,
+  "real_embed_limit": 100,
+  "scale_order": [
+    "100",
+    "1000",
+    "5000"
+  ],
+  "scales": {
+    "100": {
+      "total_docs": 100,
+      "indexed_files": 109,
+      "fts_index_ms": 196.37,
+      "embedding_info": {
+        "embedding_coverage": "real_onnx_all",
+        "real_embedded_docs": 109,
+        "synthetic_scale_vectors": 0,
+        "embed_ms": 10405.55
+      },
+      "context_overhead": {
+        "baseline_best_io_rounds": 3,
+        "baseline_one_miss_io_rounds": 5,
+        "exphub_mcp_io_rounds": 2,
+        "baseline_best_avg_chars": 2846.44,
+        "exphub_avg_chars": 3332.88,
+        "baseline_best_avg_tokens": 1335.31,
+        "baseline_one_miss_avg_tokens": 2053.94,
+        "exphub_avg_tokens": 1491.44,
+        "token_saving_vs_best_pct": -11.7,
+        "token_saving_vs_one_miss_pct": 27.4
+      },
+      "modes": {
+        "fts_only": {
+          "mode": "fts_only",
+          "total_queries": 32,
+          "top1_acc": 1.0,
+          "top3_acc": 1.0,
+          "mrr_at_5": 1.0,
+          "avg_latency_ms": 3.06,
+          "p50_latency_ms": 3.13,
+          "p95_latency_ms": 3.98,
+          "by_doc_style": {
+            "long_h2_sections": {
+              "count": 8,
+              "top1_acc": 1.0,
+              "top3_acc": 1.0,
+              "mrr_at_5": 1.0,
+              "avg_latency_ms": 3.23,
+              "p95_latency_ms": 4.19
+            },
+            "long_h3_nested": {
+              "count": 8,
+              "top1_acc": 1.0,
+              "top3_acc": 1.0,
+              "mrr_at_5": 1.0,
+              "avg_latency_ms": 3.0,
+              "p95_latency_ms": 3.63
+            },
+            "long_headingless": {
+              "count": 8,
+              "top1_acc": 1.0,
+              "top3_acc": 1.0,
+              "mrr_at_5": 1.0,
+              "avg_latency_ms": 2.79,
+              "p95_latency_ms": 3.35
+            },
+            "short_structured": {
+              "count": 8,
+              "top1_acc": 1.0,
+              "top3_acc": 1.0,
+              "mrr_at_5": 1.0,
+              "avg_latency_ms": 3.21,
+              "p95_latency_ms": 3.91
+            }
+          },
+          "by_query_type": {
+            "cross_lingual": {
+              "count": 6,
+              "top1_acc": 1.0,
+              "top3_acc": 1.0,
+              "mrr_at_5": 1.0,
+              "avg_latency_ms": 2.53,
+              "p95_latency_ms": 2.98
+            },
+            "exact_lexical": {
+              "count": 3,
+              "top1_acc": 1.0,
+              "top3_acc": 1.0,
+              "mrr_at_5": 1.0,
+              "avg_latency_ms": 2.89,
+              "p95_latency_ms": 3.13
+            },
+            "long_tail_detail": {
+              "count": 15,
+              "top1_acc": 1.0,
+              "top3_acc": 1.0,
+              "mrr_at_5": 1.0,
+              "avg_latency_ms": 2.93,
+              "p95_latency_ms": 3.43
+            },
+            "paraphrase_semantic": {
+              "count": 8,
+              "top1_acc": 1.0,
+              "top3_acc": 1.0,
+              "mrr_at_5": 1.0,
+              "avg_latency_ms": 3.77,
+              "p95_latency_ms": 4.19
+            }
+          },
+          "per_query": [
+            {
+              "id": "S01",
+              "doc_style": "short_structured",
+              "query_type": "exact_lexical",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 3.13,
+              "top3_returned": [
+                "experiences/系统与环境/Windows下PowerShell执行策略受限导致脚本无法运行.md",
+                "experiences/网络与安全/healthcheck-0030.md",
+                "experiences/Agent协作/utf8-venv-0015.md"
+              ]
+            },
+            {
+              "id": "S02",
+              "doc_style": "short_structured",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 3.8,
+              "top3_returned": [
+                "experiences/系统与环境/Windows下PowerShell执行策略受限导致脚本无法运行.md",
+                "experiences/网络与安全/Docker容器访问宿主机本地服务连接被拒绝怎样排查.md",
+                "experiences/机器学习与算力/ONNXRuntime在CPU端推理内存持续攀升的排查与Arena调优.md"
+              ]
+            },
+            {
+              "id": "S03",
+              "doc_style": "short_structured",
+              "query_type": "exact_lexical",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 2.78,
+              "top3_returned": [
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md",
+                "experiences/后端与存储/Kafka消费者频繁Rebalance导致消息重复消费排查.md",
+                "experiences/机器学习与算力/分布式训练NCCL集合通信超时挂死的网络隔离排查笔记.md"
+              ]
+            },
+            {
+              "id": "S04",
+              "doc_style": "short_structured",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 2.57,
+              "top3_returned": [
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md",
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md",
+                "experiences/后端与存储/MySQL长事务导致Undo日志暴涨与磁盘打满的在线应急手册.md"
+              ]
+            },
+            {
+              "id": "S05",
+              "doc_style": "short_structured",
+              "query_type": "exact_lexical",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 2.76,
+              "top3_returned": [
+                "experiences/构建与CI/Git在Windows换行符CRLF导致Shell脚本在Linux报错.md",
+                "experiences/机器学习与算力/PyTorch数据加载多进程在Windows报BrokenPipeError怎样修复.md",
+                "experiences/系统与环境/Windows下PowerShell执行策略受限导致脚本无法运行.md"
+              ]
+            },
+            {
+              "id": "S06",
+              "doc_style": "short_structured",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 3.76,
+              "top3_returned": [
+                "experiences/构建与CI/Git在Windows换行符CRLF导致Shell脚本在Linux报错.md",
+                "experiences/前端与桌面/WebView2桌面客户端白屏与跨线程UI死锁排查实录.md",
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md"
+              ]
+            },
+            {
+              "id": "S07",
+              "doc_style": "short_structured",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 3.91,
+              "top3_returned": [
+                "experiences/网络与安全/Docker容器访问宿主机本地服务连接被拒绝怎样排查.md",
+                "experiences/前端与桌面/WebView2桌面客户端白屏与跨线程UI死锁排查实录.md",
+                "experiences/机器学习与算力/ONNXRuntime在CPU端推理内存持续攀升的排查与Arena调优.md"
+              ]
+            },
+            {
+              "id": "S08",
+              "doc_style": "short_structured",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 2.98,
+              "top3_returned": [
+                "experiences/机器学习与算力/PyTorch数据加载多进程在Windows报BrokenPipeError怎样修复.md",
+                "experiences/后端与存储/pr-checklist-0042.md",
+                "experiences/机器学习与算力/grad-scaler-0069.md"
+              ]
+            },
+            {
+              "id": "H2_01",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 1.64,
+              "top3_returned": [
+                "experiences/后端与存储/Redis集群主从切换后连接池超时与槽位迁移排查指南.md"
+              ]
+            },
+            {
+              "id": "H2_02",
+              "doc_style": "long_h2_sections",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 4.19,
+              "top3_returned": [
+                "experiences/后端与存储/Redis集群主从切换后连接池超时与槽位迁移排查指南.md",
+                "experiences/网络与安全/TLS双向认证证书链不完整导致Java客户端握手失败复盘.md",
+                "experiences/网络与安全/gRPC长连接经过四层负载均衡静默断开的保活配置指南.md"
+              ]
+            },
+            {
+              "id": "H2_03",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 3.4,
+              "top3_returned": [
+                "experiences/后端与存储/MySQL长事务导致Undo日志暴涨与磁盘打满的在线应急手册.md",
+                "experiences/后端与存储/Kafka消费者频繁Rebalance导致消息重复消费排查.md",
+                "experiences/网络与安全/Docker容器访问宿主机本地服务连接被拒绝怎样排查.md"
+              ]
+            },
+            {
+              "id": "H2_04",
+              "doc_style": "long_h2_sections",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 3.98,
+              "top3_returned": [
+                "experiences/后端与存储/MySQL长事务导致Undo日志暴涨与磁盘打满的在线应急手册.md",
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md",
+                "experiences/后端与存储/Elasticsearch分片不均衡与磁盘水印触发只读锁恢复笔记.md"
+              ]
+            },
+            {
+              "id": "H2_05",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 3.25,
+              "top3_returned": [
+                "experiences/构建与CI/Maven多模块构建出现依赖传递冲突与NoSuchMethodError排查.md",
+                "experiences/前端与桌面/WebView2桌面客户端白屏与跨线程UI死锁排查实录.md",
+                "experiences/系统与环境/Windows下PowerShell执行策略受限导致脚本无法运行.md"
+              ]
+            },
+            {
+              "id": "H2_06",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 3.43,
+              "top3_returned": [
+                "experiences/前端与桌面/WebView2桌面客户端白屏与跨线程UI死锁排查实录.md",
+                "experiences/机器学习与算力/分布式训练NCCL集合通信超时挂死的网络隔离排查笔记.md",
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md"
+              ]
+            },
+            {
+              "id": "H2_07",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 3.18,
+              "top3_returned": [
+                "experiences/机器学习与算力/ONNXRuntime在CPU端推理内存持续攀升的排查与Arena调优.md",
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md",
+                "experiences/后端与存储/Kafka消费者频繁Rebalance导致消息重复消费排查.md"
+              ]
+            },
+            {
+              "id": "H2_08",
+              "doc_style": "long_h2_sections",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 2.77,
+              "top3_returned": [
+                "experiences/机器学习与算力/ONNXRuntime在CPU端推理内存持续攀升的排查与Arena调优.md",
+                "experiences/Agent协作/healthcheck-0023.md",
+                "experiences/前端与桌面/healthcheck-0044.md"
+              ]
+            },
+            {
+              "id": "H3_01",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 2.44,
+              "top3_returned": [
+                "experiences/系统与环境/Nginx反向代理SSE流式接口被缓冲导致输出卡顿排查.md",
+                "experiences/前端与桌面/浏览器EventSource重连风暴与服务端连接泄漏复盘笔记.md",
+                "experiences/后端与存储/Redis集群主从切换后连接池超时与槽位迁移排查指南.md"
+              ]
+            },
+            {
+              "id": "H3_02",
+              "doc_style": "long_h3_nested",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 3.5,
+              "top3_returned": [
+                "experiences/系统与环境/Nginx反向代理SSE流式接口被缓冲导致输出卡顿排查.md",
+                "experiences/网络与安全/gRPC长连接经过四层负载均衡静默断开的保活配置指南.md",
+                "experiences/后端与存储/dns-ttl-0034.md"
+              ]
+            },
+            {
+              "id": "H3_03",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 3.33,
+              "top3_returned": [
+                "experiences/后端与存储/Kafka消费者频繁Rebalance导致消息重复消费排查.md",
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md",
+                "experiences/网络与安全/gRPC长连接经过四层负载均衡静默断开的保活配置指南.md"
+              ]
+            },
+            {
+              "id": "H3_04",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 3.07,
+              "top3_returned": [
+                "experiences/网络与安全/gRPC长连接经过四层负载均衡静默断开的保活配置指南.md",
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md",
+                "experiences/后端与存储/Kafka消费者频繁Rebalance导致消息重复消费排查.md"
+              ]
+            },
+            {
+              "id": "H3_05",
+              "doc_style": "long_h3_nested",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 3.63,
+              "top3_returned": [
+                "experiences/网络与安全/gRPC长连接经过四层负载均衡静默断开的保活配置指南.md",
+                "experiences/后端与存储/Redis集群主从切换后连接池超时与槽位迁移排查指南.md",
+                "experiences/后端与存储/Kafka消费者频繁Rebalance导致消息重复消费排查.md"
+              ]
+            },
+            {
+              "id": "H3_06",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 3.1,
+              "top3_returned": [
+                "experiences/Agent协作/多智能体MCP沙箱只读模式触发工具审批拦截的治理实践.md",
+                "experiences/后端与存储/Elasticsearch分片不均衡与磁盘水印触发只读锁恢复笔记.md",
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md"
+              ]
+            },
+            {
+              "id": "H3_07",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 3.02,
+              "top3_returned": [
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md",
+                "experiences/构建与CI/utf8-venv-0043.md",
+                "experiences/构建与CI/Git在Windows换行符CRLF导致Shell脚本在Linux报错.md"
+              ]
+            },
+            {
+              "id": "H3_08",
+              "doc_style": "long_h3_nested",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 1.94,
+              "top3_returned": [
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md",
+                "experiences/系统与环境/Nginx反向代理SSE流式接口被缓冲导致输出卡顿排查.md"
+              ]
+            },
+            {
+              "id": "HL_01",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 2.0,
+              "top3_returned": [
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md",
+                "experiences/前端与桌面/浏览器EventSource重连风暴与服务端连接泄漏复盘笔记.md",
+                "experiences/机器学习与算力/分布式训练NCCL集合通信超时挂死的网络隔离排查笔记.md"
+              ]
+            },
+            {
+              "id": "HL_02",
+              "doc_style": "long_headingless",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 3.35,
+              "top3_returned": [
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md",
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md",
+                "experiences/机器学习与算力/ONNXRuntime在CPU端推理内存持续攀升的排查与Arena调优.md"
+              ]
+            },
+            {
+              "id": "HL_03",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 3.27,
+              "top3_returned": [
+                "experiences/后端与存储/Elasticsearch分片不均衡与磁盘水印触发只读锁恢复笔记.md",
+                "experiences/Agent协作/多智能体MCP沙箱只读模式触发工具审批拦截的治理实践.md",
+                "experiences/机器学习与算力/PyTorch数据加载多进程在Windows报BrokenPipeError怎样修复.md"
+              ]
+            },
+            {
+              "id": "HL_04",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 2.26,
+              "top3_returned": [
+                "experiences/网络与安全/TLS双向认证证书链不完整导致Java客户端握手失败复盘.md",
+                "experiences/构建与CI/Git在Windows换行符CRLF导致Shell脚本在Linux报错.md",
+                "experiences/系统与环境/Nginx反向代理SSE流式接口被缓冲导致输出卡顿排查.md"
+              ]
+            },
+            {
+              "id": "HL_05",
+              "doc_style": "long_headingless",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 1.95,
+              "top3_returned": [
+                "experiences/网络与安全/TLS双向认证证书链不完整导致Java客户端握手失败复盘.md",
+                "experiences/构建与CI/Maven多模块构建出现依赖传递冲突与NoSuchMethodError排查.md",
+                "experiences/后端与存储/Redis集群主从切换后连接池超时与槽位迁移排查指南.md"
+              ]
+            },
+            {
+              "id": "HL_06",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 3.22,
+              "top3_returned": [
+                "experiences/前端与桌面/浏览器EventSource重连风暴与服务端连接泄漏复盘笔记.md",
+                "experiences/系统与环境/Nginx反向代理SSE流式接口被缓冲导致输出卡顿排查.md",
+                "experiences/网络与安全/TLS双向认证证书链不完整导致Java客户端握手失败复盘.md"
+              ]
+            },
+            {
+              "id": "HL_07",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 3.28,
+              "top3_returned": [
+                "experiences/机器学习与算力/分布式训练NCCL集合通信超时挂死的网络隔离排查笔记.md",
+                "experiences/网络与安全/Docker容器访问宿主机本地服务连接被拒绝怎样排查.md",
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md"
+              ]
+            },
+            {
+              "id": "HL_08",
+              "doc_style": "long_headingless",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 2.97,
+              "top3_returned": [
+                "experiences/机器学习与算力/分布式训练NCCL集合通信超时挂死的网络隔离排查笔记.md",
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md",
+                "experiences/网络与安全/Docker容器访问宿主机本地服务连接被拒绝怎样排查.md"
+              ]
+            }
+          ]
+        },
+        "vector_only": {
+          "mode": "vector_only",
+          "total_queries": 32,
+          "top1_acc": 0.5938,
+          "top3_acc": 0.6562,
+          "mrr_at_5": 0.6453,
+          "avg_latency_ms": 59.61,
+          "p50_latency_ms": 59.64,
+          "p95_latency_ms": 82.0,
+          "by_doc_style": {
+            "long_h2_sections": {
+              "count": 8,
+              "top1_acc": 0.25,
+              "top3_acc": 0.375,
+              "mrr_at_5": 0.3688,
+              "avg_latency_ms": 55.28,
+              "p95_latency_ms": 72.03
+            },
+            "long_h3_nested": {
+              "count": 8,
+              "top1_acc": 0.75,
+              "top3_acc": 0.875,
+              "mrr_at_5": 0.8125,
+              "avg_latency_ms": 56.64,
+              "p95_latency_ms": 70.71
+            },
+            "long_headingless": {
+              "count": 8,
+              "top1_acc": 0.5,
+              "top3_acc": 0.5,
+              "mrr_at_5": 0.525,
+              "avg_latency_ms": 68.5,
+              "p95_latency_ms": 94.89
+            },
+            "short_structured": {
+              "count": 8,
+              "top1_acc": 0.875,
+              "top3_acc": 0.875,
+              "mrr_at_5": 0.875,
+              "avg_latency_ms": 58.0,
+              "p95_latency_ms": 73.24
+            }
+          },
+          "by_query_type": {
+            "cross_lingual": {
+              "count": 6,
+              "top1_acc": 0.5,
+              "top3_acc": 0.5,
+              "mrr_at_5": 0.5,
+              "avg_latency_ms": 56.91,
+              "p95_latency_ms": 63.47
+            },
+            "exact_lexical": {
+              "count": 3,
+              "top1_acc": 0.6667,
+              "top3_acc": 0.6667,
+              "mrr_at_5": 0.6667,
+              "avg_latency_ms": 60.0,
+              "p95_latency_ms": 73.24
+            },
+            "long_tail_detail": {
+              "count": 15,
+              "top1_acc": 0.4667,
+              "top3_acc": 0.5333,
+              "mrr_at_5": 0.5433,
+              "avg_latency_ms": 58.98,
+              "p95_latency_ms": 82.0
+            },
+            "paraphrase_semantic": {
+              "count": 8,
+              "top1_acc": 0.875,
+              "top3_acc": 1.0,
+              "mrr_at_5": 0.9375,
+              "avg_latency_ms": 62.66,
+              "p95_latency_ms": 94.89
+            }
+          },
+          "per_query": [
+            {
+              "id": "S01",
+              "doc_style": "short_structured",
+              "query_type": "exact_lexical",
+              "rank": null,
+              "top1": false,
+              "top3": false,
+              "latency_ms": 40.54,
+              "top3_returned": [
+                "experiences/后端与存储/graceful-shutdown-0074.md",
+                "experiences/Agent协作/graceful-shutdown-0039.md",
+                "experiences/构建与CI/graceful-shutdown-0003.md"
+              ]
+            },
+            {
+              "id": "S02",
+              "doc_style": "short_structured",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 47.69,
+              "top3_returned": [
+                "experiences/系统与环境/Windows下PowerShell执行策略受限导致脚本无法运行.md",
+                "experiences/构建与CI/Git在Windows换行符CRLF导致Shell脚本在Linux报错.md",
+                "experiences/网络与安全/TLS双向认证证书链不完整导致Java客户端握手失败复盘.md"
+              ]
+            },
+            {
+              "id": "S03",
+              "doc_style": "short_structured",
+              "query_type": "exact_lexical",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 66.23,
+              "top3_returned": [
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md",
+                "experiences/构建与CI/Git在Windows换行符CRLF导致Shell脚本在Linux报错.md",
+                "experiences/后端与存储/Elasticsearch分片不均衡与磁盘水印触发只读锁恢复笔记.md"
+              ]
+            },
+            {
+              "id": "S04",
+              "doc_style": "short_structured",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 59.72,
+              "top3_returned": [
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md",
+                "experiences/构建与CI/Git在Windows换行符CRLF导致Shell脚本在Linux报错.md",
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md"
+              ]
+            },
+            {
+              "id": "S05",
+              "doc_style": "short_structured",
+              "query_type": "exact_lexical",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 73.24,
+              "top3_returned": [
+                "experiences/构建与CI/Git在Windows换行符CRLF导致Shell脚本在Linux报错.md",
+                "experiences/系统与环境/Windows下PowerShell执行策略受限导致脚本无法运行.md",
+                "experiences/文档与规范/utf8-venv-0072.md"
+              ]
+            },
+            {
+              "id": "S06",
+              "doc_style": "short_structured",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 58.21,
+              "top3_returned": [
+                "experiences/构建与CI/Git在Windows换行符CRLF导致Shell脚本在Linux报错.md",
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md",
+                "experiences/机器学习与算力/PyTorch数据加载多进程在Windows报BrokenPipeError怎样修复.md"
+              ]
+            },
+            {
+              "id": "S07",
+              "doc_style": "short_structured",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 69.37,
+              "top3_returned": [
+                "experiences/网络与安全/Docker容器访问宿主机本地服务连接被拒绝怎样排查.md",
+                "experiences/前端与桌面/WebView2桌面客户端白屏与跨线程UI死锁排查实录.md",
+                "experiences/前端与桌面/浏览器EventSource重连风暴与服务端连接泄漏复盘笔记.md"
+              ]
+            },
+            {
+              "id": "S08",
+              "doc_style": "short_structured",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 48.99,
+              "top3_returned": [
+                "experiences/机器学习与算力/PyTorch数据加载多进程在Windows报BrokenPipeError怎样修复.md",
+                "experiences/后端与存储/graceful-shutdown-0074.md",
+                "experiences/系统与环境/graceful-shutdown-0017.md"
+              ]
+            },
+            {
+              "id": "H2_01",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": null,
+              "top1": false,
+              "top3": false,
+              "latency_ms": 46.13,
+              "top3_returned": [
+                "experiences/后端与存储/graceful-shutdown-0074.md",
+                "experiences/文档与规范/graceful-shutdown-0032.md",
+                "experiences/机器学习与算力/graceful-shutdown-0053.md"
+              ]
+            },
+            {
+              "id": "H2_02",
+              "doc_style": "long_h2_sections",
+              "query_type": "paraphrase_semantic",
+              "rank": 2,
+              "top1": false,
+              "top3": true,
+              "latency_ms": 60.71,
+              "top3_returned": [
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md",
+                "experiences/后端与存储/Redis集群主从切换后连接池超时与槽位迁移排查指南.md",
+                "experiences/前端与桌面/浏览器EventSource重连风暴与服务端连接泄漏复盘笔记.md"
+              ]
+            },
+            {
+              "id": "H2_03",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": 4,
+              "top1": false,
+              "top3": false,
+              "latency_ms": 72.03,
+              "top3_returned": [
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md",
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md",
+                "experiences/后端与存储/Elasticsearch分片不均衡与磁盘水印触发只读锁恢复笔记.md"
+              ]
+            },
+            {
+              "id": "H2_04",
+              "doc_style": "long_h2_sections",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 53.57,
+              "top3_returned": [
+                "experiences/后端与存储/MySQL长事务导致Undo日志暴涨与磁盘打满的在线应急手册.md",
+                "experiences/后端与存储/autovacuum-0066.md",
+                "experiences/文档与规范/autovacuum-0024.md"
+              ]
+            },
+            {
+              "id": "H2_05",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": null,
+              "top1": false,
+              "top3": false,
+              "latency_ms": 59.64,
+              "top3_returned": [
+                "experiences/前端与桌面/utf8-venv-0036.md",
+                "experiences/文档与规范/utf8-venv-0072.md",
+                "experiences/Agent协作/utf8-venv-0015.md"
+              ]
+            },
+            {
+              "id": "H2_06",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": 5,
+              "top1": false,
+              "top3": false,
+              "latency_ms": 48.73,
+              "top3_returned": [
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md",
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md",
+                "experiences/后端与存储/utf8-venv-0050.md"
+              ]
+            },
+            {
+              "id": "H2_07",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 52.86,
+              "top3_returned": [
+                "experiences/机器学习与算力/ONNXRuntime在CPU端推理内存持续攀升的排查与Arena调优.md",
+                "experiences/后端与存储/autovacuum-0066.md",
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md"
+              ]
+            },
+            {
+              "id": "H2_08",
+              "doc_style": "long_h2_sections",
+              "query_type": "cross_lingual",
+              "rank": null,
+              "top1": false,
+              "top3": false,
+              "latency_ms": 48.61,
+              "top3_returned": [
+                "experiences/后端与存储/Elasticsearch分片不均衡与磁盘水印触发只读锁恢复笔记.md",
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md",
+                "experiences/机器学习与算力/dns-ttl-0077.md"
+              ]
+            },
+            {
+              "id": "H3_01",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": 2,
+              "top1": false,
+              "top3": true,
+              "latency_ms": 54.71,
+              "top3_returned": [
+                "experiences/构建与CI/chunk-hash-0075.md",
+                "experiences/系统与环境/Nginx反向代理SSE流式接口被缓冲导致输出卡顿排查.md",
+                "experiences/构建与CI/Git在Windows换行符CRLF导致Shell脚本在Linux报错.md"
+              ]
+            },
+            {
+              "id": "H3_02",
+              "doc_style": "long_h3_nested",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 46.09,
+              "top3_returned": [
+                "experiences/系统与环境/Nginx反向代理SSE流式接口被缓冲导致输出卡顿排查.md",
+                "experiences/前端与桌面/graceful-shutdown-0060.md",
+                "experiences/构建与CI/graceful-shutdown-0003.md"
+              ]
+            },
+            {
+              "id": "H3_03",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 52.63,
+              "top3_returned": [
+                "experiences/后端与存储/Kafka消费者频繁Rebalance导致消息重复消费排查.md",
+                "experiences/网络与安全/chunk-hash-0054.md",
+                "experiences/后端与存储/chunk-hash-0018.md"
+              ]
+            },
+            {
+              "id": "H3_04",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": null,
+              "top1": false,
+              "top3": false,
+              "latency_ms": 57.63,
+              "top3_returned": [
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md",
+                "experiences/机器学习与算力/dns-ttl-0077.md",
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md"
+              ]
+            },
+            {
+              "id": "H3_05",
+              "doc_style": "long_h3_nested",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 70.71,
+              "top3_returned": [
+                "experiences/网络与安全/gRPC长连接经过四层负载均衡静默断开的保活配置指南.md",
+                "experiences/前端与桌面/浏览器EventSource重连风暴与服务端连接泄漏复盘笔记.md",
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md"
+              ]
+            },
+            {
+              "id": "H3_06",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 67.75,
+              "top3_returned": [
+                "experiences/Agent协作/多智能体MCP沙箱只读模式触发工具审批拦截的治理实践.md",
+                "experiences/后端与存储/Elasticsearch分片不均衡与磁盘水印触发只读锁恢复笔记.md",
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md"
+              ]
+            },
+            {
+              "id": "H3_07",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 42.18,
+              "top3_returned": [
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md",
+                "experiences/机器学习与算力/ONNXRuntime在CPU端推理内存持续攀升的排查与Arena调优.md",
+                "experiences/前端与桌面/autovacuum-0052.md"
+              ]
+            },
+            {
+              "id": "H3_08",
+              "doc_style": "long_h3_nested",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 61.39,
+              "top3_returned": [
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md",
+                "experiences/网络与安全/chunk-hash-0054.md",
+                "experiences/构建与CI/chunk-hash-0075.md"
+              ]
+            },
+            {
+              "id": "HL_01",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 63.13,
+              "top3_returned": [
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md",
+                "experiences/机器学习与算力/graceful-shutdown-0053.md",
+                "experiences/后端与存储/graceful-shutdown-0074.md"
+              ]
+            },
+            {
+              "id": "HL_02",
+              "doc_style": "long_headingless",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 94.89,
+              "top3_returned": [
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md",
+                "experiences/系统与环境/Windows下PowerShell执行策略受限导致脚本无法运行.md",
+                "experiences/Agent协作/autovacuum-0031.md"
+              ]
+            },
+            {
+              "id": "HL_03",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 61.24,
+              "top3_returned": [
+                "experiences/后端与存储/Elasticsearch分片不均衡与磁盘水印触发只读锁恢复笔记.md",
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md",
+                "experiences/构建与CI/Git在Windows换行符CRLF导致Shell脚本在Linux报错.md"
+              ]
+            },
+            {
+              "id": "HL_04",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 62.13,
+              "top3_returned": [
+                "experiences/网络与安全/TLS双向认证证书链不完整导致Java客户端握手失败复盘.md",
+                "experiences/构建与CI/Git在Windows换行符CRLF导致Shell脚本在Linux报错.md",
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md"
+              ]
+            },
+            {
+              "id": "HL_05",
+              "doc_style": "long_headingless",
+              "query_type": "cross_lingual",
+              "rank": null,
+              "top1": false,
+              "top3": false,
+              "latency_ms": 59.25,
+              "top3_returned": [
+                "experiences/构建与CI/Git在Windows换行符CRLF导致Shell脚本在Linux报错.md",
+                "experiences/构建与CI/graceful-shutdown-0003.md",
+                "experiences/构建与CI/chunk-hash-0075.md"
+              ]
+            },
+            {
+              "id": "HL_06",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": 5,
+              "top1": false,
+              "top3": false,
+              "latency_ms": 61.9,
+              "top3_returned": [
+                "experiences/机器学习与算力/dns-ttl-0077.md",
+                "experiences/前端与桌面/dns-ttl-0020.md",
+                "experiences/文档与规范/dns-ttl-0056.md"
+              ]
+            },
+            {
+              "id": "HL_07",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": null,
+              "top1": false,
+              "top3": false,
+              "latency_ms": 82.0,
+              "top3_returned": [
+                "experiences/网络与安全/Docker容器访问宿主机本地服务连接被拒绝怎样排查.md",
+                "experiences/前端与桌面/utf8-venv-0036.md",
+                "experiences/Agent协作/dns-ttl-0063.md"
+              ]
+            },
+            {
+              "id": "HL_08",
+              "doc_style": "long_headingless",
+              "query_type": "cross_lingual",
+              "rank": null,
+              "top1": false,
+              "top3": false,
+              "latency_ms": 63.47,
+              "top3_returned": [
+                "experiences/后端与存储/utf8-venv-0050.md",
+                "experiences/机器学习与算力/utf8-venv-0029.md",
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md"
+              ]
+            }
+          ]
+        },
+        "hybrid_local": {
+          "mode": "hybrid_local",
+          "total_queries": 32,
+          "top1_acc": 0.8125,
+          "top3_acc": 0.8438,
+          "mrr_at_5": 0.8484,
+          "avg_latency_ms": 76.08,
+          "p50_latency_ms": 73.2,
+          "p95_latency_ms": 103.6,
+          "by_doc_style": {
+            "long_h2_sections": {
+              "count": 8,
+              "top1_acc": 0.75,
+              "top3_acc": 0.875,
+              "mrr_at_5": 0.8125,
+              "avg_latency_ms": 83.76,
+              "p95_latency_ms": 114.69
+            },
+            "long_h3_nested": {
+              "count": 8,
+              "top1_acc": 0.875,
+              "top3_acc": 0.875,
+              "mrr_at_5": 0.9,
+              "avg_latency_ms": 85.08,
+              "p95_latency_ms": 103.6
+            },
+            "long_headingless": {
+              "count": 8,
+              "top1_acc": 0.75,
+              "top3_acc": 0.75,
+              "mrr_at_5": 0.775,
+              "avg_latency_ms": 65.77,
+              "p95_latency_ms": 89.06
+            },
+            "short_structured": {
+              "count": 8,
+              "top1_acc": 0.875,
+              "top3_acc": 0.875,
+              "mrr_at_5": 0.9062,
+              "avg_latency_ms": 69.7,
+              "p95_latency_ms": 88.06
+            }
+          },
+          "by_query_type": {
+            "cross_lingual": {
+              "count": 6,
+              "top1_acc": 0.6667,
+              "top3_acc": 0.6667,
+              "mrr_at_5": 0.7,
+              "avg_latency_ms": 62.38,
+              "p95_latency_ms": 76.39
+            },
+            "exact_lexical": {
+              "count": 3,
+              "top1_acc": 0.6667,
+              "top3_acc": 0.6667,
+              "mrr_at_5": 0.75,
+              "avg_latency_ms": 59.85,
+              "p95_latency_ms": 71.71
+            },
+            "long_tail_detail": {
+              "count": 15,
+              "top1_acc": 0.8,
+              "top3_acc": 0.8667,
+              "mrr_at_5": 0.8467,
+              "avg_latency_ms": 78.82,
+              "p95_latency_ms": 114.69
+            },
+            "paraphrase_semantic": {
+              "count": 8,
+              "top1_acc": 1.0,
+              "top3_acc": 1.0,
+              "mrr_at_5": 1.0,
+              "avg_latency_ms": 87.28,
+              "p95_latency_ms": 103.6
+            }
+          },
+          "per_query": [
+            {
+              "id": "S01",
+              "doc_style": "short_structured",
+              "query_type": "exact_lexical",
+              "rank": 4,
+              "top1": false,
+              "top3": false,
+              "latency_ms": 54.14,
+              "top3_returned": [
+                "experiences/机器学习与算力/graceful-shutdown-0053.md",
+                "experiences/Agent协作/utf8-venv-0015.md",
+                "experiences/文档与规范/utf8-venv-0072.md"
+              ]
+            },
+            {
+              "id": "S02",
+              "doc_style": "short_structured",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 88.06,
+              "top3_returned": [
+                "experiences/系统与环境/Windows下PowerShell执行策略受限导致脚本无法运行.md",
+                "experiences/网络与安全/chunk-hash-0054.md",
+                "experiences/构建与CI/Git在Windows换行符CRLF导致Shell脚本在Linux报错.md"
+              ]
+            },
+            {
+              "id": "S03",
+              "doc_style": "short_structured",
+              "query_type": "exact_lexical",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 53.71,
+              "top3_returned": [
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md",
+                "experiences/机器学习与算力/分布式训练NCCL集合通信超时挂死的网络隔离排查笔记.md",
+                "experiences/构建与CI/graceful-shutdown-0003.md"
+              ]
+            },
+            {
+              "id": "S04",
+              "doc_style": "short_structured",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 65.55,
+              "top3_returned": [
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md",
+                "experiences/构建与CI/graceful-shutdown-0003.md",
+                "experiences/Agent协作/graceful-shutdown-0039.md"
+              ]
+            },
+            {
+              "id": "S05",
+              "doc_style": "short_structured",
+              "query_type": "exact_lexical",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 71.71,
+              "top3_returned": [
+                "experiences/构建与CI/Git在Windows换行符CRLF导致Shell脚本在Linux报错.md",
+                "experiences/系统与环境/Windows下PowerShell执行策略受限导致脚本无法运行.md",
+                "experiences/机器学习与算力/PyTorch数据加载多进程在Windows报BrokenPipeError怎样修复.md"
+              ]
+            },
+            {
+              "id": "S06",
+              "doc_style": "short_structured",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 87.79,
+              "top3_returned": [
+                "experiences/构建与CI/Git在Windows换行符CRLF导致Shell脚本在Linux报错.md",
+                "experiences/机器学习与算力/PyTorch数据加载多进程在Windows报BrokenPipeError怎样修复.md",
+                "experiences/网络与安全/TLS双向认证证书链不完整导致Java客户端握手失败复盘.md"
+              ]
+            },
+            {
+              "id": "S07",
+              "doc_style": "short_structured",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 63.43,
+              "top3_returned": [
+                "experiences/网络与安全/Docker容器访问宿主机本地服务连接被拒绝怎样排查.md",
+                "experiences/前端与桌面/WebView2桌面客户端白屏与跨线程UI死锁排查实录.md",
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md"
+              ]
+            },
+            {
+              "id": "S08",
+              "doc_style": "short_structured",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 73.2,
+              "top3_returned": [
+                "experiences/机器学习与算力/PyTorch数据加载多进程在Windows报BrokenPipeError怎样修复.md",
+                "experiences/后端与存储/grad-scaler-0026.md",
+                "experiences/系统与环境/graceful-shutdown-0017.md"
+              ]
+            },
+            {
+              "id": "H2_01",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 65.53,
+              "top3_returned": [
+                "experiences/后端与存储/Redis集群主从切换后连接池超时与槽位迁移排查指南.md",
+                "experiences/后端与存储/graceful-shutdown-0074.md",
+                "experiences/文档与规范/graceful-shutdown-0032.md"
+              ]
+            },
+            {
+              "id": "H2_02",
+              "doc_style": "long_h2_sections",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 63.48,
+              "top3_returned": [
+                "experiences/后端与存储/Redis集群主从切换后连接池超时与槽位迁移排查指南.md",
+                "experiences/网络与安全/TLS双向认证证书链不完整导致Java客户端握手失败复盘.md",
+                "experiences/前端与桌面/浏览器EventSource重连风暴与服务端连接泄漏复盘笔记.md"
+              ]
+            },
+            {
+              "id": "H2_03",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 94.8,
+              "top3_returned": [
+                "experiences/后端与存储/MySQL长事务导致Undo日志暴涨与磁盘打满的在线应急手册.md",
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md",
+                "experiences/后端与存储/Elasticsearch分片不均衡与磁盘水印触发只读锁恢复笔记.md"
+              ]
+            },
+            {
+              "id": "H2_04",
+              "doc_style": "long_h2_sections",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 102.5,
+              "top3_returned": [
+                "experiences/后端与存储/MySQL长事务导致Undo日志暴涨与磁盘打满的在线应急手册.md",
+                "experiences/后端与存储/Elasticsearch分片不均衡与磁盘水印触发只读锁恢复笔记.md",
+                "experiences/系统与环境/autovacuum-0009.md"
+              ]
+            },
+            {
+              "id": "H2_05",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 65.99,
+              "top3_returned": [
+                "experiences/构建与CI/Maven多模块构建出现依赖传递冲突与NoSuchMethodError排查.md",
+                "experiences/文档与规范/utf8-venv-0072.md",
+                "experiences/系统与环境/utf8-venv-0057.md"
+              ]
+            },
+            {
+              "id": "H2_06",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": 2,
+              "top1": false,
+              "top3": true,
+              "latency_ms": 86.69,
+              "top3_returned": [
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md",
+                "experiences/前端与桌面/WebView2桌面客户端白屏与跨线程UI死锁排查实录.md",
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md"
+              ]
+            },
+            {
+              "id": "H2_07",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 114.69,
+              "top3_returned": [
+                "experiences/机器学习与算力/ONNXRuntime在CPU端推理内存持续攀升的排查与Arena调优.md",
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md",
+                "experiences/Agent协作/chunk-hash-0047.md"
+              ]
+            },
+            {
+              "id": "H2_08",
+              "doc_style": "long_h2_sections",
+              "query_type": "cross_lingual",
+              "rank": null,
+              "top1": false,
+              "top3": false,
+              "latency_ms": 76.39,
+              "top3_returned": [
+                "experiences/系统与环境/dns-ttl-0041.md",
+                "experiences/前端与桌面/dns-ttl-0020.md",
+                "experiences/机器学习与算力/dns-ttl-0077.md"
+              ]
+            },
+            {
+              "id": "H3_01",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 98.89,
+              "top3_returned": [
+                "experiences/系统与环境/Nginx反向代理SSE流式接口被缓冲导致输出卡顿排查.md",
+                "experiences/构建与CI/chunk-hash-0075.md",
+                "experiences/前端与桌面/浏览器EventSource重连风暴与服务端连接泄漏复盘笔记.md"
+              ]
+            },
+            {
+              "id": "H3_02",
+              "doc_style": "long_h3_nested",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 102.71,
+              "top3_returned": [
+                "experiences/系统与环境/Nginx反向代理SSE流式接口被缓冲导致输出卡顿排查.md",
+                "experiences/前端与桌面/grad-scaler-0012.md",
+                "experiences/机器学习与算力/ONNXRuntime在CPU端推理内存持续攀升的排查与Arena调优.md"
+              ]
+            },
+            {
+              "id": "H3_03",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 76.61,
+              "top3_returned": [
+                "experiences/后端与存储/Kafka消费者频繁Rebalance导致消息重复消费排查.md",
+                "experiences/后端与存储/MySQL长事务导致Undo日志暴涨与磁盘打满的在线应急手册.md",
+                "experiences/网络与安全/gRPC长连接经过四层负载均衡静默断开的保活配置指南.md"
+              ]
+            },
+            {
+              "id": "H3_04",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": 5,
+              "top1": false,
+              "top3": false,
+              "latency_ms": 93.35,
+              "top3_returned": [
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md",
+                "experiences/机器学习与算力/分布式训练NCCL集合通信超时挂死的网络隔离排查笔记.md",
+                "experiences/后端与存储/dns-ttl-0034.md"
+              ]
+            },
+            {
+              "id": "H3_05",
+              "doc_style": "long_h3_nested",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 103.6,
+              "top3_returned": [
+                "experiences/网络与安全/gRPC长连接经过四层负载均衡静默断开的保活配置指南.md",
+                "experiences/前端与桌面/浏览器EventSource重连风暴与服务端连接泄漏复盘笔记.md",
+                "experiences/网络与安全/TLS双向认证证书链不完整导致Java客户端握手失败复盘.md"
+              ]
+            },
+            {
+              "id": "H3_06",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 84.2,
+              "top3_returned": [
+                "experiences/Agent协作/多智能体MCP沙箱只读模式触发工具审批拦截的治理实践.md",
+                "experiences/后端与存储/Elasticsearch分片不均衡与磁盘水印触发只读锁恢复笔记.md",
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md"
+              ]
+            },
+            {
+              "id": "H3_07",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 57.76,
+              "top3_returned": [
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md",
+                "experiences/机器学习与算力/ONNXRuntime在CPU端推理内存持续攀升的排查与Arena调优.md",
+                "experiences/构建与CI/autovacuum-0059.md"
+              ]
+            },
+            {
+              "id": "H3_08",
+              "doc_style": "long_h3_nested",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 63.51,
+              "top3_returned": [
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md",
+                "experiences/系统与环境/Nginx反向代理SSE流式接口被缓冲导致输出卡顿排查.md",
+                "experiences/网络与安全/chunk-hash-0054.md"
+              ]
+            },
+            {
+              "id": "HL_01",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 89.06,
+              "top3_returned": [
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md",
+                "experiences/前端与桌面/浏览器EventSource重连风暴与服务端连接泄漏复盘笔记.md",
+                "experiences/机器学习与算力/graceful-shutdown-0053.md"
+              ]
+            },
+            {
+              "id": "HL_02",
+              "doc_style": "long_headingless",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 86.71,
+              "top3_returned": [
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md",
+                "experiences/系统与环境/Windows下PowerShell执行策略受限导致脚本无法运行.md",
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md"
+              ]
+            },
+            {
+              "id": "HL_03",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 66.79,
+              "top3_returned": [
+                "experiences/后端与存储/Elasticsearch分片不均衡与磁盘水印触发只读锁恢复笔记.md",
+                "experiences/Agent协作/多智能体MCP沙箱只读模式触发工具审批拦截的治理实践.md",
+                "experiences/机器学习与算力/PyTorch数据加载多进程在Windows报BrokenPipeError怎样修复.md"
+              ]
+            },
+            {
+              "id": "HL_04",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 47.7,
+              "top3_returned": [
+                "experiences/网络与安全/TLS双向认证证书链不完整导致Java客户端握手失败复盘.md",
+                "experiences/构建与CI/Git在Windows换行符CRLF导致Shell脚本在Linux报错.md",
+                "experiences/系统与环境/Nginx反向代理SSE流式接口被缓冲导致输出卡顿排查.md"
+              ]
+            },
+            {
+              "id": "HL_05",
+              "doc_style": "long_headingless",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 40.93,
+              "top3_returned": [
+                "experiences/网络与安全/TLS双向认证证书链不完整导致Java客户端握手失败复盘.md",
+                "experiences/构建与CI/Git在Windows换行符CRLF导致Shell脚本在Linux报错.md",
+                "experiences/构建与CI/graceful-shutdown-0003.md"
+              ]
+            },
+            {
+              "id": "HL_06",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 81.69,
+              "top3_returned": [
+                "experiences/前端与桌面/浏览器EventSource重连风暴与服务端连接泄漏复盘笔记.md",
+                "experiences/前端与桌面/dns-ttl-0020.md",
+                "experiences/机器学习与算力/dns-ttl-0077.md"
+              ]
+            },
+            {
+              "id": "HL_07",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": null,
+              "top1": false,
+              "top3": false,
+              "latency_ms": 58.52,
+              "top3_returned": [
+                "experiences/网络与安全/Docker容器访问宿主机本地服务连接被拒绝怎样排查.md",
+                "experiences/后端与存储/utf8-venv-0050.md",
+                "experiences/前端与桌面/utf8-venv-0036.md"
+              ]
+            },
+            {
+              "id": "HL_08",
+              "doc_style": "long_headingless",
+              "query_type": "cross_lingual",
+              "rank": 5,
+              "top1": false,
+              "top3": false,
+              "latency_ms": 54.73,
+              "top3_returned": [
+                "experiences/前端与桌面/graceful-shutdown-0060.md",
+                "experiences/网络与安全/utf8-venv-0022.md",
+                "experiences/网络与安全/chunk-hash-0054.md"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "1000": {
+      "total_docs": 1000,
+      "indexed_files": 1009,
+      "fts_index_ms": 2929.43,
+      "embedding_info": {
+        "embedding_coverage": "real_first_100_plus_synthetic_scale_900",
+        "real_embedded_docs": 100,
+        "synthetic_scale_vectors": 900,
+        "embed_ms": 5393.45,
+        "vector_dim": 512
+      },
+      "context_overhead": {
+        "baseline_best_io_rounds": 3,
+        "baseline_one_miss_io_rounds": 5,
+        "exphub_mcp_io_rounds": 2,
+        "baseline_best_avg_chars": 9361.72,
+        "exphub_avg_chars": 3441.97,
+        "baseline_best_avg_tokens": 3569.0,
+        "baseline_one_miss_avg_tokens": 6516.25,
+        "exphub_avg_tokens": 1539.16,
+        "token_saving_vs_best_pct": 56.9,
+        "token_saving_vs_one_miss_pct": 76.4
+      },
+      "modes": {
+        "fts_only": {
+          "mode": "fts_only",
+          "total_queries": 32,
+          "top1_acc": 1.0,
+          "top3_acc": 1.0,
+          "mrr_at_5": 1.0,
+          "avg_latency_ms": 9.5,
+          "p50_latency_ms": 9.29,
+          "p95_latency_ms": 15.43,
+          "by_doc_style": {
+            "long_h2_sections": {
+              "count": 8,
+              "top1_acc": 1.0,
+              "top3_acc": 1.0,
+              "mrr_at_5": 1.0,
+              "avg_latency_ms": 9.97,
+              "p95_latency_ms": 15.43
+            },
+            "long_h3_nested": {
+              "count": 8,
+              "top1_acc": 1.0,
+              "top3_acc": 1.0,
+              "mrr_at_5": 1.0,
+              "avg_latency_ms": 8.93,
+              "p95_latency_ms": 12.09
+            },
+            "long_headingless": {
+              "count": 8,
+              "top1_acc": 1.0,
+              "top3_acc": 1.0,
+              "mrr_at_5": 1.0,
+              "avg_latency_ms": 8.16,
+              "p95_latency_ms": 11.33
+            },
+            "short_structured": {
+              "count": 8,
+              "top1_acc": 1.0,
+              "top3_acc": 1.0,
+              "mrr_at_5": 1.0,
+              "avg_latency_ms": 10.94,
+              "p95_latency_ms": 15.92
+            }
+          },
+          "by_query_type": {
+            "cross_lingual": {
+              "count": 6,
+              "top1_acc": 1.0,
+              "top3_acc": 1.0,
+              "mrr_at_5": 1.0,
+              "avg_latency_ms": 6.75,
+              "p95_latency_ms": 9.03
+            },
+            "exact_lexical": {
+              "count": 3,
+              "top1_acc": 1.0,
+              "top3_acc": 1.0,
+              "mrr_at_5": 1.0,
+              "avg_latency_ms": 9.44,
+              "p95_latency_ms": 10.88
+            },
+            "long_tail_detail": {
+              "count": 15,
+              "top1_acc": 1.0,
+              "top3_acc": 1.0,
+              "mrr_at_5": 1.0,
+              "avg_latency_ms": 8.41,
+              "p95_latency_ms": 10.98
+            },
+            "paraphrase_semantic": {
+              "count": 8,
+              "top1_acc": 1.0,
+              "top3_acc": 1.0,
+              "mrr_at_5": 1.0,
+              "avg_latency_ms": 13.64,
+              "p95_latency_ms": 15.92
+            }
+          },
+          "per_query": [
+            {
+              "id": "S01",
+              "doc_style": "short_structured",
+              "query_type": "exact_lexical",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 10.88,
+              "top3_returned": [
+                "experiences/系统与环境/Windows下PowerShell执行策略受限导致脚本无法运行.md",
+                "experiences/Agent协作/healthcheck-0855.md",
+                "experiences/Agent协作/dns-ttl-0831.md"
+              ]
+            },
+            {
+              "id": "S02",
+              "doc_style": "short_structured",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 15.92,
+              "top3_returned": [
+                "experiences/系统与环境/Windows下PowerShell执行策略受限导致脚本无法运行.md",
+                "experiences/网络与安全/Docker容器访问宿主机本地服务连接被拒绝怎样排查.md",
+                "experiences/机器学习与算力/ONNXRuntime在CPU端推理内存持续攀升的排查与Arena调优.md"
+              ]
+            },
+            {
+              "id": "S03",
+              "doc_style": "short_structured",
+              "query_type": "exact_lexical",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 9.07,
+              "top3_returned": [
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md",
+                "experiences/后端与存储/Kafka消费者频繁Rebalance导致消息重复消费排查.md",
+                "experiences/机器学习与算力/分布式训练NCCL集合通信超时挂死的网络隔离排查笔记.md"
+              ]
+            },
+            {
+              "id": "S04",
+              "doc_style": "short_structured",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 6.91,
+              "top3_returned": [
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md",
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md",
+                "experiences/后端与存储/MySQL长事务导致Undo日志暴涨与磁盘打满的在线应急手册.md"
+              ]
+            },
+            {
+              "id": "S05",
+              "doc_style": "short_structured",
+              "query_type": "exact_lexical",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 8.38,
+              "top3_returned": [
+                "experiences/构建与CI/Git在Windows换行符CRLF导致Shell脚本在Linux报错.md",
+                "experiences/后端与存储/Kafka消费者频繁Rebalance导致消息重复消费排查.md",
+                "experiences/机器学习与算力/PyTorch数据加载多进程在Windows报BrokenPipeError怎样修复.md"
+              ]
+            },
+            {
+              "id": "S06",
+              "doc_style": "short_structured",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 12.66,
+              "top3_returned": [
+                "experiences/构建与CI/Git在Windows换行符CRLF导致Shell脚本在Linux报错.md",
+                "experiences/前端与桌面/WebView2桌面客户端白屏与跨线程UI死锁排查实录.md",
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md"
+              ]
+            },
+            {
+              "id": "S07",
+              "doc_style": "short_structured",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 14.63,
+              "top3_returned": [
+                "experiences/网络与安全/Docker容器访问宿主机本地服务连接被拒绝怎样排查.md",
+                "experiences/前端与桌面/WebView2桌面客户端白屏与跨线程UI死锁排查实录.md",
+                "experiences/机器学习与算力/ONNXRuntime在CPU端推理内存持续攀升的排查与Arena调优.md"
+              ]
+            },
+            {
+              "id": "S08",
+              "doc_style": "short_structured",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 9.03,
+              "top3_returned": [
+                "experiences/机器学习与算力/PyTorch数据加载多进程在Windows报BrokenPipeError怎样修复.md",
+                "experiences/系统与环境/Nginx反向代理SSE流式接口被缓冲导致输出卡顿排查.md",
+                "experiences/构建与CI/healthcheck-0435.md"
+              ]
+            },
+            {
+              "id": "H2_01",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 3.6,
+              "top3_returned": [
+                "experiences/后端与存储/Redis集群主从切换后连接池超时与槽位迁移排查指南.md"
+              ]
+            },
+            {
+              "id": "H2_02",
+              "doc_style": "long_h2_sections",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 15.43,
+              "top3_returned": [
+                "experiences/后端与存储/Redis集群主从切换后连接池超时与槽位迁移排查指南.md",
+                "experiences/网络与安全/TLS双向认证证书链不完整导致Java客户端握手失败复盘.md",
+                "experiences/网络与安全/gRPC长连接经过四层负载均衡静默断开的保活配置指南.md"
+              ]
+            },
+            {
+              "id": "H2_03",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 9.66,
+              "top3_returned": [
+                "experiences/后端与存储/MySQL长事务导致Undo日志暴涨与磁盘打满的在线应急手册.md",
+                "experiences/后端与存储/Kafka消费者频繁Rebalance导致消息重复消费排查.md",
+                "experiences/网络与安全/Docker容器访问宿主机本地服务连接被拒绝怎样排查.md"
+              ]
+            },
+            {
+              "id": "H2_04",
+              "doc_style": "long_h2_sections",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 15.17,
+              "top3_returned": [
+                "experiences/后端与存储/MySQL长事务导致Undo日志暴涨与磁盘打满的在线应急手册.md",
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md",
+                "experiences/后端与存储/Elasticsearch分片不均衡与磁盘水印触发只读锁恢复笔记.md"
+              ]
+            },
+            {
+              "id": "H2_05",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 9.94,
+              "top3_returned": [
+                "experiences/构建与CI/Maven多模块构建出现依赖传递冲突与NoSuchMethodError排查.md",
+                "experiences/系统与环境/Windows下PowerShell执行策略受限导致脚本无法运行.md",
+                "experiences/前端与桌面/WebView2桌面客户端白屏与跨线程UI死锁排查实录.md"
+              ]
+            },
+            {
+              "id": "H2_06",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 9.52,
+              "top3_returned": [
+                "experiences/前端与桌面/WebView2桌面客户端白屏与跨线程UI死锁排查实录.md",
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md",
+                "experiences/机器学习与算力/分布式训练NCCL集合通信超时挂死的网络隔离排查笔记.md"
+              ]
+            },
+            {
+              "id": "H2_07",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 9.29,
+              "top3_returned": [
+                "experiences/机器学习与算力/ONNXRuntime在CPU端推理内存持续攀升的排查与Arena调优.md",
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md",
+                "experiences/后端与存储/Kafka消费者频繁Rebalance导致消息重复消费排查.md"
+              ]
+            },
+            {
+              "id": "H2_08",
+              "doc_style": "long_h2_sections",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 7.16,
+              "top3_returned": [
+                "experiences/机器学习与算力/ONNXRuntime在CPU端推理内存持续攀升的排查与Arena调优.md",
+                "experiences/Agent协作/healthcheck-0023.md",
+                "experiences/Agent协作/healthcheck-0215.md"
+              ]
+            },
+            {
+              "id": "H3_01",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 5.83,
+              "top3_returned": [
+                "experiences/系统与环境/Nginx反向代理SSE流式接口被缓冲导致输出卡顿排查.md",
+                "experiences/前端与桌面/浏览器EventSource重连风暴与服务端连接泄漏复盘笔记.md",
+                "experiences/后端与存储/Redis集群主从切换后连接池超时与槽位迁移排查指南.md"
+              ]
+            },
+            {
+              "id": "H3_02",
+              "doc_style": "long_h3_nested",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 11.88,
+              "top3_returned": [
+                "experiences/系统与环境/Nginx反向代理SSE流式接口被缓冲导致输出卡顿排查.md",
+                "experiences/网络与安全/gRPC长连接经过四层负载均衡静默断开的保活配置指南.md",
+                "experiences/机器学习与算力/ONNXRuntime在CPU端推理内存持续攀升的排查与Arena调优.md"
+              ]
+            },
+            {
+              "id": "H3_03",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 10.98,
+              "top3_returned": [
+                "experiences/后端与存储/Kafka消费者频繁Rebalance导致消息重复消费排查.md",
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md",
+                "experiences/网络与安全/gRPC长连接经过四层负载均衡静默断开的保活配置指南.md"
+              ]
+            },
+            {
+              "id": "H3_04",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 7.77,
+              "top3_returned": [
+                "experiences/网络与安全/gRPC长连接经过四层负载均衡静默断开的保活配置指南.md",
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md",
+                "experiences/后端与存储/Kafka消费者频繁Rebalance导致消息重复消费排查.md"
+              ]
+            },
+            {
+              "id": "H3_05",
+              "doc_style": "long_h3_nested",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 12.09,
+              "top3_returned": [
+                "experiences/网络与安全/gRPC长连接经过四层负载均衡静默断开的保活配置指南.md",
+                "experiences/后端与存储/Redis集群主从切换后连接池超时与槽位迁移排查指南.md",
+                "experiences/后端与存储/Kafka消费者频繁Rebalance导致消息重复消费排查.md"
+              ]
+            },
+            {
+              "id": "H3_06",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 8.19,
+              "top3_returned": [
+                "experiences/Agent协作/多智能体MCP沙箱只读模式触发工具审批拦截的治理实践.md",
+                "experiences/后端与存储/Elasticsearch分片不均衡与磁盘水印触发只读锁恢复笔记.md",
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md"
+              ]
+            },
+            {
+              "id": "H3_07",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 10.64,
+              "top3_returned": [
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md",
+                "experiences/构建与CI/utf8-venv-0107.md",
+                "experiences/构建与CI/utf8-venv-0299.md"
+              ]
+            },
+            {
+              "id": "H3_08",
+              "doc_style": "long_h3_nested",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 4.08,
+              "top3_returned": [
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md",
+                "experiences/系统与环境/Nginx反向代理SSE流式接口被缓冲导致输出卡顿排查.md"
+              ]
+            },
+            {
+              "id": "HL_01",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 4.88,
+              "top3_returned": [
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md",
+                "experiences/前端与桌面/浏览器EventSource重连风暴与服务端连接泄漏复盘笔记.md",
+                "experiences/机器学习与算力/分布式训练NCCL集合通信超时挂死的网络隔离排查笔记.md"
+              ]
+            },
+            {
+              "id": "HL_02",
+              "doc_style": "long_headingless",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 11.33,
+              "top3_returned": [
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md",
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md",
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md"
+              ]
+            },
+            {
+              "id": "HL_03",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 10.82,
+              "top3_returned": [
+                "experiences/后端与存储/Elasticsearch分片不均衡与磁盘水印触发只读锁恢复笔记.md",
+                "experiences/Agent协作/多智能体MCP沙箱只读模式触发工具审批拦截的治理实践.md",
+                "experiences/Agent协作/autovacuum-0095.md"
+              ]
+            },
+            {
+              "id": "HL_04",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 6.38,
+              "top3_returned": [
+                "experiences/网络与安全/TLS双向认证证书链不完整导致Java客户端握手失败复盘.md",
+                "experiences/构建与CI/Git在Windows换行符CRLF导致Shell脚本在Linux报错.md",
+                "experiences/系统与环境/Nginx反向代理SSE流式接口被缓冲导致输出卡顿排查.md"
+              ]
+            },
+            {
+              "id": "HL_05",
+              "doc_style": "long_headingless",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 5.53,
+              "top3_returned": [
+                "experiences/网络与安全/TLS双向认证证书链不完整导致Java客户端握手失败复盘.md",
+                "experiences/构建与CI/Maven多模块构建出现依赖传递冲突与NoSuchMethodError排查.md",
+                "experiences/后端与存储/Redis集群主从切换后连接池超时与槽位迁移排查指南.md"
+              ]
+            },
+            {
+              "id": "HL_06",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 10.76,
+              "top3_returned": [
+                "experiences/前端与桌面/浏览器EventSource重连风暴与服务端连接泄漏复盘笔记.md",
+                "experiences/系统与环境/Nginx反向代理SSE流式接口被缓冲导致输出卡顿排查.md",
+                "experiences/网络与安全/TLS双向认证证书链不完整导致Java客户端握手失败复盘.md"
+              ]
+            },
+            {
+              "id": "HL_07",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 7.84,
+              "top3_returned": [
+                "experiences/机器学习与算力/分布式训练NCCL集合通信超时挂死的网络隔离排查笔记.md",
+                "experiences/网络与安全/Docker容器访问宿主机本地服务连接被拒绝怎样排查.md",
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md"
+              ]
+            },
+            {
+              "id": "HL_08",
+              "doc_style": "long_headingless",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 7.77,
+              "top3_returned": [
+                "experiences/机器学习与算力/分布式训练NCCL集合通信超时挂死的网络隔离排查笔记.md",
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md",
+                "experiences/网络与安全/Docker容器访问宿主机本地服务连接被拒绝怎样排查.md"
+              ]
+            }
+          ]
+        },
+        "hybrid_local": {
+          "mode": "hybrid_local",
+          "total_queries": 32,
+          "top1_acc": 0.8125,
+          "top3_acc": 0.9375,
+          "mrr_at_5": 0.8823,
+          "avg_latency_ms": 91.29,
+          "p50_latency_ms": 87.83,
+          "p95_latency_ms": 124.99,
+          "by_doc_style": {
+            "long_h2_sections": {
+              "count": 8,
+              "top1_acc": 0.75,
+              "top3_acc": 0.875,
+              "mrr_at_5": 0.8375,
+              "avg_latency_ms": 92.72,
+              "p95_latency_ms": 124.99
+            },
+            "long_h3_nested": {
+              "count": 8,
+              "top1_acc": 0.875,
+              "top3_acc": 0.875,
+              "mrr_at_5": 0.9,
+              "avg_latency_ms": 84.78,
+              "p95_latency_ms": 95.34
+            },
+            "long_headingless": {
+              "count": 8,
+              "top1_acc": 0.75,
+              "top3_acc": 1.0,
+              "mrr_at_5": 0.8542,
+              "avg_latency_ms": 79.43,
+              "p95_latency_ms": 105.3
+            },
+            "short_structured": {
+              "count": 8,
+              "top1_acc": 0.875,
+              "top3_acc": 1.0,
+              "mrr_at_5": 0.9375,
+              "avg_latency_ms": 108.23,
+              "p95_latency_ms": 276.65
+            }
+          },
+          "by_query_type": {
+            "cross_lingual": {
+              "count": 6,
+              "top1_acc": 0.6667,
+              "top3_acc": 0.8333,
+              "mrr_at_5": 0.7833,
+              "avg_latency_ms": 65.73,
+              "p95_latency_ms": 79.01
+            },
+            "exact_lexical": {
+              "count": 3,
+              "top1_acc": 0.6667,
+              "top3_acc": 1.0,
+              "mrr_at_5": 0.8333,
+              "avg_latency_ms": 143.3,
+              "p95_latency_ms": 276.65
+            },
+            "long_tail_detail": {
+              "count": 15,
+              "top1_acc": 0.8,
+              "top3_acc": 0.9333,
+              "mrr_at_5": 0.8689,
+              "avg_latency_ms": 85.23,
+              "p95_latency_ms": 116.02
+            },
+            "paraphrase_semantic": {
+              "count": 8,
+              "top1_acc": 1.0,
+              "top3_acc": 1.0,
+              "mrr_at_5": 1.0,
+              "avg_latency_ms": 102.32,
+              "p95_latency_ms": 124.99
+            }
+          },
+          "per_query": [
+            {
+              "id": "S01",
+              "doc_style": "short_structured",
+              "query_type": "exact_lexical",
+              "rank": 2,
+              "top1": false,
+              "top3": true,
+              "latency_ms": 276.65,
+              "top3_returned": [
+                "experiences/Agent协作/graceful-shutdown-0807.md",
+                "experiences/系统与环境/Windows下PowerShell执行策略受限导致脚本无法运行.md",
+                "experiences/Agent协作/graceful-shutdown-0615.md"
+              ]
+            },
+            {
+              "id": "S02",
+              "doc_style": "short_structured",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 92.8,
+              "top3_returned": [
+                "experiences/系统与环境/Windows下PowerShell执行策略受限导致脚本无法运行.md",
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md",
+                "experiences/机器学习与算力/ONNXRuntime在CPU端推理内存持续攀升的排查与Arena调优.md"
+              ]
+            },
+            {
+              "id": "S03",
+              "doc_style": "short_structured",
+              "query_type": "exact_lexical",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 57.61,
+              "top3_returned": [
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md",
+                "experiences/机器学习与算力/分布式训练NCCL集合通信超时挂死的网络隔离排查笔记.md",
+                "experiences/网络与安全/gRPC长连接经过四层负载均衡静默断开的保活配置指南.md"
+              ]
+            },
+            {
+              "id": "S04",
+              "doc_style": "short_structured",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 53.96,
+              "top3_returned": [
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md",
+                "experiences/后端与存储/MySQL长事务导致Undo日志暴涨与磁盘打满的在线应急手册.md",
+                "experiences/Agent协作/graceful-shutdown-0423.md"
+              ]
+            },
+            {
+              "id": "S05",
+              "doc_style": "short_structured",
+              "query_type": "exact_lexical",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 95.63,
+              "top3_returned": [
+                "experiences/构建与CI/Git在Windows换行符CRLF导致Shell脚本在Linux报错.md",
+                "experiences/系统与环境/Windows下PowerShell执行策略受限导致脚本无法运行.md",
+                "experiences/机器学习与算力/PyTorch数据加载多进程在Windows报BrokenPipeError怎样修复.md"
+              ]
+            },
+            {
+              "id": "S06",
+              "doc_style": "short_structured",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 98.01,
+              "top3_returned": [
+                "experiences/构建与CI/Git在Windows换行符CRLF导致Shell脚本在Linux报错.md",
+                "experiences/机器学习与算力/PyTorch数据加载多进程在Windows报BrokenPipeError怎样修复.md",
+                "experiences/网络与安全/TLS双向认证证书链不完整导致Java客户端握手失败复盘.md"
+              ]
+            },
+            {
+              "id": "S07",
+              "doc_style": "short_structured",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 112.14,
+              "top3_returned": [
+                "experiences/网络与安全/Docker容器访问宿主机本地服务连接被拒绝怎样排查.md",
+                "experiences/前端与桌面/WebView2桌面客户端白屏与跨线程UI死锁排查实录.md",
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md"
+              ]
+            },
+            {
+              "id": "S08",
+              "doc_style": "short_structured",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 79.01,
+              "top3_returned": [
+                "experiences/机器学习与算力/PyTorch数据加载多进程在Windows报BrokenPipeError怎样修复.md",
+                "experiences/系统与环境/Nginx反向代理SSE流式接口被缓冲导致输出卡顿排查.md",
+                "experiences/Agent协作/graceful-shutdown-0551.md"
+              ]
+            },
+            {
+              "id": "H2_01",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 52.81,
+              "top3_returned": [
+                "experiences/后端与存储/Redis集群主从切换后连接池超时与槽位迁移排查指南.md",
+                "experiences/Agent协作/graceful-shutdown-0551.md",
+                "experiences/Agent协作/graceful-shutdown-0807.md"
+              ]
+            },
+            {
+              "id": "H2_02",
+              "doc_style": "long_h2_sections",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 124.99,
+              "top3_returned": [
+                "experiences/后端与存储/Redis集群主从切换后连接池超时与槽位迁移排查指南.md",
+                "experiences/网络与安全/TLS双向认证证书链不完整导致Java客户端握手失败复盘.md",
+                "experiences/前端与桌面/浏览器EventSource重连风暴与服务端连接泄漏复盘笔记.md"
+              ]
+            },
+            {
+              "id": "H2_03",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 116.02,
+              "top3_returned": [
+                "experiences/后端与存储/MySQL长事务导致Undo日志暴涨与磁盘打满的在线应急手册.md",
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md",
+                "experiences/后端与存储/Elasticsearch分片不均衡与磁盘水印触发只读锁恢复笔记.md"
+              ]
+            },
+            {
+              "id": "H2_04",
+              "doc_style": "long_h2_sections",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 98.41,
+              "top3_returned": [
+                "experiences/后端与存储/MySQL长事务导致Undo日志暴涨与磁盘打满的在线应急手册.md",
+                "experiences/后端与存储/Elasticsearch分片不均衡与磁盘水印触发只读锁恢复笔记.md",
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md"
+              ]
+            },
+            {
+              "id": "H2_05",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 89.27,
+              "top3_returned": [
+                "experiences/构建与CI/Maven多模块构建出现依赖传递冲突与NoSuchMethodError排查.md",
+                "experiences/系统与环境/Windows下PowerShell执行策略受限导致脚本无法运行.md",
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md"
+              ]
+            },
+            {
+              "id": "H2_06",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": 2,
+              "top1": false,
+              "top3": true,
+              "latency_ms": 97.65,
+              "top3_returned": [
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md",
+                "experiences/前端与桌面/WebView2桌面客户端白屏与跨线程UI死锁排查实录.md",
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md"
+              ]
+            },
+            {
+              "id": "H2_07",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 96.11,
+              "top3_returned": [
+                "experiences/机器学习与算力/ONNXRuntime在CPU端推理内存持续攀升的排查与Arena调优.md",
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md",
+                "experiences/Agent协作/chunk-hash-0687.md"
+              ]
+            },
+            {
+              "id": "H2_08",
+              "doc_style": "long_h2_sections",
+              "query_type": "cross_lingual",
+              "rank": 5,
+              "top1": false,
+              "top3": false,
+              "latency_ms": 66.53,
+              "top3_returned": [
+                "experiences/Agent协作/dns-ttl-0383.md",
+                "experiences/Agent协作/dns-ttl-0191.md",
+                "experiences/Agent协作/dns-ttl-0767.md"
+              ]
+            },
+            {
+              "id": "H3_01",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 78.45,
+              "top3_returned": [
+                "experiences/系统与环境/Nginx反向代理SSE流式接口被缓冲导致输出卡顿排查.md",
+                "experiences/构建与CI/Git在Windows换行符CRLF导致Shell脚本在Linux报错.md",
+                "experiences/前端与桌面/浏览器EventSource重连风暴与服务端连接泄漏复盘笔记.md"
+              ]
+            },
+            {
+              "id": "H3_02",
+              "doc_style": "long_h3_nested",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 91.56,
+              "top3_returned": [
+                "experiences/系统与环境/Nginx反向代理SSE流式接口被缓冲导致输出卡顿排查.md",
+                "experiences/机器学习与算力/ONNXRuntime在CPU端推理内存持续攀升的排查与Arena调优.md",
+                "experiences/网络与安全/gRPC长连接经过四层负载均衡静默断开的保活配置指南.md"
+              ]
+            },
+            {
+              "id": "H3_03",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 78.52,
+              "top3_returned": [
+                "experiences/后端与存储/Kafka消费者频繁Rebalance导致消息重复消费排查.md",
+                "experiences/后端与存储/MySQL长事务导致Undo日志暴涨与磁盘打满的在线应急手册.md",
+                "experiences/网络与安全/gRPC长连接经过四层负载均衡静默断开的保活配置指南.md"
+              ]
+            },
+            {
+              "id": "H3_04",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": 5,
+              "top1": false,
+              "top3": false,
+              "latency_ms": 94.51,
+              "top3_returned": [
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md",
+                "experiences/机器学习与算力/分布式训练NCCL集合通信超时挂死的网络隔离排查笔记.md",
+                "experiences/Agent协作/dns-ttl-0127.md"
+              ]
+            },
+            {
+              "id": "H3_05",
+              "doc_style": "long_h3_nested",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 95.34,
+              "top3_returned": [
+                "experiences/网络与安全/gRPC长连接经过四层负载均衡静默断开的保活配置指南.md",
+                "experiences/前端与桌面/浏览器EventSource重连风暴与服务端连接泄漏复盘笔记.md",
+                "experiences/网络与安全/TLS双向认证证书链不完整导致Java客户端握手失败复盘.md"
+              ]
+            },
+            {
+              "id": "H3_06",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 82.13,
+              "top3_returned": [
+                "experiences/Agent协作/多智能体MCP沙箱只读模式触发工具审批拦截的治理实践.md",
+                "experiences/后端与存储/Elasticsearch分片不均衡与磁盘水印触发只读锁恢复笔记.md",
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md"
+              ]
+            },
+            {
+              "id": "H3_07",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 87.41,
+              "top3_returned": [
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md",
+                "experiences/机器学习与算力/ONNXRuntime在CPU端推理内存持续攀升的排查与Arena调优.md",
+                "experiences/构建与CI/utf8-venv-0107.md"
+              ]
+            },
+            {
+              "id": "H3_08",
+              "doc_style": "long_h3_nested",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 70.29,
+              "top3_returned": [
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md",
+                "experiences/系统与环境/Nginx反向代理SSE流式接口被缓冲导致输出卡顿排查.md",
+                "experiences/Agent协作/chunk-hash-0495.md"
+              ]
+            },
+            {
+              "id": "HL_01",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 71.82,
+              "top3_returned": [
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md",
+                "experiences/前端与桌面/浏览器EventSource重连风暴与服务端连接泄漏复盘笔记.md",
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md"
+              ]
+            },
+            {
+              "id": "HL_02",
+              "doc_style": "long_headingless",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 105.3,
+              "top3_returned": [
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md",
+                "experiences/系统与环境/Windows下PowerShell执行策略受限导致脚本无法运行.md",
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md"
+              ]
+            },
+            {
+              "id": "HL_03",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 73.04,
+              "top3_returned": [
+                "experiences/后端与存储/Elasticsearch分片不均衡与磁盘水印触发只读锁恢复笔记.md",
+                "experiences/Agent协作/多智能体MCP沙箱只读模式触发工具审批拦截的治理实践.md",
+                "experiences/机器学习与算力/PyTorch数据加载多进程在Windows报BrokenPipeError怎样修复.md"
+              ]
+            },
+            {
+              "id": "HL_04",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 87.83,
+              "top3_returned": [
+                "experiences/网络与安全/TLS双向认证证书链不完整导致Java客户端握手失败复盘.md",
+                "experiences/构建与CI/Git在Windows换行符CRLF导致Shell脚本在Linux报错.md",
+                "experiences/系统与环境/Nginx反向代理SSE流式接口被缓冲导致输出卡顿排查.md"
+              ]
+            },
+            {
+              "id": "HL_05",
+              "doc_style": "long_headingless",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 63.14,
+              "top3_returned": [
+                "experiences/网络与安全/TLS双向认证证书链不完整导致Java客户端握手失败复盘.md",
+                "experiences/构建与CI/Git在Windows换行符CRLF导致Shell脚本在Linux报错.md",
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md"
+              ]
+            },
+            {
+              "id": "HL_06",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 79.64,
+              "top3_returned": [
+                "experiences/前端与桌面/浏览器EventSource重连风暴与服务端连接泄漏复盘笔记.md",
+                "experiences/Agent协作/dns-ttl-0511.md",
+                "experiences/Agent协作/dns-ttl-0127.md"
+              ]
+            },
+            {
+              "id": "HL_07",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": 3,
+              "top1": false,
+              "top3": true,
+              "latency_ms": 93.18,
+              "top3_returned": [
+                "experiences/网络与安全/Docker容器访问宿主机本地服务连接被拒绝怎样排查.md",
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md",
+                "experiences/机器学习与算力/分布式训练NCCL集合通信超时挂死的网络隔离排查笔记.md"
+              ]
+            },
+            {
+              "id": "HL_08",
+              "doc_style": "long_headingless",
+              "query_type": "cross_lingual",
+              "rank": 2,
+              "top1": false,
+              "top3": true,
+              "latency_ms": 61.48,
+              "top3_returned": [
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md",
+                "experiences/机器学习与算力/分布式训练NCCL集合通信超时挂死的网络隔离排查笔记.md",
+                "experiences/Agent协作/chunk-hash-0431.md"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "5000": {
+      "total_docs": 5000,
+      "indexed_files": 5009,
+      "fts_index_ms": 13411.52,
+      "embedding_info": {
+        "embedding_coverage": "real_first_100_plus_synthetic_scale_4900",
+        "real_embedded_docs": 100,
+        "synthetic_scale_vectors": 4900,
+        "embed_ms": 6366.39,
+        "vector_dim": 512
+      },
+      "context_overhead": {
+        "baseline_best_io_rounds": 3,
+        "baseline_one_miss_io_rounds": 5,
+        "exphub_mcp_io_rounds": 2,
+        "baseline_best_avg_chars": 38232.91,
+        "exphub_avg_chars": 3566.62,
+        "baseline_best_avg_tokens": 13481.31,
+        "baseline_one_miss_avg_tokens": 26340.97,
+        "exphub_avg_tokens": 1621.0,
+        "token_saving_vs_best_pct": 88.0,
+        "token_saving_vs_one_miss_pct": 93.8
+      },
+      "modes": {
+        "fts_only": {
+          "mode": "fts_only",
+          "total_queries": 32,
+          "top1_acc": 1.0,
+          "top3_acc": 1.0,
+          "mrr_at_5": 1.0,
+          "avg_latency_ms": 18.86,
+          "p50_latency_ms": 17.17,
+          "p95_latency_ms": 36.66,
+          "by_doc_style": {
+            "long_h2_sections": {
+              "count": 8,
+              "top1_acc": 1.0,
+              "top3_acc": 1.0,
+              "mrr_at_5": 1.0,
+              "avg_latency_ms": 21.03,
+              "p95_latency_ms": 37.82
+            },
+            "long_h3_nested": {
+              "count": 8,
+              "top1_acc": 1.0,
+              "top3_acc": 1.0,
+              "mrr_at_5": 1.0,
+              "avg_latency_ms": 20.21,
+              "p95_latency_ms": 32.1
+            },
+            "long_headingless": {
+              "count": 8,
+              "top1_acc": 1.0,
+              "top3_acc": 1.0,
+              "mrr_at_5": 1.0,
+              "avg_latency_ms": 13.48,
+              "p95_latency_ms": 24.69
+            },
+            "short_structured": {
+              "count": 8,
+              "top1_acc": 1.0,
+              "top3_acc": 1.0,
+              "mrr_at_5": 1.0,
+              "avg_latency_ms": 20.71,
+              "p95_latency_ms": 34.06
+            }
+          },
+          "by_query_type": {
+            "cross_lingual": {
+              "count": 6,
+              "top1_acc": 1.0,
+              "top3_acc": 1.0,
+              "mrr_at_5": 1.0,
+              "avg_latency_ms": 10.85,
+              "p95_latency_ms": 16.67
+            },
+            "exact_lexical": {
+              "count": 3,
+              "top1_acc": 1.0,
+              "top3_acc": 1.0,
+              "mrr_at_5": 1.0,
+              "avg_latency_ms": 13.68,
+              "p95_latency_ms": 14.43
+            },
+            "long_tail_detail": {
+              "count": 15,
+              "top1_acc": 1.0,
+              "top3_acc": 1.0,
+              "mrr_at_5": 1.0,
+              "avg_latency_ms": 16.17,
+              "p95_latency_ms": 32.1
+            },
+            "paraphrase_semantic": {
+              "count": 8,
+              "top1_acc": 1.0,
+              "top3_acc": 1.0,
+              "mrr_at_5": 1.0,
+              "avg_latency_ms": 31.85,
+              "p95_latency_ms": 37.82
+            }
+          },
+          "per_query": [
+            {
+              "id": "S01",
+              "doc_style": "short_structured",
+              "query_type": "exact_lexical",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 14.43,
+              "top3_returned": [
+                "experiences/系统与环境/Windows下PowerShell执行策略受限导致脚本无法运行.md",
+                "experiences/Agent协作/healthcheck-0855.md",
+                "experiences/Agent协作/healthcheck-2583.md"
+              ]
+            },
+            {
+              "id": "S02",
+              "doc_style": "short_structured",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 34.06,
+              "top3_returned": [
+                "experiences/系统与环境/Windows下PowerShell执行策略受限导致脚本无法运行.md",
+                "experiences/网络与安全/Docker容器访问宿主机本地服务连接被拒绝怎样排查.md",
+                "experiences/机器学习与算力/PyTorch数据加载多进程在Windows报BrokenPipeError怎样修复.md"
+              ]
+            },
+            {
+              "id": "S03",
+              "doc_style": "short_structured",
+              "query_type": "exact_lexical",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 14.25,
+              "top3_returned": [
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md",
+                "experiences/后端与存储/Kafka消费者频繁Rebalance导致消息重复消费排查.md",
+                "experiences/机器学习与算力/分布式训练NCCL集合通信超时挂死的网络隔离排查笔记.md"
+              ]
+            },
+            {
+              "id": "S04",
+              "doc_style": "short_structured",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 11.22,
+              "top3_returned": [
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md",
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md",
+                "experiences/后端与存储/MySQL长事务导致Undo日志暴涨与磁盘打满的在线应急手册.md"
+              ]
+            },
+            {
+              "id": "S05",
+              "doc_style": "short_structured",
+              "query_type": "exact_lexical",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 12.35,
+              "top3_returned": [
+                "experiences/构建与CI/Git在Windows换行符CRLF导致Shell脚本在Linux报错.md",
+                "experiences/后端与存储/Kafka消费者频繁Rebalance导致消息重复消费排查.md",
+                "experiences/机器学习与算力/PyTorch数据加载多进程在Windows报BrokenPipeError怎样修复.md"
+              ]
+            },
+            {
+              "id": "S06",
+              "doc_style": "short_structured",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 31.64,
+              "top3_returned": [
+                "experiences/构建与CI/Git在Windows换行符CRLF导致Shell脚本在Linux报错.md",
+                "experiences/前端与桌面/WebView2桌面客户端白屏与跨线程UI死锁排查实录.md",
+                "experiences/文档与规范/healthcheck-2000.md"
+              ]
+            },
+            {
+              "id": "S07",
+              "doc_style": "short_structured",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 31.09,
+              "top3_returned": [
+                "experiences/网络与安全/Docker容器访问宿主机本地服务连接被拒绝怎样排查.md",
+                "experiences/前端与桌面/WebView2桌面客户端白屏与跨线程UI死锁排查实录.md",
+                "experiences/机器学习与算力/ONNXRuntime在CPU端推理内存持续攀升的排查与Arena调优.md"
+              ]
+            },
+            {
+              "id": "S08",
+              "doc_style": "short_structured",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 16.67,
+              "top3_returned": [
+                "experiences/机器学习与算力/PyTorch数据加载多进程在Windows报BrokenPipeError怎样修复.md",
+                "experiences/系统与环境/Nginx反向代理SSE流式接口被缓冲导致输出卡顿排查.md",
+                "experiences/构建与CI/healthcheck-0435.md"
+              ]
+            },
+            {
+              "id": "H2_01",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 3.72,
+              "top3_returned": [
+                "experiences/后端与存储/Redis集群主从切换后连接池超时与槽位迁移排查指南.md"
+              ]
+            },
+            {
+              "id": "H2_02",
+              "doc_style": "long_h2_sections",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 37.82,
+              "top3_returned": [
+                "experiences/后端与存储/Redis集群主从切换后连接池超时与槽位迁移排查指南.md",
+                "experiences/网络与安全/TLS双向认证证书链不完整导致Java客户端握手失败复盘.md",
+                "experiences/网络与安全/gRPC长连接经过四层负载均衡静默断开的保活配置指南.md"
+              ]
+            },
+            {
+              "id": "H2_03",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 17.17,
+              "top3_returned": [
+                "experiences/后端与存储/MySQL长事务导致Undo日志暴涨与磁盘打满的在线应急手册.md",
+                "experiences/后端与存储/Kafka消费者频繁Rebalance导致消息重复消费排查.md",
+                "experiences/网络与安全/Docker容器访问宿主机本地服务连接被拒绝怎样排查.md"
+              ]
+            },
+            {
+              "id": "H2_04",
+              "doc_style": "long_h2_sections",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 36.66,
+              "top3_returned": [
+                "experiences/后端与存储/MySQL长事务导致Undo日志暴涨与磁盘打满的在线应急手册.md",
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md",
+                "experiences/后端与存储/Elasticsearch分片不均衡与磁盘水印触发只读锁恢复笔记.md"
+              ]
+            },
+            {
+              "id": "H2_05",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 23.9,
+              "top3_returned": [
+                "experiences/构建与CI/Maven多模块构建出现依赖传递冲突与NoSuchMethodError排查.md",
+                "experiences/系统与环境/Windows下PowerShell执行策略受限导致脚本无法运行.md",
+                "experiences/前端与桌面/WebView2桌面客户端白屏与跨线程UI死锁排查实录.md"
+              ]
+            },
+            {
+              "id": "H2_06",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 17.82,
+              "top3_returned": [
+                "experiences/前端与桌面/WebView2桌面客户端白屏与跨线程UI死锁排查实录.md",
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md",
+                "experiences/网络与安全/gRPC长连接经过四层负载均衡静默断开的保活配置指南.md"
+              ]
+            },
+            {
+              "id": "H2_07",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 17.37,
+              "top3_returned": [
+                "experiences/机器学习与算力/ONNXRuntime在CPU端推理内存持续攀升的排查与Arena调优.md",
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md",
+                "experiences/后端与存储/Kafka消费者频繁Rebalance导致消息重复消费排查.md"
+              ]
+            },
+            {
+              "id": "H2_08",
+              "doc_style": "long_h2_sections",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 13.75,
+              "top3_returned": [
+                "experiences/机器学习与算力/ONNXRuntime在CPU端推理内存持续攀升的排查与Arena调优.md",
+                "experiences/Agent协作/healthcheck-0023.md",
+                "experiences/Agent协作/healthcheck-0215.md"
+              ]
+            },
+            {
+              "id": "H3_01",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 7.62,
+              "top3_returned": [
+                "experiences/系统与环境/Nginx反向代理SSE流式接口被缓冲导致输出卡顿排查.md",
+                "experiences/前端与桌面/浏览器EventSource重连风暴与服务端连接泄漏复盘笔记.md",
+                "experiences/后端与存储/Redis集群主从切换后连接池超时与槽位迁移排查指南.md"
+              ]
+            },
+            {
+              "id": "H3_02",
+              "doc_style": "long_h3_nested",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 29.74,
+              "top3_returned": [
+                "experiences/系统与环境/Nginx反向代理SSE流式接口被缓冲导致输出卡顿排查.md",
+                "experiences/网络与安全/gRPC长连接经过四层负载均衡静默断开的保活配置指南.md",
+                "experiences/机器学习与算力/ONNXRuntime在CPU端推理内存持续攀升的排查与Arena调优.md"
+              ]
+            },
+            {
+              "id": "H3_03",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 32.1,
+              "top3_returned": [
+                "experiences/后端与存储/Kafka消费者频繁Rebalance导致消息重复消费排查.md",
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md",
+                "experiences/网络与安全/gRPC长连接经过四层负载均衡静默断开的保活配置指南.md"
+              ]
+            },
+            {
+              "id": "H3_04",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 16.26,
+              "top3_returned": [
+                "experiences/网络与安全/gRPC长连接经过四层负载均衡静默断开的保活配置指南.md",
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md",
+                "experiences/后端与存储/Kafka消费者频繁Rebalance导致消息重复消费排查.md"
+              ]
+            },
+            {
+              "id": "H3_05",
+              "doc_style": "long_h3_nested",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 29.12,
+              "top3_returned": [
+                "experiences/网络与安全/gRPC长连接经过四层负载均衡静默断开的保活配置指南.md",
+                "experiences/后端与存储/Redis集群主从切换后连接池超时与槽位迁移排查指南.md",
+                "experiences/网络与安全/TLS双向认证证书链不完整导致Java客户端握手失败复盘.md"
+              ]
+            },
+            {
+              "id": "H3_06",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 19.67,
+              "top3_returned": [
+                "experiences/Agent协作/多智能体MCP沙箱只读模式触发工具审批拦截的治理实践.md",
+                "experiences/后端与存储/Elasticsearch分片不均衡与磁盘水印触发只读锁恢复笔记.md",
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md"
+              ]
+            },
+            {
+              "id": "H3_07",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 21.66,
+              "top3_returned": [
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md",
+                "experiences/构建与CI/utf8-venv-0107.md",
+                "experiences/构建与CI/utf8-venv-0299.md"
+              ]
+            },
+            {
+              "id": "H3_08",
+              "doc_style": "long_h3_nested",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 5.54,
+              "top3_returned": [
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md",
+                "experiences/系统与环境/Nginx反向代理SSE流式接口被缓冲导致输出卡顿排查.md"
+              ]
+            },
+            {
+              "id": "HL_01",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 6.81,
+              "top3_returned": [
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md",
+                "experiences/前端与桌面/浏览器EventSource重连风暴与服务端连接泄漏复盘笔记.md",
+                "experiences/机器学习与算力/分布式训练NCCL集合通信超时挂死的网络隔离排查笔记.md"
+              ]
+            },
+            {
+              "id": "HL_02",
+              "doc_style": "long_headingless",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 24.69,
+              "top3_returned": [
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md",
+                "experiences/文档与规范/pr-checklist-1024.md",
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md"
+              ]
+            },
+            {
+              "id": "HL_03",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 17.83,
+              "top3_returned": [
+                "experiences/后端与存储/Elasticsearch分片不均衡与磁盘水印触发只读锁恢复笔记.md",
+                "experiences/Agent协作/多智能体MCP沙箱只读模式触发工具审批拦截的治理实践.md",
+                "experiences/机器学习与算力/PyTorch数据加载多进程在Windows报BrokenPipeError怎样修复.md"
+              ]
+            },
+            {
+              "id": "HL_04",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 6.9,
+              "top3_returned": [
+                "experiences/网络与安全/TLS双向认证证书链不完整导致Java客户端握手失败复盘.md",
+                "experiences/构建与CI/Git在Windows换行符CRLF导致Shell脚本在Linux报错.md",
+                "experiences/系统与环境/Nginx反向代理SSE流式接口被缓冲导致输出卡顿排查.md"
+              ]
+            },
+            {
+              "id": "HL_05",
+              "doc_style": "long_headingless",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 5.48,
+              "top3_returned": [
+                "experiences/网络与安全/TLS双向认证证书链不完整导致Java客户端握手失败复盘.md",
+                "experiences/构建与CI/Maven多模块构建出现依赖传递冲突与NoSuchMethodError排查.md",
+                "experiences/后端与存储/Redis集群主从切换后连接池超时与槽位迁移排查指南.md"
+              ]
+            },
+            {
+              "id": "HL_06",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 21.26,
+              "top3_returned": [
+                "experiences/前端与桌面/浏览器EventSource重连风暴与服务端连接泄漏复盘笔记.md",
+                "experiences/系统与环境/Nginx反向代理SSE流式接口被缓冲导致输出卡顿排查.md",
+                "experiences/网络与安全/TLS双向认证证书链不完整导致Java客户端握手失败复盘.md"
+              ]
+            },
+            {
+              "id": "HL_07",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 12.45,
+              "top3_returned": [
+                "experiences/机器学习与算力/分布式训练NCCL集合通信超时挂死的网络隔离排查笔记.md",
+                "experiences/网络与安全/Docker容器访问宿主机本地服务连接被拒绝怎样排查.md",
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md"
+              ]
+            },
+            {
+              "id": "HL_08",
+              "doc_style": "long_headingless",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 12.46,
+              "top3_returned": [
+                "experiences/机器学习与算力/分布式训练NCCL集合通信超时挂死的网络隔离排查笔记.md",
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md",
+                "experiences/网络与安全/Docker容器访问宿主机本地服务连接被拒绝怎样排查.md"
+              ]
+            }
+          ]
+        },
+        "hybrid_local": {
+          "mode": "hybrid_local",
+          "total_queries": 32,
+          "top1_acc": 0.9062,
+          "top3_acc": 1.0,
+          "mrr_at_5": 0.9427,
+          "avg_latency_ms": 134.17,
+          "p50_latency_ms": 110.84,
+          "p95_latency_ms": 152.76,
+          "by_doc_style": {
+            "long_h2_sections": {
+              "count": 8,
+              "top1_acc": 0.875,
+              "top3_acc": 1.0,
+              "mrr_at_5": 0.9375,
+              "avg_latency_ms": 115.3,
+              "p95_latency_ms": 148.77
+            },
+            "long_h3_nested": {
+              "count": 8,
+              "top1_acc": 0.875,
+              "top3_acc": 1.0,
+              "mrr_at_5": 0.9167,
+              "avg_latency_ms": 113.41,
+              "p95_latency_ms": 150.44
+            },
+            "long_headingless": {
+              "count": 8,
+              "top1_acc": 0.875,
+              "top3_acc": 1.0,
+              "mrr_at_5": 0.9167,
+              "avg_latency_ms": 101.52,
+              "p95_latency_ms": 133.93
+            },
+            "short_structured": {
+              "count": 8,
+              "top1_acc": 1.0,
+              "top3_acc": 1.0,
+              "mrr_at_5": 1.0,
+              "avg_latency_ms": 206.46,
+              "p95_latency_ms": 853.21
+            }
+          },
+          "by_query_type": {
+            "cross_lingual": {
+              "count": 6,
+              "top1_acc": 1.0,
+              "top3_acc": 1.0,
+              "mrr_at_5": 1.0,
+              "avg_latency_ms": 94.76,
+              "p95_latency_ms": 114.68
+            },
+            "exact_lexical": {
+              "count": 3,
+              "top1_acc": 1.0,
+              "top3_acc": 1.0,
+              "mrr_at_5": 1.0,
+              "avg_latency_ms": 348.78,
+              "p95_latency_ms": 853.21
+            },
+            "long_tail_detail": {
+              "count": 15,
+              "top1_acc": 0.8,
+              "top3_acc": 1.0,
+              "mrr_at_5": 0.8778,
+              "avg_latency_ms": 105.4,
+              "p95_latency_ms": 150.44
+            },
+            "paraphrase_semantic": {
+              "count": 8,
+              "top1_acc": 1.0,
+              "top3_acc": 1.0,
+              "mrr_at_5": 1.0,
+              "avg_latency_ms": 137.19,
+              "p95_latency_ms": 152.76
+            }
+          },
+          "per_query": [
+            {
+              "id": "S01",
+              "doc_style": "short_structured",
+              "query_type": "exact_lexical",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 853.21,
+              "top3_returned": [
+                "experiences/系统与环境/Windows下PowerShell执行策略受限导致脚本无法运行.md",
+                "experiences/Agent协作/chunk-hash-0047.md",
+                "experiences/Agent协作/chunk-hash-0111.md"
+              ]
+            },
+            {
+              "id": "S02",
+              "doc_style": "short_structured",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 152.76,
+              "top3_returned": [
+                "experiences/系统与环境/Windows下PowerShell执行策略受限导致脚本无法运行.md",
+                "experiences/机器学习与算力/PyTorch数据加载多进程在Windows报BrokenPipeError怎样修复.md",
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md"
+              ]
+            },
+            {
+              "id": "S03",
+              "doc_style": "short_structured",
+              "query_type": "exact_lexical",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 105.6,
+              "top3_returned": [
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md",
+                "experiences/机器学习与算力/分布式训练NCCL集合通信超时挂死的网络隔离排查笔记.md",
+                "experiences/网络与安全/gRPC长连接经过四层负载均衡静默断开的保活配置指南.md"
+              ]
+            },
+            {
+              "id": "S04",
+              "doc_style": "short_structured",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 94.87,
+              "top3_returned": [
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md",
+                "experiences/后端与存储/MySQL长事务导致Undo日志暴涨与磁盘打满的在线应急手册.md",
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md"
+              ]
+            },
+            {
+              "id": "S05",
+              "doc_style": "short_structured",
+              "query_type": "exact_lexical",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 87.52,
+              "top3_returned": [
+                "experiences/构建与CI/Git在Windows换行符CRLF导致Shell脚本在Linux报错.md",
+                "experiences/系统与环境/Windows下PowerShell执行策略受限导致脚本无法运行.md",
+                "experiences/机器学习与算力/PyTorch数据加载多进程在Windows报BrokenPipeError怎样修复.md"
+              ]
+            },
+            {
+              "id": "S06",
+              "doc_style": "short_structured",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 133.17,
+              "top3_returned": [
+                "experiences/构建与CI/Git在Windows换行符CRLF导致Shell脚本在Linux报错.md",
+                "experiences/网络与安全/TLS双向认证证书链不完整导致Java客户端握手失败复盘.md",
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md"
+              ]
+            },
+            {
+              "id": "S07",
+              "doc_style": "short_structured",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 130.84,
+              "top3_returned": [
+                "experiences/网络与安全/Docker容器访问宿主机本地服务连接被拒绝怎样排查.md",
+                "experiences/前端与桌面/WebView2桌面客户端白屏与跨线程UI死锁排查实录.md",
+                "experiences/机器学习与算力/ONNXRuntime在CPU端推理内存持续攀升的排查与Arena调优.md"
+              ]
+            },
+            {
+              "id": "S08",
+              "doc_style": "short_structured",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 93.71,
+              "top3_returned": [
+                "experiences/机器学习与算力/PyTorch数据加载多进程在Windows报BrokenPipeError怎样修复.md",
+                "experiences/Agent协作/chunk-hash-0047.md",
+                "experiences/系统与环境/Nginx反向代理SSE流式接口被缓冲导致输出卡顿排查.md"
+              ]
+            },
+            {
+              "id": "H2_01",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 42.14,
+              "top3_returned": [
+                "experiences/后端与存储/Redis集群主从切换后连接池超时与槽位迁移排查指南.md",
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md",
+                "experiences/Agent协作/chunk-hash-0047.md"
+              ]
+            },
+            {
+              "id": "H2_02",
+              "doc_style": "long_h2_sections",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 148.77,
+              "top3_returned": [
+                "experiences/后端与存储/Redis集群主从切换后连接池超时与槽位迁移排查指南.md",
+                "experiences/网络与安全/TLS双向认证证书链不完整导致Java客户端握手失败复盘.md",
+                "experiences/前端与桌面/浏览器EventSource重连风暴与服务端连接泄漏复盘笔记.md"
+              ]
+            },
+            {
+              "id": "H2_03",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 131.09,
+              "top3_returned": [
+                "experiences/后端与存储/MySQL长事务导致Undo日志暴涨与磁盘打满的在线应急手册.md",
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md",
+                "experiences/后端与存储/Elasticsearch分片不均衡与磁盘水印触发只读锁恢复笔记.md"
+              ]
+            },
+            {
+              "id": "H2_04",
+              "doc_style": "long_h2_sections",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 147.56,
+              "top3_returned": [
+                "experiences/后端与存储/MySQL长事务导致Undo日志暴涨与磁盘打满的在线应急手册.md",
+                "experiences/后端与存储/Elasticsearch分片不均衡与磁盘水印触发只读锁恢复笔记.md",
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md"
+              ]
+            },
+            {
+              "id": "H2_05",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 115.58,
+              "top3_returned": [
+                "experiences/构建与CI/Maven多模块构建出现依赖传递冲突与NoSuchMethodError排查.md",
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md",
+                "experiences/系统与环境/Windows下PowerShell执行策略受限导致脚本无法运行.md"
+              ]
+            },
+            {
+              "id": "H2_06",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": 2,
+              "top1": false,
+              "top3": true,
+              "latency_ms": 110.84,
+              "top3_returned": [
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md",
+                "experiences/前端与桌面/WebView2桌面客户端白屏与跨线程UI死锁排查实录.md",
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md"
+              ]
+            },
+            {
+              "id": "H2_07",
+              "doc_style": "long_h2_sections",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 119.78,
+              "top3_returned": [
+                "experiences/机器学习与算力/ONNXRuntime在CPU端推理内存持续攀升的排查与Arena调优.md",
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md",
+                "experiences/后端与存储/Kafka消费者频繁Rebalance导致消息重复消费排查.md"
+              ]
+            },
+            {
+              "id": "H2_08",
+              "doc_style": "long_h2_sections",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 106.65,
+              "top3_returned": [
+                "experiences/机器学习与算力/ONNXRuntime在CPU端推理内存持续攀升的排查与Arena调优.md",
+                "experiences/后端与存储/Elasticsearch分片不均衡与磁盘水印触发只读锁恢复笔记.md",
+                "experiences/Agent协作/healthcheck-0023.md"
+              ]
+            },
+            {
+              "id": "H3_01",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 99.83,
+              "top3_returned": [
+                "experiences/系统与环境/Nginx反向代理SSE流式接口被缓冲导致输出卡顿排查.md",
+                "experiences/机器学习与算力/分布式训练NCCL集合通信超时挂死的网络隔离排查笔记.md",
+                "experiences/后端与存储/Elasticsearch分片不均衡与磁盘水印触发只读锁恢复笔记.md"
+              ]
+            },
+            {
+              "id": "H3_02",
+              "doc_style": "long_h3_nested",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 120.42,
+              "top3_returned": [
+                "experiences/系统与环境/Nginx反向代理SSE流式接口被缓冲导致输出卡顿排查.md",
+                "experiences/机器学习与算力/ONNXRuntime在CPU端推理内存持续攀升的排查与Arena调优.md",
+                "experiences/前端与桌面/浏览器EventSource重连风暴与服务端连接泄漏复盘笔记.md"
+              ]
+            },
+            {
+              "id": "H3_03",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 132.1,
+              "top3_returned": [
+                "experiences/后端与存储/Kafka消费者频繁Rebalance导致消息重复消费排查.md",
+                "experiences/后端与存储/MySQL长事务导致Undo日志暴涨与磁盘打满的在线应急手册.md",
+                "experiences/网络与安全/gRPC长连接经过四层负载均衡静默断开的保活配置指南.md"
+              ]
+            },
+            {
+              "id": "H3_04",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": 3,
+              "top1": false,
+              "top3": true,
+              "latency_ms": 150.44,
+              "top3_returned": [
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md",
+                "experiences/机器学习与算力/分布式训练NCCL集合通信超时挂死的网络隔离排查笔记.md",
+                "experiences/网络与安全/gRPC长连接经过四层负载均衡静默断开的保活配置指南.md"
+              ]
+            },
+            {
+              "id": "H3_05",
+              "doc_style": "long_h3_nested",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 130.11,
+              "top3_returned": [
+                "experiences/网络与安全/gRPC长连接经过四层负载均衡静默断开的保活配置指南.md",
+                "experiences/网络与安全/TLS双向认证证书链不完整导致Java客户端握手失败复盘.md",
+                "experiences/前端与桌面/浏览器EventSource重连风暴与服务端连接泄漏复盘笔记.md"
+              ]
+            },
+            {
+              "id": "H3_06",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 99.0,
+              "top3_returned": [
+                "experiences/Agent协作/多智能体MCP沙箱只读模式触发工具审批拦截的治理实践.md",
+                "experiences/后端与存储/Elasticsearch分片不均衡与磁盘水印触发只读锁恢复笔记.md",
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md"
+              ]
+            },
+            {
+              "id": "H3_07",
+              "doc_style": "long_h3_nested",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 101.09,
+              "top3_returned": [
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md",
+                "experiences/Agent协作/autovacuum-2335.md",
+                "experiences/Agent协作/autovacuum-1375.md"
+              ]
+            },
+            {
+              "id": "H3_08",
+              "doc_style": "long_h3_nested",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 74.26,
+              "top3_returned": [
+                "experiences/构建与CI/GitHubActions跨平台构建缓存命中率低与路径失效治理.md",
+                "experiences/系统与环境/Nginx反向代理SSE流式接口被缓冲导致输出卡顿排查.md",
+                "experiences/Agent协作/chunk-hash-0111.md"
+              ]
+            },
+            {
+              "id": "HL_01",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 72.86,
+              "top3_returned": [
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md",
+                "experiences/前端与桌面/浏览器EventSource重连风暴与服务端连接泄漏复盘笔记.md",
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md"
+              ]
+            },
+            {
+              "id": "HL_02",
+              "doc_style": "long_headingless",
+              "query_type": "paraphrase_semantic",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 133.93,
+              "top3_returned": [
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md",
+                "experiences/系统与环境/Windows下PowerShell执行策略受限导致脚本无法运行.md",
+                "experiences/文档与规范/pr-checklist-1024.md"
+              ]
+            },
+            {
+              "id": "HL_03",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 84.3,
+              "top3_returned": [
+                "experiences/后端与存储/Elasticsearch分片不均衡与磁盘水印触发只读锁恢复笔记.md",
+                "experiences/Agent协作/多智能体MCP沙箱只读模式触发工具审批拦截的治理实践.md",
+                "experiences/机器学习与算力/PyTorch数据加载多进程在Windows报BrokenPipeError怎样修复.md"
+              ]
+            },
+            {
+              "id": "HL_04",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 95.26,
+              "top3_returned": [
+                "experiences/网络与安全/TLS双向认证证书链不完整导致Java客户端握手失败复盘.md",
+                "experiences/构建与CI/Git在Windows换行符CRLF导致Shell脚本在Linux报错.md",
+                "experiences/网络与安全/gRPC长连接经过四层负载均衡静默断开的保活配置指南.md"
+              ]
+            },
+            {
+              "id": "HL_05",
+              "doc_style": "long_headingless",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 84.4,
+              "top3_returned": [
+                "experiences/网络与安全/TLS双向认证证书链不完整导致Java客户端握手失败复盘.md",
+                "experiences/构建与CI/Git在Windows换行符CRLF导致Shell脚本在Linux报错.md",
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md"
+              ]
+            },
+            {
+              "id": "HL_06",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 128.25,
+              "top3_returned": [
+                "experiences/前端与桌面/浏览器EventSource重连风暴与服务端连接泄漏复盘笔记.md",
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md",
+                "experiences/后端与存储/MySQL长事务导致Undo日志暴涨与磁盘打满的在线应急手册.md"
+              ]
+            },
+            {
+              "id": "HL_07",
+              "doc_style": "long_headingless",
+              "query_type": "long_tail_detail",
+              "rank": 3,
+              "top1": false,
+              "top3": true,
+              "latency_ms": 98.46,
+              "top3_returned": [
+                "experiences/网络与安全/Docker容器访问宿主机本地服务连接被拒绝怎样排查.md",
+                "experiences/系统与环境/Linux服务器句柄耗尽报TooManyOpenFiles的现场止血记录.md",
+                "experiences/机器学习与算力/分布式训练NCCL集合通信超时挂死的网络隔离排查笔记.md"
+              ]
+            },
+            {
+              "id": "HL_08",
+              "doc_style": "long_headingless",
+              "query_type": "cross_lingual",
+              "rank": 1,
+              "top1": true,
+              "top3": true,
+              "latency_ms": 114.68,
+              "top3_returned": [
+                "experiences/机器学习与算力/分布式训练NCCL集合通信超时挂死的网络隔离排查笔记.md",
+                "experiences/网络与安全/Docker容器访问宿主机本地服务连接被拒绝怎样排查.md",
+                "experiences/后端与存储/SQLite多线程并发写入报database_is_locked怎样处理.md"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  },
+  "linter_benchmark": {
+    "injected_defect_classes": 6,
+    "detected_defect_classes": 6,
+    "total_findings": 6,
+    "clean_doc_false_positives": 0,
+    "recall": 1.0,
+    "precision": 1.0,
+    "latency_ms": 1.63,
+    "per_rule": [
+      {
+        "rule_id": "broken-internal-link",
+        "target_doc": "experiences/系统与环境/defect-broken-link.md",
+        "detected": true
+      },
+      {
+        "rule_id": "canonical-root-structure",
+        "target_doc": "experiences/后端与存储/嵌套超深子目录/defect-too-deep.md",
+        "detected": true
+      },
+      {
+        "rule_id": "missing-conditions",
+        "target_doc": "experiences/系统与环境/defect-no-cond.md",
+        "detected": true
+      },
+      {
+        "rule_id": "missing-source",
+        "target_doc": "experiences/系统与环境/defect-no-source.md",
+        "detected": true
+      },
+      {
+        "rule_id": "no-local-abs-path",
+        "target_doc": "experiences/系统与环境/defect-abs-path.md",
+        "detected": true
+      },
+      {
+        "rule_id": "lexical-duplicate",
+        "target_doc": "experiences/系统与环境/defect-dup-a.md",
+        "detected": true
+      }
+    ]
+  },
+  "json_filename": "scale-step21-matrix.json"
+}

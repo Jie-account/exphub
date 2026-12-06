@@ -909,6 +909,7 @@ def _bulk_insert_embeddings(
             """,
             rows,
         )
+        store._embedding_revision += 1
 
 
 def _populate_embeddings_for_scale(
@@ -1052,10 +1053,15 @@ def evaluate_retrieval_queries(
     for q in queries:
         if vector_only:
             t0 = time.perf_counter()
-            stored_embs = store.list_embeddings(embedder.provider, embedder.model_name, doc_kinds=("experience",))
             q_vec = embedder.embed_query(q.query)
-            scored = [(rec.doc_id, cosine_similarity(q_vec, rec.vector)) for rec in stored_embs]
-            scored.sort(key=lambda pair: pair[1], reverse=True)
+            _, scored = engine.vector_cache.score(
+                store,
+                embedder.provider,
+                embedder.model_name,
+                q_vec,
+                doc_kinds=("experience",),
+                limit=top_k,
+            )
             hit_ids = [doc_id for doc_id, _ in scored[:top_k]]
             latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         else:
@@ -1252,11 +1258,11 @@ def evaluate_linter_detection(tmp_root: Path) -> dict[str, Any]:
 def render_markdown_report(payload: dict[str, Any]) -> str:
     """将规模扩容与混合结构评测结果渲染为结构化 Markdown 报告。"""
     lines = [
-        "# ExpHub 规模扩容与混合结构基准评测报告（v0.5.0 基线）",
+        f"# ExpHub 规模扩容与混合结构基准评测报告（`{payload['tag']}`）",
         "",
         f"- **评测时间 (UTC)**：`{payload['timestamp_utc']}`",
         f"- **评测标签**：`{payload['tag']}`",
-        f"- **本地模型**：`{payload['model_name']}`（ONNX CPU，纯 Python 余弦扫描 + 单文档截断基线）",
+        f"- **本地模型**：`{payload['model_name']}`（ONNX CPU）",
         f"- **合成探针集**：20 篇多形态文档（短条目 / 长 `##` 多章节 / 长 `###` 含代码块 / 无标题纯段落各 5 篇）× 32 道测试题",
         f"- **原始数据**：[{payload['json_filename']}]({payload['json_filename']})",
         "",

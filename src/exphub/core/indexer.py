@@ -70,37 +70,55 @@ def reindex_repository(
 
     existing_state = store.get_document_index_state()
     classification_overrides = load_classification_manifest(repo_root)
+    repo_root_resolved = repo_root.resolve()
+    md_files = list(scan_markdown_files(repo_root_resolved, config))
+    known_md_rel_paths = {
+        md_file.relative_to(repo_root_resolved).as_posix()
+        for md_file in md_files
+    }
+    link_exists_cache: dict[str, bool] = {}
+
     seen_ids: set[str] = set()
     parsed_docs: dict[str, ParsedDocument] = {}
+    docs_to_upsert: list[ParsedDocument] = []
 
     added = 0
     updated = 0
     unchanged = 0
 
-    for md_file in scan_markdown_files(repo_root, config):
+    for md_file in md_files:
         doc = parse_markdown_file(
             md_file,
             repo_root,
             config,
             classification_overrides=classification_overrides,
+            repo_root_resolved=repo_root_resolved,
+            already_resolved=True,
+            known_existing_rel_paths=known_md_rel_paths,
+            link_exists_cache=link_exists_cache,
         )
         seen_ids.add(doc.doc_id)
         parsed_docs[doc.doc_id] = doc
 
         prev = existing_state.get(doc.doc_id)
         if prev is None:
-            store.upsert_document(doc)
+            docs_to_upsert.append(doc)
             added += 1
         elif force or prev != (doc.content_hash, doc.doc_kind, doc.category):
-            store.upsert_document(doc)
+            docs_to_upsert.append(doc)
             updated += 1
         else:
             unchanged += 1
 
+    # 单事务批量落库文档、FTS5 与出向链接，避免大仓库下逐篇 WAL 提交瓶颈
+    if docs_to_upsert:
+        store.upsert_documents_batch(docs_to_upsert)
+
     removed_ids = [doc_id for doc_id in existing_state if doc_id not in seen_ids]
     removed = store.delete_documents(removed_ids)
-    if added > 0 or removed > 0 or force:
-        store.refresh_internal_link_validity(repo_root)
+    # 全量首建时所有文档链接均已基于最新文件集合校验，仅在增量增删/强刷且存在未重解析旧文档时刷新旧链接状态
+    if existing_state and unchanged > 0 and (added > 0 or removed > 0 or force):
+        store.refresh_internal_link_validity(repo_root_resolved)
 
     owns_embedder = embedder is None
     active_embedder = embedder or create_embedder(config.embedder)
@@ -122,14 +140,18 @@ def reindex_repository(
                 try:
                     texts = [_build_embedding_text(doc) for doc in docs_needing_embed]
                     vectors = active_embedder.embed_texts(texts)
-                    for doc, vec in zip(docs_needing_embed, vectors, strict=True):
-                        store.upsert_embedding(
-                            doc_id=doc.doc_id,
-                            provider=active_embedder.provider,
-                            model_name=active_embedder.model_name,
-                            vector=vec,
-                            content_hash=doc.content_hash,
-                        )
+                    store.upsert_embeddings_batch(
+                        [
+                            (
+                                doc.doc_id,
+                                active_embedder.provider,
+                                active_embedder.model_name,
+                                vec,
+                                doc.content_hash,
+                            )
+                            for doc, vec in zip(docs_needing_embed, vectors, strict=True)
+                        ]
+                    )
                     embedded = len(docs_needing_embed)
                 except EmbedderError as exc:
                     if not config.embedder.fallback_to_fts:
@@ -171,7 +193,7 @@ def ensure_index_populated(
     repo_root = config.resolved_repo_path()
     if not repo_root.exists() or not repo_root.is_dir():
         return None
-    if store.get_document_hashes():
+    if store.has_any_documents():
         return None
 
     active_embedder = embedder if include_embeddings else NoneEmbedder()
@@ -182,6 +204,8 @@ def sync_dirty_embeddings(
     config: ExpHubConfig,
     store: ExpHubStore,
     embedder: Embedder,
+    *,
+    doc_kinds: Sequence[str] | None = None,
 ) -> tuple[int, str | None]:
     """Incrementally compute embeddings ONLY for documents missing or stale in SQLite.
 
@@ -191,26 +215,36 @@ def sync_dirty_embeddings(
     if not embedder.is_enabled:
         return 0, None
 
-    docs = store.list_documents()
-    if not docs:
+    # 仅拉取目标 doc_kinds 的轻量 (doc_id, content_hash) 对比，无脏文档时零正文读取直接返回
+    doc_hashes = store.get_document_hashes(doc_kinds=doc_kinds)
+    if not doc_hashes:
         return 0, None
 
     existing_emb = store.get_embedding_hashes(embedder.provider, embedder.model_name)
-    dirty_docs = [doc for doc in docs if existing_emb.get(doc.doc_id) != doc.content_hash]
+    dirty_ids = [doc_id for doc_id, content_hash in doc_hashes.items() if existing_emb.get(doc_id) != content_hash]
+    if not dirty_ids:
+        return 0, None
+
+    dirty_map = store.get_documents_by_ids(dirty_ids)
+    dirty_docs = [dirty_map[doc_id] for doc_id in dirty_ids if doc_id in dirty_map]
     if not dirty_docs:
         return 0, None
 
     try:
         texts = [_build_embedding_text(doc) for doc in dirty_docs]  # type: ignore[arg-type]
         vectors = embedder.embed_texts(texts)
-        for doc, vec in zip(dirty_docs, vectors, strict=True):
-            store.upsert_embedding(
-                doc_id=doc.doc_id,
-                provider=embedder.provider,
-                model_name=embedder.model_name,
-                vector=vec,
-                content_hash=doc.content_hash,
-            )
+        store.upsert_embeddings_batch(
+            [
+                (
+                    doc.doc_id,
+                    embedder.provider,
+                    embedder.model_name,
+                    vec,
+                    doc.content_hash,
+                )
+                for doc, vec in zip(dirty_docs, vectors, strict=True)
+            ]
+        )
         return len(dirty_docs), None
     except EmbedderError as exc:
         if not config.embedder.fallback_to_fts:
@@ -340,6 +374,8 @@ def apply_document_classifications(
         saved_path = manifest_file
 
     applied: list[dict[str, Any]] = []
+    parsed_to_upsert: list[ParsedDocument] = []
+    missing_to_delete: list[str] = []
     for doc_id in sorted(touched_ids):
         target_file = (repo_root / doc_id).resolve()
         if target_file.exists() and target_file.is_file():
@@ -349,7 +385,7 @@ def apply_document_classifications(
                 config,
                 classification_overrides=overrides,
             )
-            store.upsert_document(parsed)
+            parsed_to_upsert.append(parsed)
             applied.append(
                 {
                     "doc_id": parsed.doc_id,
@@ -358,7 +394,12 @@ def apply_document_classifications(
                 }
             )
         else:
-            store.delete_documents([doc_id])
+            missing_to_delete.append(doc_id)
+
+    if parsed_to_upsert:
+        store.upsert_documents_batch(parsed_to_upsert)
+    if missing_to_delete:
+        store.delete_documents(missing_to_delete)
 
     return {
         "manifest_path": str(saved_path),
