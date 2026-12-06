@@ -13,8 +13,9 @@ build/
 *.db-shm
 *.db-wal
 
-# Personal local study notes (excluded from public repo)
+# Personal local study notes & resume materials (excluded from public repo)
 study-notes/
+resume/
 
 # OS / IDE
 .DS_Store
