@@ -478,8 +478,20 @@ def launch_desktop_client(
     return 0
 
 
+def _configure_utf8_io() -> None:
+    """在英文 Windows（cp1252）等窄字符终端下提前切换标准流为 UTF-8，避免中文帮助文案报错。"""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+
 def main(argv: list[str] | None = None) -> None:
     """GUI entrypoint (`exphub-app` / `pythonw -m exphub.desktop`)."""
+    _configure_utf8_io()
     parser = argparse.ArgumentParser(description="ExpHub Desktop Client")
     parser.add_argument("--config", "-c", type=Path, default=None, help="Path to ExpHub config.toml")
     parser.add_argument("--port", type=int, default=8766, help="Preferred local loopback port")

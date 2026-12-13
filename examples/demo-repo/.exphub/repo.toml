@@ -1,0 +1,36 @@
+# ExpHub Portable Repository Config (Git-trackable; zero machine-specific paths)
+experience_root = "experiences"
+template_root = "templates"
+experience_categories_enabled = true
+template_categories_enabled = true
+experience_dirs = []
+template_dirs = []
+meta_files = ["AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "CHANGELOG.md", "LICENSE.md"]
+ignored_dirs = [".git", ".exphub", ".obsidian", "node_modules", ".venv"]
+
+[lint]
+
+[lint.rules.broken-internal-link]
+enabled = true
+severity = "error"
+
+[lint.rules.canonical-root-structure]
+enabled = true
+severity = "warning"
+
+[lint.rules.missing-conditions]
+enabled = true
+severity = "warning"
+
+[lint.rules.missing-source]
+enabled = true
+severity = "warning"
+
+[[lint.custom_rules]]
+id = "no-local-user-abs-path"
+severity = "error"
+enabled = true
+applies_to = ["experience"]
+kind = "forbidden_regex"
+pattern = "[A-Za-z]:\\\\Users\\\\|/Users/[A-Za-z0-9._-]+/"
+message = "避免在公开经验正文中硬编码本机用户绝对路径，请改用占位符路径。"

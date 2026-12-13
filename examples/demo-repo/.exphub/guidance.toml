@@ -1,0 +1,25 @@
+# ExpHub Personal Guidance Store (Single Source of Truth)
+# Managed via `exphub guidance` CLI or the ExpHub Desktop Client.
+
+[settings]
+include_builtin_workflow = true
+
+[[rules]]
+id = "zh-cn-and-comments"
+title = "简体中文与简明代码注释"
+category = "rule"
+priority = 10
+enabled = true
+targets = ["*"]
+tags = ["style"]
+body = "回答与文档优先使用简体中文；生成关键函数与配置结构时补充简明中文注释说明设计意图与边界。"
+
+[[rules]]
+id = "windows-utf8-path"
+title = "跨平台 UTF-8 与 POSIX 路径规范"
+category = "rule"
+priority = 20
+enabled = true
+targets = ["*"]
+tags = ["windows", "cross-platform"]
+body = "读写文本文件显式指定 UTF-8 编码；内部索引与对比路径统一规范化为 POSIX 斜杠，并在单元测试中覆盖中文路径边界。"

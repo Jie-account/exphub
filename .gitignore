@@ -7,8 +7,8 @@ __pycache__/
 dist/
 build/
 
-# Local ExpHub runtime cache & DB
-.exphub/
+# Local ExpHub runtime cache & DB (root only; keep examples/demo-repo/.exphub/ tracked)
+/.exphub/
 *.db
 *.db-shm
 *.db-wal

@@ -40,11 +40,19 @@ def test_generate_exphub_ico_valid_header_and_size(tmp_path: Path) -> None:
 
 def test_desktop_module_has_zero_runpy_runtime_warning() -> None:
     """Running `-m exphub.desktop` or `-m exphub.desktop.launcher` must emit zero RuntimeWarning."""
+    import os
+
+    # 显式模拟英文 Windows（cp1252）窄字符环境，防止中文帮助文案在 CI 上回归 UnicodeEncodeError
+    env = dict(os.environ)
+    env["PYTHONIOENCODING"] = "cp1252"
     for mod in ("exphub.desktop", "exphub.desktop.launcher"):
         proc = subprocess.run(
             [sys.executable, "-m", mod, "--help"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
             check=False,
         )
         assert proc.returncode == 0, proc.stderr
