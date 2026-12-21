@@ -180,6 +180,16 @@
 
 ---
 
-## 后续计划记录的实验
+## 实验 7：v0.6.0 规模扩容、五路分块消融与 SQLite WAL/MCP 并发压测（2026-12-06）
 
-- **实验 7**：基线（纯文档嵌套库）vs ExpHub（扩容至 100+ 模拟条目）的 Token 消耗、检索轮次与动态规则 Linter 检出率对比（工程数据同样独立沉淀至 `eval/`）。
+> 完整合成探针集、自动化复现脚本（`run_scale_and_ablation_eval.py`、`run_concurrency_eval.py`）、原始 JSON 及 SVG 对比图均沉淀在 [`eval/`](../eval/README.md)，本处仅保留核心实测结论引用。
+
+- **规模扩容与上下文 Token 节省**（详见 [scale-ablation-v060.md](../eval/results/scale-ablation-v060.md)）：
+  - 5,000 篇 FTS5 全量建库由 v0.5.0 基线 `198.62 s` 降至 **`8.71 s`（提速 22.8×）**；1,000 / 5,000 篇混合检索 P95 分别由 `352.8 / 1,506.5 ms` 降至 **`26.1 / 53.2 ms`（提速 13.5× / 28.3×）**；
+  - 5,000 篇规模下 ExpHub MCP 固定 2 轮约 `1,895 tokens`，较嵌套 README 基线（最优 3 轮 `13,485 tokens` / 误判 1 次 5 轮 `26,338 tokens`）节省 **85.9% ~ 92.8%** 上下文 Token。
+- **四形态 Markdown 五路消融（44 题，含 12 道零词面语义题，真实 ONNX `BAAI/bge-small-zh-v1.5`）**：
+  - 自适应分块 Max-Sim 较整篇单向量基线：长 `##` 多章节纯向量 Top-1 从 `36.4% → 72.7%`（**+36.3 pp**），无标题纯自然段从 `54.5% → 81.8%`（**+27.3 pp**），长文档尾部 15 题从 `46.7% → 86.7%`（**+40.0 pp**）；
+  - 分值加权 RRF 在 5,000 篇混合库达 **95.5% Top-1 / 97.7% Top-3（MRR 0.962）**；6 类注入缺陷动态 Linter 达 **100% 召回 / 100% 精确 / 0 误报（1.61 ms）**。
+- **SQLite WAL 多连接并发与 `streamable-http` MCP 压测**（1,000 篇 / 1,095 块，详见 [concurrency-wal-v060.md](../eval/results/concurrency-wal-v060.md)）：
+  - 压测暴露遥测写入触发库级 `PRAGMA data_version` 递增导致跨连接缓存伪失效风暴（16 并发跌至 `2.4 QPS / P95 6,951 ms`）；改用 `index_meta.vector_version` 与 `busy_timeout` 前置后，16 / 32 独立连接混合读写达 **`41.7 / 49.8 QPS`**（16 并发提速 **17.4×**，P95 `395.6 ms`），`0` 次 `database is locked`，跨连接缓存一致率 **100.0%**；
+  - 真实 `streamable-http` MCP + ONNX 8/16/32 并发共 **560/560 请求 100% 成功（0 报错）**；78 项自动化测试已在 Ubuntu/Windows × Python 3.11/3.13 双平台 CI 全部通过并发布 `v0.6.0` GitHub Release。

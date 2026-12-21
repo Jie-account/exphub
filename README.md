@@ -171,7 +171,7 @@ uv run exphub serve-mcp --default-harness codex
 
 1. **两层配置与可选 `[retrieval]` 调优**：
    - 机器级配置（`~/.exphub/config.toml`）：本机 `repo_path`、`db_path`、`[embedder]`、`[watcher]` 及可选 `[retrieval]`（`chunk_strategy = "markdown_hybrid" | "whole_doc"`、`max_chunk_chars`、`min_vector_similarity` 等）；
-   - 项目级配置（`<repo>/.exphub/repo.toml`、`guidance.toml`、`classification.toml`、可选 `entry-template.md`）：纯便携相对路径，随 Git 同步实现跨机即用。
+   - 项目级配置（`<repo>/.exphub/repo.toml`、`guidance.toml`、`classification.toml`、可选 `entry-template.md` 与 `workflow-hint.md`）：纯便携相对路径，随 Git 同步实现跨机即用。
 2. **渐进展开 MCP Server（8 个高内聚工具）**：
    - 全部附带标准 `ToolAnnotations`（区分只读/幂等写/追加遥测），支持双配置文件 `mtime` 自动热重载，并在握手阶段动态注入领域地图：
      `search_experiences` · `get_experience_detail` · `list_documents` · `classify_documents` · `get_entry_template` · `lint_experience_base` · `record_feedback` · `get_index_status`。

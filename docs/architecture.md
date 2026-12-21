@@ -5,7 +5,7 @@
 > **定位**：面向多编码智能体（Coding Harness）的本地个人经验与引导生命周期管理引擎  
 > **技术栈**：Python 3.11+（`uv` 管理）+ MCP SDK v2 (`MCPServer`) + SQLite（WAL + FTS5 覆盖索引 + `chunk_embeddings` 块级缓存 + 遥测）+ `fastembed` (ONNX) + `numpy` 零拷贝矩阵缓存 + Typer（CLI）+ Starlette/Uvicorn + `pywebview` 原生桌面工作台  
 > **首期适配**：Codex、Antigravity（通过插件化 Adapter SPI 保持高可扩展性）  
-> **创建日期**：2026-11-24 ｜ **最近同步**：2026-12-06（同步至 v0.6.0 四级自适应分块、分值加权 RRF、精细并发缓存版本、模块化 Web UI 与双平台 CI）
+> **创建日期**：2026-11-24 ｜ **最近同步**：2026-12-13（同步至 v0.6.0 正式发布：四级自适应分块、分值加权 RRF、精细并发缓存版本、可编辑写入指引、模块化 Web UI 与双平台绿标 CI/Release）
 
 ---
 
@@ -39,7 +39,7 @@ flowchart TD
     end
 
     subgraph Data["双层本地存储"]
-        MD["项目级随库真相源: Git + Markdown + .exphub/{repo,guidance,classification,entry-template}.*"]
+        MD["项目级随库真相源: Git + Markdown + .exphub/{repo,guidance,classification,entry-template,workflow-hint}.*"]
         DB["机器级运行态: config.toml + 可重建 SQLite WAL (FTS5 / chunk_embeddings / embeddings / index_meta / 遥测)"]
     end
 
@@ -72,11 +72,11 @@ exphub/
 │   │   ├── guidance.py                  # <repo>/.exphub/guidance.toml 集中式个人指令与技能库
 │   │   ├── parser.py                    # 多级优先级分类解析、BOM/GB18030+LF 规范化读取、POSIX 词法相对链接校验
 │   │   ├── indexer.py                   # 单事务批量索引、chunk_hash 块级增量复用、均值池化兼容、doc_kinds 作用域脏向量补算
-│   │   ├── watcher.py                   # 零外部依赖 os.scandir 指纹快照（含 repo.toml 与 entry-template.md）与双轨自动同步
+│   │   ├── watcher.py                   # 零外部依赖 os.scandir 指纹快照（含 repo.toml、entry-template.md 与 workflow-hint.md）与双轨自动同步
 │   │   ├── store.py                     # SQLite WAL 存储（busy_timeout 前置 + synchronous=NORMAL + 覆盖索引 + chunk_embeddings + index_meta.vector_version）
 │   │   ├── embedder/                    # Embedder SPI：none / local (ONNX 懒加载+闲置 TTL 卸载与矩阵缓存联动释放) / api 扩展口
 │   │   ├── search.py                    # VectorIndexCache (零拷贝 BLAS Max-Sim) + 分值加权 RRF + 命中章节/片段透传 + 双检锁防惊群
-│   │   ├── templates.py                 # 中英兼容统一自然 Markdown 契约模板 + 可选 <repo>/.exphub/entry-template.md 覆盖
+│   │   ├── templates.py                 # 中英兼容统一自然 Markdown 契约模板 + 可选 entry-template.md / workflow-hint.md 覆盖
 │   │   ├── telemetry.py                 # 跨 Harness 遥测汇总、覆盖率、采纳率、P95 延迟与零命中条目识别
 │   │   └── linter/                      # LintRule SPI：统一检查方式（kind）模型、8 条默认全关核心规则 + 4 条旧兼容规则
 │   ├── adapters/
@@ -110,7 +110,7 @@ exphub/
 2. `get_experience_detail(entry_id, harness=None)`：按需展开单篇文档完整 Markdown 正文。
 3. `list_documents(doc_kind=None, category=None, include_outline=True, limit=50)`：无需查询词直接列出指定类型文档（含标题、摘要、H1/H2 提纲与目录配置），专为待分类盘点与模板审计设计。
 4. `classify_documents(items=None, remove_doc_ids=None, harness=None)`：校验唯一目录约束后，将打标结果原子持久化至 `<repo>/.exphub/classification.toml` 并即时刷入 SQLite（支持移除覆盖与清理失效条目）。
-5. `get_entry_template()`：返回中英兼容统一自然 Markdown 模板（若存在 `<repo>/.exphub/entry-template.md` 则优先返回仓库自定义模板）及当前已启用的质检规则清单。
+5. `get_entry_template()`：返回中英兼容统一自然 Markdown 模板、写入指引及当前已启用的质检规则清单（若存在 `<repo>/.exphub/entry-template.md` 或 `workflow-hint.md` 则优先返回仓库自定义覆盖）。
 6. `lint_experience_base(target_path=None, reindex_first=True, harness=None)`：自动增量重建后执行动态规则校验并返回结构化报告（0 条启用时返回清晰空闲状态）。
 7. `record_feedback(entry_id, outcome, harness=None, note="")`：回写采纳、有帮助或待修订反馈。
 8. `get_index_status()`：查看 `server_version`、`repo_config_active`、索引计数、唯一目录/分类开关状态、未分类/失效清单数量、生效质检数与 Embedder 驻留状态。
@@ -118,7 +118,7 @@ exphub/
 ### 3.3 固定两层配置与可重建 SQLite 存储（跨机拉取即用）
 系统彻底分离“随机器变化的运行配置”与“随经验库共享的项目级资产”，消除重复开关与跨机重配成本：
 - **机器级配置（`~/.exphub/config.toml` 或 `--config` 指定路径，永不入库）**：仅存 `repo_path`、`db_path`、`embedder`、`watcher`；
-- **项目级配置（`<repo>/.exphub/`，可随 Git 仓库同步）**：固定承载 `repo.toml`（目录组织方式、`meta_files`、`[lint]` 规则）、`guidance.toml`（个人指令库）、按需生成的 `classification.toml`（分类清单）及可选的 `entry-template.md`；平铺零配置仓库不主动创建 `.exphub/repo.toml`（零侵入），一旦配置目录或质检规则即自动落盘；换机 `git clone` 接入时自动读取并继承全部目录与质检规则；
+- **项目级配置（`<repo>/.exphub/`，可随 Git 仓库同步）**：固定承载 `repo.toml`（目录组织方式、`meta_files`、`[lint]` 规则）、`guidance.toml`（个人指令库）、按需生成的 `classification.toml`（分类清单）及可选的 `entry-template.md` / `workflow-hint.md`；平铺零配置仓库不主动创建 `.exphub/repo.toml`（零侵入），一旦配置目录或质检规则即自动落盘；换机 `git clone` 接入时自动读取并继承全部目录与质检规则；
 - **可重建 SQLite 缓存（`index.db`）**：按严格顺序启用 `PRAGMA busy_timeout = 5000`、`PRAGMA journal_mode = WAL`、`PRAGMA synchronous = NORMAL` 与进程内 `RLock` 并发防护；采用精细表级版本号 `index_meta.vector_version` 驱动多连接/跨进程 `VectorIndexCache` O(1) 精准失效（彻底屏蔽遥测写入引发的伪失效风暴，16 并发多连接 WAL 吞吐提速 17.4×，32 并发 0 `database is locked`）：
   - `documents`：`id`, `rel_path`, `title`, `doc_kind`, `category`, `summary`, `conditions`, `source_line`, `verification_status`, `tags_json`, `content`, `content_hash`, `mtime`, `updated_at`（配 `idx_documents_id_kind_cat` 与 `idx_documents_kind_id_hash` 覆盖索引）
   - `documents_fts`：SQLite FTS5 虚拟表（中英双语 bigram + ASCII 子词分词，配置原生 `bm25(0.0, 4.0, 2.5, 1.5, 1.0)` `rank` 快速路径）
@@ -150,10 +150,10 @@ exphub/
 
 ### 3.6 原生桌面工作台、双轨自动同步与冷启动优化（`src/exphub/desktop/` & `src/exphub/web/` & `watcher.py`）
 - **零终端启动、快速首帧与原生系统托盘常驻**：直连原生基础 `pythonw.exe` + `.pyw` 引导，标准库探活单实例唤醒，采用「纯 Win32 `ctypes` 启动卡 + Uvicorn 服务 + WebView2 窗口」三路并行冷启动（冷导入提速 4.3×，59.5 ms 弹出首帧反馈）；通过零外部依赖 `desktop/tray.py`（Win32 `Shell_NotifyIconW` + `TrackPopupMenu`）默认在关闭窗口时隐藏至任务栏右侧托盘后台，左键托盘或单实例唤醒瞬时恢复、右键菜单「退出 ExpHub」真实退出，支持 `TaskbarCreated` 重连、Windows 关机放行、`--no-tray` 开关及无托盘环境自动降级；
-- **8 标签专业工作台与模块化零构建前端**：`运行总览` / `经验检索`（支持高亮透传分块命中的 `matched_heading` 与紧凑 `matched_snippet`）/ `知识图谱` / `文档分类` / `质量体检` / `经验模板`（只读防误改 + 显式编辑态 + 3 折叠辅助上下文卡片 + 实时同步 MCP `get_entry_template`）/ `Agent 指令` / `MCP 接入`；前端采用零 npm/打包依赖的纯静态模块拆分（`index.html` + `styles.css` + 10 个 `js/*.js`）；
+- **8 标签专业工作台与模块化零构建前端**：`运行总览` / `经验检索`（支持高亮透传分块命中的 `matched_heading` 与紧凑 `matched_snippet`）/ `知识图谱` / `文档分类` / `质量体检` / `经验模板`（四卡统一默认折叠，模板与写入指引均支持只读防误改/显式编辑并实时同步 MCP `get_entry_template`）/ `Agent 指令` / `MCP 接入`；前端采用零 npm/打包依赖的纯静态模块拆分（`index.html` + `styles.css` + 10 个 `js/*.js`）；
   - **扁平两块式「⚙ 设置」抽屉**：去除折叠「高级选项」与冗余字段，清晰分为「**机器级配置**」与「**项目级配置**」两块，均展示当前配置文件路径并提供一键「**打开目录**」（`POST /api/config/open-folder`）；
   - **智能首次接入向导**：探测到仓库已自带 `.exphub/repo.toml` 时自动展示摘要并折叠跳过目录配置步，全新仓库提供直观的 3 选 1 目录组织模式；
-- **零外部依赖双轨自动同步（Auto-Sync）**：基于纯标准库 `os.scandir` 生成毫秒级 `(mtime_ns, size)` 指纹快照（覆盖 `.md`、`classification.toml`、`guidance.toml` 与 `repo.toml`）：
+- **零外部依赖双轨自动同步（Auto-Sync）**：基于纯标准库 `os.scandir` 生成毫秒级 `(mtime_ns, size)` 指纹快照（覆盖 `.md`、`classification.toml`、`guidance.toml`、`repo.toml`、`entry-template.md` 与 `workflow-hint.md`）：
   - **桌面端轨道**：启动先执行 `sync_repository_if_dirty()` 对齐关闭期间的离线移动/编辑，随后启动单线程防抖后台监听 `RepoWatcher`（`[watcher]` 可实时开关），检测到外部改动后仅走冷路径增量更新 SQLite（同步刷新入向内部链接有效性），并通过 `/api/heartbeat` 展示**非侵入式顶部提示条**（内部 UI 写入通过 `reset_baseline()` 静默消噪）；
   - **MCP 端轨道**：不额外常驻后台线程，在 `ExpHubRuntime` 启动及高频只读工具调用前执行 ~1–2 ms 的 `ensure_fresh()` 冷路径脏检查，做到跨工具改文件后零手动 `reindex`。
 
