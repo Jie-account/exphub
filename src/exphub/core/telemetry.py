@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from exphub.core.store import ExpHubStore
+from exphub.core.store import ExpHubStore, normalize_harness
 
 _POSITIVE_OUTCOMES = {"adopted", "helpful"}
 _ATTENTION_OUTCOMES = {"needs_revision", "rule_ignored", "not_applicable"}
@@ -103,9 +103,11 @@ def summarize_telemetry(
         cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
         clauses.append("timestamp >= ?")
         params.append(cutoff)
+    normalized_filter: str | None = None
     if harness and harness.strip():
-        clauses.append("LOWER(harness) = LOWER(?)")
-        params.append(harness.strip())
+        normalized_filter = normalize_harness(harness)
+        clauses.append("LOWER(TRIM(harness)) = ?")
+        params.append(normalized_filter)
 
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = store._conn.execute(
@@ -140,7 +142,7 @@ def summarize_telemetry(
     recent_events: list[RecentEvent] = []
 
     for row in rows:
-        ev_harness = str(row["harness"])
+        ev_harness = normalize_harness(str(row["harness"]))
         ev_type = str(row["event_type"])
         ev_doc_id = row["doc_id"]
         ev_outcome = row["outcome"]
@@ -250,7 +252,7 @@ def summarize_telemetry(
 
     return TelemetryReport(
         window_days=days,
-        harness_filter=harness,
+        harness_filter=normalized_filter,
         total_events=len(rows),
         by_harness=dict(by_harness.most_common()),
         by_event_type=dict(by_event_type.most_common()),

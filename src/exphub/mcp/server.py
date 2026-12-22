@@ -23,17 +23,17 @@ from exphub.core.indexer import (
 from exphub.core.linter import resolve_rule_plan, run_lint
 from exphub.core.parser import extract_headings, inspect_document_classification
 from exphub.core.search import DEFAULT_SEARCH_KINDS, HybridSearchEngine
-from exphub.core.store import ExpHubStore
+from exphub.core.store import ExpHubStore, normalize_harness
 from exphub.core.templates import entry_template_as_dict
 from exphub.core.watcher import RepoFingerprint, sync_repository_if_dirty
 
 
 def resolve_default_harness(explicit: str | None = None) -> str:
-    """Resolve the default harness name for telemetry attribution."""
+    """解析遥测默认归属端标识并规范化为小写。"""
     if explicit and explicit.strip():
-        return explicit.strip()
+        return normalize_harness(explicit, default="mcp")
     env_val = os.environ.get("EXPHUB_DEFAULT_HARNESS", "").strip()
-    return env_val or "mcp"
+    return normalize_harness(env_val, default="mcp")
 
 
 def build_dynamic_instructions(
@@ -54,8 +54,9 @@ def build_dynamic_instructions(
         "creating project scaffolds/templates, or designing workflows/architecture in any domain covered below, "
         "ALWAYS call `search_experiences` first to check for the user's verified local fixes, conventions, and templates.",
         "PROGRESSIVE DISCLOSURE: Start with `search_experiences` (summary cards only), call "
-        "`get_experience_detail` ONLY for genuinely relevant entries/templates, and call `record_feedback` "
-        "when an entry is adopted or found outdated.",
+        "`get_document_detail` ONLY for genuinely relevant entries/templates (and follow exact "
+        "`doc_id` values in `linked_documents` when an entry references templates or related docs), "
+        "and call `record_feedback` when an entry is adopted or found outdated.",
         "CURATION WORKFLOW: Before creating or updating an experience entry, call "
         "`get_entry_template` to see the repository schema and active lint rules; after editing, "
         "call `lint_experience_base` to verify links, index sync, metadata, and duplicates.",
@@ -237,8 +238,8 @@ def build_mcp_server(
         scaffolds/templates, checking workflow or documentation conventions, or making design
         trade-offs—before giving generic advice or searching the web. Defaults to searching
         `experience`, `template`, and `unclassified` docs (with curated experiences prioritized).
-        Full Markdown bodies are omitted to save context; call `get_experience_detail` ONLY on
-        matching hits.
+        Full Markdown bodies are omitted to save context; call `get_document_detail(doc_id=...)`
+        ONLY on matching hits.
         """
         runtime.reload_if_changed()
         runtime.ensure_fresh()
@@ -248,7 +249,7 @@ def build_mcp_server(
             resolved_kinds = tuple(doc_kinds)
         else:
             resolved_kinds = DEFAULT_SEARCH_KINDS
-        effective_harness = (harness or "").strip() or runtime.default_harness
+        effective_harness = normalize_harness(harness, default=runtime.default_harness)
         response = runtime.search_engine.search(
             query,
             top_k=max(1, min(top_k, 20)),
@@ -346,7 +347,7 @@ def build_mcp_server(
         or prune stale paths. Always confirm proposed classifications with the user first.
         """
         runtime.reload_if_changed()
-        effective_harness = (harness or "").strip() or runtime.default_harness
+        effective_harness = normalize_harness(harness, default=runtime.default_harness)
         result = apply_document_classifications(
             runtime.config,
             runtime.store,
@@ -362,22 +363,28 @@ def build_mcp_server(
         return result
 
     @mcp.tool(annotations=_READ_ONLY_LOCAL)
-    def get_experience_detail(entry_id: str, harness: str | None = None) -> dict[str, Any]:
-        """Expand the full Markdown content of a specific experience entry by doc_id/rel_path."""
+    def get_document_detail(doc_id: str, harness: str | None = None) -> dict[str, Any]:
+        """Expand the full Markdown content of any indexed document (experience, reusable template, or meta) by exact `doc_id`.
+
+        Returns raw Markdown `content` plus structured `linked_documents` (when the document has valid
+        internal Markdown links), providing exact `doc_id` values so you can fetch referenced templates
+        or related experiences via follow-up `get_document_detail(doc_id=...)` calls without manual
+        relative-path calculation. Use `get_entry_template` only when authoring a new experience entry.
+        """
         runtime.reload_if_changed()
         runtime.ensure_fresh()
-        doc = runtime.store.get_document(entry_id)
+        doc = runtime.store.get_document(doc_id)
         if doc is None:
-            return {"found": False, "entry_id": entry_id, "error": "Experience entry not found."}
+            return {"found": False, "doc_id": doc_id, "error": "Document not found."}
 
-        effective_harness = (harness or "").strip() or runtime.default_harness
+        effective_harness = normalize_harness(harness, default=runtime.default_harness)
         runtime.store.record_telemetry(
             harness=effective_harness,
             event_type="detail_read",
             doc_id=doc.doc_id,
             outcome="found",
         )
-        return {
+        payload: dict[str, Any] = {
             "found": True,
             "doc_id": doc.doc_id,
             "rel_path": doc.rel_path,
@@ -389,6 +396,10 @@ def build_mcp_server(
             "tags": doc.tags,
             "content": doc.content,
         }
+        linked_docs = runtime.store.list_linked_documents(doc.doc_id)
+        if linked_docs:
+            payload["linked_documents"] = linked_docs
+        return payload
 
     @mcp.tool(annotations=_READ_ONLY_LOCAL)
     def get_entry_template() -> dict[str, Any]:
@@ -413,7 +424,7 @@ def build_mcp_server(
         checked immediately. Returns structured errors, warnings, info notes, and skipped rules.
         """
         runtime.reload_if_changed()
-        effective_harness = (harness or "").strip() or runtime.default_harness
+        effective_harness = normalize_harness(harness, default=runtime.default_harness)
         if reindex_first and runtime.config.repo_path:
             reindex_repository(runtime.config, runtime.store, embedder=runtime.embedder)
 
@@ -454,7 +465,7 @@ def build_mcp_server(
 
         Recommended outcomes: 'adopted', 'helpful', 'not_applicable', 'needs_revision', 'rule_ignored'.
         """
-        effective_harness = (harness or "").strip() or runtime.default_harness
+        effective_harness = normalize_harness(harness, default=runtime.default_harness)
         runtime.store.record_telemetry(
             harness=effective_harness,
             event_type="feedback",

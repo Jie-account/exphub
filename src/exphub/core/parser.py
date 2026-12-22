@@ -301,7 +301,7 @@ def _strip_inline_markdown(text: str) -> str:
 
 
 def _extract_summary(body: str, max_chars: int = 360) -> str:
-    """Extract the opening summary paragraph(s) between H1 and the first H2+ heading."""
+    """提取一级标题后的首段正文摘要，自动跳过围栏代码块内部内容。"""
     lines = body.splitlines()
     start_idx = 0
     for idx, line in enumerate(lines):
@@ -310,15 +310,33 @@ def _extract_summary(body: str, max_chars: int = 360) -> str:
             break
 
     collected: list[str] = []
+    fence_char: str | None = None
+    fence_len = 0
     for line in lines[start_idx:]:
         stripped = line.strip()
+        if fence_char is not None:
+            # 仅当遇到同字符且长度不少于起始围栏的闭合行时退出代码块
+            if stripped.startswith(fence_char * fence_len) and set(stripped) == {fence_char}:
+                fence_char = None
+                fence_len = 0
+            continue
+
+        fence_match = re.match(r"^(`{3,}|~{3,})", stripped)
+        if fence_match:
+            if collected:
+                break
+            fence_token = fence_match.group(1)
+            fence_char = fence_token[0]
+            fence_len = len(fence_token)
+            continue
+
         if re.match(r"^#{2,6}\s+", stripped):
             break
         if not stripped:
             if collected:
                 break
             continue
-        if stripped.startswith("|") or stripped.startswith("```"):
+        if stripped.startswith("|"):
             if collected:
                 break
             continue

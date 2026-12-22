@@ -80,6 +80,47 @@ def test_telemetry_summary_metrics_and_zombie_detection(tmp_path: Path) -> None:
     assert codex_only.adoption_rate == 1.0
 
 
+def test_telemetry_harness_case_normalization_and_legacy_cleanup(tmp_path: Path) -> None:
+    """验证遥测写入自动小写归一化，且旧库中的大小写分裂历史记录在重开库时自动合并清洗。"""
+    db_path = tmp_path / "legacy_harness.db"
+    with ExpHubStore(db_path) as store:
+        # 1. 新写入的大写与带空白 harness 自动归并为小写
+        store.record_telemetry("Codex", "search", query="q1", outcome="fts_only", latency_ms=2.0)
+        store.record_telemetry(" codex ", "detail_read", outcome="found")
+        # 2. 模拟旧库中已存在的未规范化历史记录
+        with store._conn:
+            store._conn.execute(
+                """
+                INSERT INTO telemetry_events (
+                    timestamp, harness, event_type, query, doc_id, outcome, note, latency_ms
+                ) VALUES ('2026-12-01T00:00:00+00:00', 'Codex', 'lint', NULL, NULL, 'passed', NULL, 1.5)
+                """
+            )
+            store._conn.execute(
+                """
+                INSERT INTO telemetry_events (
+                    timestamp, harness, event_type, query, doc_id, outcome, note, latency_ms
+                ) VALUES ('2026-12-01T00:00:01+00:00', ' Antigravity ', 'search', 'q2', NULL, 'fts_only', NULL, 3.0)
+                """
+            )
+
+    # 3. 重新打开数据库时自动清洗历史脏值，各端汇总与筛选不再分裂
+    with ExpHubStore(db_path) as reopened:
+        raw_harnesses = {
+            row[0]
+            for row in reopened._conn.execute("SELECT DISTINCT harness FROM telemetry_events").fetchall()
+        }
+        assert raw_harnesses == {"codex", "antigravity"}
+
+        report = summarize_telemetry(reopened)
+        assert report.by_harness == {"codex": 3, "antigravity": 1}
+
+        filtered = summarize_telemetry(reopened, harness="CODEX")
+        assert filtered.harness_filter == "codex"
+        assert filtered.total_events == 3
+        assert filtered.by_harness == {"codex": 3}
+
+
 def test_dashboard_service_and_starlette_routes(tmp_path: Path) -> None:
     cfg, _ = _seed_analytics_repo(tmp_path)
     web_app, service, store = create_web_app(config=cfg)
@@ -109,6 +150,14 @@ def test_dashboard_service_and_starlette_routes(tmp_path: Path) -> None:
 
         doc = service.get_document("经验/工程与环境/gradle.md")
         assert doc is not None and "Gradle 9.1" in doc["content"]
+        assert "linked_documents" not in doc
+
+        readme_doc = service.get_document("README.md")
+        assert readme_doc is not None
+        assert {item["doc_id"] for item in readme_doc["linked_documents"]} == {
+            "经验/工程与环境/gradle.md",
+            "经验/协作与文档/cold.md",
+        }
 
         rules = service.get_rules()
         assert rules["preset"] == "zh-k-rules"
@@ -645,6 +694,27 @@ def test_entry_template_api_mcp_sync_and_ui_contract(tmp_path: Path) -> None:
             assert tpl_js.status_code == 200
             assert "/api/entry-template" in tpl_js.text
 
+            # 验证「Agent 指令库」区块复用可折叠卡片且默认收起（不含 expanded）
+            assert 'class="card overview-card" id="guidance-lib-card"' in html
+            assert "toggleGuidanceCard('guidance-lib-card')" in html
+            guidance_js = client.get("/static/js/guidance-sync.js")
+            assert guidance_js.status_code == 200
+            assert "function toggleGuidanceCard(" in guidance_js.text
+            assert "showToast(savedMsg" in guidance_js.text
+
+            # 验证「知识图谱」经验正文按分类默认折叠契约、重绘提示重置、聚合边线宽及弹窗关联文档区
+            assert 'id="graph-cat-fold-controls"' in html
+            assert 'id="btn-graph-expand-cats"' in html
+            assert 'id="btn-graph-collapse-cats"' in html
+            assert 'id="modal-linked-wrap"' in html
+            graph_js = client.get("/static/js/graph.js")
+            assert graph_js.status_code == 200
+            assert "const graphExpandedCategories = new Set()" in graph_js.text
+            assert "function toggleGraphCategory(" in graph_js.text
+            assert "function setAllGraphCategories(" in graph_js.text
+            assert 'data-base-width="' in graph_js.text
+            assert 'document.getElementById("modal-linked-wrap")' in graph_js.text
+
             # 2. 初始状态为内置默认模板且不主动污染仓库目录
             r_init = client.get("/api/entry-template")
             assert r_init.status_code == 200
@@ -769,3 +839,34 @@ def test_entry_template_api_mcp_sync_and_ui_contract(tmp_path: Path) -> None:
     finally:
         empty_svc.close()
         empty_store.close()
+
+
+def test_resolve_exphub_cli_path_falls_back_to_path_for_pyw_bootstrap(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """模拟 Windows 基础 pythonw.exe + launch_desktop.pyw 场景，验证能从 PATH 还原 .venv 的 exphub 绝对路径。"""
+    import os
+    import sys
+
+    from exphub.web.app import _resolve_exphub_cli_path
+
+    base_py_dir = tmp_path / "base_python"
+    base_py_dir.mkdir()
+    fake_pythonw = base_py_dir / ("pythonw.exe" if sys.platform == "win32" else "python3")
+    fake_pythonw.write_text("", encoding="utf-8")
+
+    venv_scripts = tmp_path / "exphub" / ".venv" / "Scripts"
+    venv_scripts.mkdir(parents=True)
+    exe_name = "exphub.exe" if sys.platform == "win32" else "exphub"
+    fake_exphub = venv_scripts / exe_name
+    fake_exphub.write_text("", encoding="utf-8")
+    if sys.platform != "win32":
+        fake_exphub.chmod(0o755)
+
+    monkeypatch.setattr(sys, "executable", str(fake_pythonw))
+    monkeypatch.setenv("PATH", str(venv_scripts))
+    assert Path(_resolve_exphub_cli_path()) == fake_exphub.resolve()
+
+    # 若 PATH 与基础解释器目录均不含可执行文件，则回退为默认命令名
+    monkeypatch.setenv("PATH", os.fspath(tmp_path / "empty_bin"))
+    assert _resolve_exphub_cli_path() == "exphub"

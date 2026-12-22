@@ -3,7 +3,7 @@
 覆盖三大真实并发场景（默认 8 / 16 / 32 并发档位，基于 1,000 篇混合形态经验库）：
 1. **同进程多线程混合读写**（Shared Store + `VectorIndexCache` + 遥测写入 + 并发后台增量重建）；
 2. **多独立连接 WAL 争用与跨连接缓存失效**（模拟桌面端 + 多 MCP 进程共享同一 `index.db`，验证 0 `database is locked` 与 `PRAGMA data_version` 自动感知外部写入）；
-3. **真实 `streamable-http` MCP Server 端到端并发压测**（真实 `uvicorn` + `httpx.AsyncClient` 并发调用 `search_experiences` / `get_experience_detail` / `get_index_status`）。
+3. **真实 `streamable-http` MCP Server 端到端并发压测**（真实 `uvicorn` + `httpx.AsyncClient` 并发调用 `search_experiences` / `get_document_detail` / `get_index_status`）。
 """
 
 from __future__ import annotations
@@ -385,7 +385,7 @@ def _run_streamable_http_mcp_concurrency(
                 nonlocal ok_count, err_count
                 for i in range(requests_per_client):
                     req_id = wid * 1000 + i + 1
-                    # 混合 70% search_experiences + 20% get_experience_detail + 10% get_index_status
+                    # 混合 70% search_experiences + 20% get_document_detail + 10% get_index_status
                     mod = i % 10
                     if mod < 7:
                         params = {
@@ -394,8 +394,8 @@ def _run_streamable_http_mcp_concurrency(
                         }
                     elif mod < 9:
                         params = {
-                            "name": "get_experience_detail",
-                            "arguments": {"entry_id": sample_doc_id},
+                            "name": "get_document_detail",
+                            "arguments": {"doc_id": sample_doc_id},
                         }
                     else:
                         params = {"name": "get_index_status", "arguments": {}}

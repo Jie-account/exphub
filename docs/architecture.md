@@ -1,11 +1,11 @@
 # ExpHub 系统架构设计与迭代路线图
 
 > **项目名**：`ExpHub`（CLI 命令：`exphub`；桌面入口：`exphub-app` / `exphub desktop`）  
-> **当前版本**：`v0.6.0`  
+> **当前版本**：`v0.6.1`  
 > **定位**：面向多编码智能体（Coding Harness）的本地个人经验与引导生命周期管理引擎  
 > **技术栈**：Python 3.11+（`uv` 管理）+ MCP SDK v2 (`MCPServer`) + SQLite（WAL + FTS5 覆盖索引 + `chunk_embeddings` 块级缓存 + 遥测）+ `fastembed` (ONNX) + `numpy` 零拷贝矩阵缓存 + Typer（CLI）+ Starlette/Uvicorn + `pywebview` 原生桌面工作台  
 > **首期适配**：Codex、Antigravity（通过插件化 Adapter SPI 保持高可扩展性）  
-> **创建日期**：2026-11-24 ｜ **最近同步**：2026-12-13（同步至 v0.6.0 正式发布：四级自适应分块、分值加权 RRF、精细并发缓存版本、可编辑写入指引、模块化 Web UI 与双平台绿标 CI/Release）
+> **创建日期**：2026-11-24 ｜ **最近同步**：2026-12-22（同步至 v0.6.1 正式发布：`get_document_detail` + `linked_documents` 精确出链解析、知识图谱分类默认折叠与边聚合、阅读弹窗关联跳转、指令库折叠、代码块摘要修复、遥测端标识规范化与 Windows 零终端引导修复）
 
 ---
 
@@ -107,7 +107,7 @@ exphub/
 ### 3.2 渐进展开的 MCP 工具面（MCP SDK v2 · 8 个高内聚工具）
 握手阶段 `build_dynamic_instructions()` 从 SQLite 聚合有界长度的领域地图、`[Templates]` 复用模板列表及条件 `[Unclassified]` 待分类提示（归零时 0 Token 开销）；服务端同时监控本机 `config.toml` 与随库 `<repo>/.exphub/repo.toml` 的 `mtime_ns` 实现跨进程双配置热重载；全部工具配备标准 `ToolAnnotations`（只读工具标记 `read_only_hint=True` 消除只读沙箱审批摩擦）：
 1. `search_experiences(query, category=None, tags=None, doc_kinds=None, include_all_kinds=False, top_k=5, harness=None)`：默认覆盖 `experience`、`template`、`unclassified`（RRF 权重 `1.0 / 0.99 / 0.90`），仅返回摘要卡片。
-2. `get_experience_detail(entry_id, harness=None)`：按需展开单篇文档完整 Markdown 正文。
+2. `get_document_detail(doc_id, harness=None)`：按需展开任意已索引文档（经验正文、复用模板、元数据等）的完整 Markdown 正文，并在存在有效内部相对链接时自动附带已解析去重的 `linked_documents`（含 `doc_id`、`raw_targets`、`doc_kind`、`title`、`summary`），支持零路径心算精准下钻。
 3. `list_documents(doc_kind=None, category=None, include_outline=True, limit=50)`：无需查询词直接列出指定类型文档（含标题、摘要、H1/H2 提纲与目录配置），专为待分类盘点与模板审计设计。
 4. `classify_documents(items=None, remove_doc_ids=None, harness=None)`：校验唯一目录约束后，将打标结果原子持久化至 `<repo>/.exphub/classification.toml` 并即时刷入 SQLite（支持移除覆盖与清理失效条目）。
 5. `get_entry_template()`：返回中英兼容统一自然 Markdown 模板、写入指引及当前已启用的质检规则清单（若存在 `<repo>/.exphub/entry-template.md` 或 `workflow-hint.md` 则优先返回仓库自定义覆盖）。
@@ -164,7 +164,7 @@ exphub/
 针对个人开发机“无独立 GPU、不愿常驻高内存后台进程、重视离线与隐私”的约束，系统对本地离线 Embedding 模式（`local`）设计如下生命周期机制：
 
 ### 4.1 按需懒加载与增量脏向量解耦（Lazy Loading & Dirty-Only Sync）
-- **冷路径零加载**：执行 `lint`、`sync`、`get_experience_detail`、`list_documents`、`ui` / 桌面端看板查看以及**后台双轨自动文件监听（Auto-Sync）**时，**完全不初始化本地模型**（0 MB ONNX 驻留），内存开销与普通 Python 脚本无异。
+- **冷路径零加载**：执行 `lint`、`sync`、`get_document_detail`、`list_documents`、`ui` / 桌面端看板查看以及**后台双轨自动文件监听（Auto-Sync）**时，**完全不初始化本地模型**（0 MB ONNX 驻留），内存开销与普通 Python 脚本无异。
 - **热路径按需增量补算**：仅在发起语义 `search`（通过 `sync_dirty_embeddings()` 仅对缺失或 `content_hash` 过期的文档补算向量）或显式执行全量 `reindex` 时，才按需加载轻量 ONNX 模型（`fastembed` CPU 推理）。
 
 ### 4.2 闲置自动释放（Idle TTL Memory Reclamation）
@@ -178,7 +178,7 @@ exphub/
 
 ---
 
-## 5. 分阶段迭代路线图（v0.1 → v0.6.0）
+## 5. 分阶段迭代路线图（v0.1 → v0.6.1）
 
 | 阶段 | 核心交付物 | 状态 |
 |---|---|---|
@@ -188,5 +188,6 @@ exphub/
 | **v0.4 指令中心、通用分类与双轨自动同步（v0.4.0–v0.4.4）** | `guidance.toml` 个人指令中心 + `~/.gemini/config/` 官方路径对齐与双端盲测闭环 + `ToolAnnotations` + 桌面端可视化设置与 MCP 热重载 + 模板一等召回 + 缺失库自愈 + 唯一集中目录/辅助目录双模式、可选单层 `category`、`unclassified` + `classification.toml` + MCP `list_documents`/`classify_documents` + 「文档分类」工作台 + 6 类仓库集中测试 + 零外部依赖双轨自动监听（Auto-Sync）、懒加载增量脏向量、入向断链实时刷新、CRLF 归一化与折叠分组 UI | ✅ 已完成 |
 | **v0.5 跨机配置解耦、统一规则与桌面端常驻（v0.5.0）** | 固定两层配置（本机 `config.toml` vs 按需随库 `<repo>/.exphub/repo.toml`）与双配置 `mtime` 热重载 + 换机拉取自动继承与 3 选 1 接入引导 + 退役 `schema_profile` 的中英兼容统一模板（支持 `entry-template.md` 覆盖）+ 精简 8 条默认全关检测项与按检查方式（`kind`）驱动的统一规则工作台 + 独立「经验模板」只读防误改页 + 单列默认折叠运行总览与按条数手动清理调用记录 + 零依赖 Win32 原生系统托盘后台常驻 | ✅ 已完成 |
 | **v0.6 检索引擎深度升级、并发加固与开源工程化（v0.6.0）** | `Chunker` SPI + 四级自适应 Markdown 混合分块（短文直通 / 任意 `#`–`######` 标题栈 / 围栏免疫 / 无标题段落重叠 / 表格与代码结构保持）+ `chunk_embeddings` 块级 `chunk_hash` 增量复用 + 零成本均值池化兼容 + 进程内 L2 归一化 `VectorIndexCache`（零拷贝 BLAS Max-Sim，5,000 篇混合 P95 提速 **28.3×**、建库提速 **22.8×**）+ 模型无关分值加权 RRF（长尾纯向量 Top-1 **+40.0 pp**）+ `index_meta.vector_version` 精细并发缓存失效（16 并发多连接 WAL 吞吐 **17.4×**，32 并发 0 锁报错）+ 零构建前端模块拆分 + 零依赖 SVG 图表 + `examples/demo-repo` + MIT / 双平台 CI / Tag 自动发布 | ✅ 已完成 |
+| **v0.6.1 渐进出链解析、图谱/指令折叠与稳定性打磨（v0.6.1）** | MCP 工具升级为 `get_document_detail(doc_id)` 并透出 SQLite 去重 `linked_documents`（含 `raw_targets` 精确映射与路径规范化）+ 桌面端阅读弹窗关联模板/文档一键跳转 + 知识图谱经验正文按分类默认折叠、跨类边聚合与重绘提示重置 + Agent 指令库默认折叠与全局浮动提示 + `_extract_summary` 跳过围栏代码块修复 + 遥测 `harness` 大小写归一化与旧库自愈 + Windows 基础 `pythonw.exe` 零终端引导与 `PATH` 回退解析（82 项全绿回归测试） | ✅ 已完成 |
 
 > 后续待办与可选扩展方向统一维护在 [待做事项与扩展方向清单](roadmap-backlog.md)。

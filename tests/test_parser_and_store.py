@@ -567,3 +567,39 @@ def test_read_markdown_text_normalizes_crlf_line_endings(tmp_path: Path) -> None
     assert "\r" not in crlf_doc.source_line
     assert crlf_doc.title == lf_doc.title == "换行规范测试"
     assert crlf_doc.source_line == lf_doc.source_line == "更新：2026-11-27"
+
+
+def test_extract_summary_skips_leading_fenced_code_block(tmp_path: Path) -> None:
+    """模板或文档首段以围栏代码块开头时，摘要提取应跳过代码块内部并提取后续真实说明段落。"""
+    repo = tmp_path / "tpl_summary_repo"
+    (repo / "templates").mkdir(parents=True)
+    tpl = repo / "templates" / "项目约束模板.md"
+    tpl.write_text(
+        """# 项目约束模板
+
+```markdown
+# 对应事项的项目约束
+
+## 占位小节
+
+适用范围与示例正文。
+```
+
+逐条核对是否属于用户要求或项目必须遵守的条件，优先写清应采取的行动。
+
+[职责归属判断](../experiences/Agent协作/规则配置与经验如何分开.md)
+""",
+        encoding="utf-8",
+    )
+
+    cfg = ExpHubConfig(
+        repo_path=str(repo),
+        db_path=str(tmp_path / "tpl_summary.db"),
+        template_root="templates",
+        template_dirs=[],
+    )
+    doc = parse_markdown_file(tpl, repo, cfg)
+    assert doc.doc_kind == "template"
+    assert doc.title == "项目约束模板"
+    assert doc.summary == "逐条核对是否属于用户要求或项目必须遵守的条件，优先写清应采取的行动。"
+    assert "对应事项的项目约束" not in doc.summary

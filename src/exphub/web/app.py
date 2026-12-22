@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import sys
 from pathlib import Path
 from typing import Callable
@@ -22,9 +23,18 @@ _STATIC_INDEX = _STATIC_DIR / "index.html"
 
 
 def _resolve_exphub_cli_path() -> str:
-    venv_exe = Path(sys.executable).parent / ("exphub.exe" if sys.platform == "win32" else "exphub")
+    """解析当前环境对应的 exphub 可执行文件绝对路径。
+
+    桌面端在 Windows 上经基础 pythonw.exe + launch_desktop.pyw 引导启动时，
+    sys.executable 指向基础解释器而非 .venv，需回退从引导脚本注入的 PATH 中定位。
+    """
+    exe_name = "exphub.exe" if sys.platform == "win32" else "exphub"
+    venv_exe = Path(sys.executable).parent / exe_name
     if venv_exe.exists():
         return str(venv_exe.resolve())
+    located = shutil.which(exe_name) or shutil.which("exphub")
+    if located:
+        return str(Path(located).resolve())
     return "exphub"
 
 

@@ -4,7 +4,7 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![MCP SDK v2](https://img.shields.io/badge/MCP-SDK%20v2-10B981)](https://modelcontextprotocol.io/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0F172A.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-v0.6.0-4F46E5)](pyproject.toml)
+[![Version](https://img.shields.io/badge/version-v0.6.1-4F46E5)](pyproject.toml)
 
 面向多编码智能体（Coding Harness）的**本地优先（Local-First）个人经验与引导生命周期管理引擎**。
 
@@ -174,7 +174,7 @@ uv run exphub serve-mcp --default-harness codex
    - 项目级配置（`<repo>/.exphub/repo.toml`、`guidance.toml`、`classification.toml`、可选 `entry-template.md` 与 `workflow-hint.md`）：纯便携相对路径，随 Git 同步实现跨机即用。
 2. **渐进展开 MCP Server（8 个高内聚工具）**：
    - 全部附带标准 `ToolAnnotations`（区分只读/幂等写/追加遥测），支持双配置文件 `mtime` 自动热重载，并在握手阶段动态注入领域地图：
-     `search_experiences` · `get_experience_detail` · `list_documents` · `classify_documents` · `get_entry_template` · `lint_experience_base` · `record_feedback` · `get_index_status`。
+     `search_experiences` · `get_document_detail` · `list_documents` · `classify_documents` · `get_entry_template` · `lint_experience_base` · `record_feedback` · `get_index_status`。
 3. **原生 8 标签桌面工作台（零构建模块化前端）**：
    - 基于 Starlette + `pywebview`（自动降级浏览器 App 模式）+ 纯 Win32 启动卡与系统托盘常驻，提供「运行总览 / 经验检索 / 知识图谱 / 文档分类 / 质量体检 / 经验模板 / Agent 指令 / MCP 接入」8 标签完整工作流；前端采用零 npm/打包依赖的 `index.html` + `styles.css` + 10 个独立 `js/*.js` 模块。
 

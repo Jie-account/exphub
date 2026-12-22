@@ -82,8 +82,9 @@ def default_exphub_guidance() -> list[GuidanceItem]:
             body=(
                 "Before generic troubleshooting, web search, or workflow/architecture design, "
                 "call `exphub.search_experiences` to check the user's verified local experience "
-                "summaries first. Expand full documents via `exphub.get_experience_detail` only "
-                "when the summary matches, and log outcomes with `exphub.record_feedback`."
+                "summaries first. Expand full documents via `exphub.get_document_detail` only "
+                "when the summary matches (and follow exact `doc_id` values from `linked_documents` "
+                "to fetch referenced templates or related docs), then log outcomes with `exphub.record_feedback`."
             ),
             scope="global",
             category="workflow",

@@ -1,5 +1,11 @@
 // Agent 个人指令中心与多端 MCP/规则幂等同步
 
+// 切换 Agent 指令页折叠卡片的展开/收起状态
+function toggleGuidanceCard(cardId) {
+  const el = document.getElementById(cardId);
+  if (el) el.classList.toggle("expanded");
+}
+
 async function loadGuidance() {
   const res = await fetch("/api/guidance");
   guidanceData = await res.json();
@@ -128,7 +134,9 @@ async function saveGuidanceRule() {
   }
   guidanceData = data;
   document.getElementById("guidance-modal").classList.remove("open");
-  document.getElementById("guidance-toast").textContent = `已保存指令 ${payload.id} 至 guidance.toml`;
+  const savedMsg = `已保存指令 ${payload.id} 至 guidance.toml`;
+  document.getElementById("guidance-toast").textContent = savedMsg;
+  showToast(savedMsg, "ok");
   renderGuidance();
   loadSyncPreview();
 }
@@ -140,7 +148,9 @@ async function toggleRule(ruleId) {
     body: JSON.stringify({ id: ruleId }),
   });
   guidanceData = await res.json();
-  document.getElementById("guidance-toast").textContent = `已切换指令 ${ruleId} 启停状态`;
+  const toggleMsg = `已切换指令 ${ruleId} 启停状态`;
+  document.getElementById("guidance-toast").textContent = toggleMsg;
+  showToast(toggleMsg, "ok");
   renderGuidance();
   loadSyncPreview();
 }
@@ -149,7 +159,9 @@ async function deleteRule(ruleId) {
   if (!confirm(`确认从指令源删除 "${ruleId}" 吗？`)) return;
   const res = await fetch("/api/guidance/rule?id=" + encodeURIComponent(ruleId), { method: "DELETE" });
   guidanceData = await res.json();
-  document.getElementById("guidance-toast").textContent = `已删除指令 ${ruleId}`;
+  const delMsg = `已删除指令 ${ruleId}`;
+  document.getElementById("guidance-toast").textContent = delMsg;
+  showToast(delMsg, "ok");
   renderGuidance();
   loadSyncPreview();
 }
@@ -158,7 +170,12 @@ document.getElementById("btn-guidance-add").addEventListener("click", () => open
 document.getElementById("btn-guidance-init").addEventListener("click", async () => {
   const res = await fetch("/api/guidance/init", { method: "POST" });
   guidanceData = await res.json();
-  document.getElementById("guidance-toast").textContent = `已生成默认指令集：${guidanceData.guidance_path}`;
+  const initMsg = `已生成默认指令集（${guidanceData.rules.length} 条）`;
+  document.getElementById("guidance-toast").textContent = `${initMsg}：${guidanceData.guidance_path}`;
+  showToast(initMsg, "ok");
+  // 初次初始化后自动展开指令库，方便直接查看与调整生成的默认指令
+  const libCard = document.getElementById("guidance-lib-card");
+  if (libCard) libCard.classList.add("expanded");
   renderGuidance();
   loadSyncPreview();
 });
@@ -169,7 +186,9 @@ document.getElementById("g-builtin-toggle").addEventListener("change", async (e)
     body: JSON.stringify({ include_builtin_workflow: e.target.checked }),
   });
   guidanceData = await res.json();
-  document.getElementById("guidance-toast").textContent = "已更新内置检索与沉淀技能开关。";
+  const builtinMsg = "已更新内置检索与沉淀技能开关。";
+  document.getElementById("guidance-toast").textContent = builtinMsg;
+  showToast(builtinMsg, "ok");
   renderGuidance();
   loadSyncPreview();
 });

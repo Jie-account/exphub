@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 from dataclasses import asdict
 from pathlib import Path
@@ -83,12 +84,17 @@ def _load_effective_config(
 
 
 def _resolve_exphub_command() -> str:
+    """解析当前环境对应的 exphub CLI 绝对路径，供 MCP 接入配置生成复用。"""
     candidate = Path(sys.argv[0])
     if candidate.exists() and "exphub" in candidate.name.lower():
         return str(candidate.resolve())
-    venv_exe = Path(sys.executable).parent / ("exphub.exe" if sys.platform == "win32" else "exphub")
+    exe_name = "exphub.exe" if sys.platform == "win32" else "exphub"
+    venv_exe = Path(sys.executable).parent / exe_name
     if venv_exe.exists():
         return str(venv_exe.resolve())
+    located = shutil.which(exe_name) or shutil.which("exphub")
+    if located:
+        return str(Path(located).resolve())
     return "exphub"
 
 

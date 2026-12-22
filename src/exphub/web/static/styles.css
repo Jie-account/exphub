@@ -210,6 +210,9 @@ input[type="text"] { flex: 1; }
 }
 #graph-svg { width: 100%; min-width: 1120px; display: block; }
 .g-node { cursor: pointer; transition: opacity 0.15s; }
+.g-cat-head { cursor: pointer; }
+.g-cat-head:hover .g-cat-head-bg { fill: rgba(56, 189, 248, 0.12); }
+.g-cat-node:hover .g-cat-card-bg { stroke: var(--accent); }
 .g-edge { transition: opacity 0.15s, stroke-width 0.15s; pointer-events: none; }
 .g-dim { opacity: 0.13 !important; }
 .g-highlight { opacity: 1 !important; }
@@ -256,6 +259,38 @@ input[type="text"] { flex: 1; }
   gap: 8px;
   justify-content: flex-end;
   align-items: center;
+}
+.modal-linked-bar {
+  padding: 10px 18px;
+  border-top: 1px solid var(--border);
+  background: var(--panel-alt);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.modal-linked-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.modal-linked-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s;
+}
+.modal-linked-chip:hover {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 /* Slide-over Settings Drawer */
 .drawer-backdrop {

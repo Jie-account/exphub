@@ -8,6 +8,38 @@ const GRAPH_KIND_META = {
 };
 let graphCache = null;
 const graphEnabledKinds = { meta: true, experience: true, template: true, unclassified: true };
+// 已展开的经验正文分类集合（默认空集，即所有经验分类初始折叠）
+const graphExpandedCategories = new Set();
+// 折叠分类节点的元信息索引，供悬停提示栏展示
+let graphCategoryMeta = {};
+const GRAPH_DEFAULT_HINT =
+  "提示：点击经验分类可展开/折叠，悬停节点可高亮上下游引用关系，点击图例色块可按类型显隐。";
+
+function graphCatNodeId(cat) {
+  return `cat::${cat}`;
+}
+
+// 切换单个经验分类在知识图谱中的展开/折叠状态
+function toggleGraphCategory(cat) {
+  if (graphExpandedCategories.has(cat)) {
+    graphExpandedCategories.delete(cat);
+  } else {
+    graphExpandedCategories.add(cat);
+  }
+  renderGraphSvg();
+}
+
+// 一键展开或折叠当前知识图谱中的所有经验分类
+function setAllGraphCategories(expanded) {
+  if (!graphCache) return;
+  graphExpandedCategories.clear();
+  if (expanded) {
+    graphCache.nodes
+      .filter(n => n.kind === "experience")
+      .forEach(n => graphExpandedCategories.add(n.category || "root"));
+  }
+  renderGraphSvg();
+}
 
 async function loadGraph() {
   const res = await fetch("/api/graph");
@@ -16,6 +48,9 @@ async function loadGraph() {
   const catSelect = document.getElementById("graph-cat-filter");
   const currentCat = catSelect.value;
   const cats = [...new Set(graphCache.nodes.filter(n => n.kind === "experience" && n.category).map(n => n.category))].sort();
+  const validCatSet = new Set(graphCache.nodes.filter(n => n.kind === "experience").map(n => n.category || "root"));
+  [...graphExpandedCategories].forEach(c => { if (!validCatSet.has(c)) graphExpandedCategories.delete(c); });
+
   const showCats = Boolean(graphCache.experience_categories_enabled) && cats.length > 0;
   catSelect.style.display = showCats ? "inline-block" : "none";
   if (showCats) {
@@ -54,6 +89,11 @@ function toggleGraphKind(kind) {
 
 function renderGraphSvg() {
   if (!graphCache) return;
+  // 重绘前重置悬停提示栏，避免点击展开/折叠或切换筛选后残留旧节点文案
+  const inspector = document.getElementById("graph-inspector");
+  if (inspector) {
+    inspector.innerHTML = `<span>${GRAPH_DEFAULT_HINT}</span><span></span>`;
+  }
   const crossOnly = document.getElementById("graph-cross-only").checked;
   const catFilter = document.getElementById("graph-cat-filter").value;
 
@@ -69,16 +109,12 @@ function renderGraphSvg() {
     return true;
   });
 
-  const hierCount = visibleEdges.filter(e => e.kind === "hierarchy").length;
-  const crossCount = visibleEdges.filter(e => e.kind === "cross_ref").length;
-  document.getElementById("graph-meta").textContent =
-    `${visibleNodes.length} 节点 · ${hierCount} 索引导航 · ${crossCount} 交叉引用`;
-
   const CANVAS_W = 1160;
   const PAD_X = 28;
   const COL_GAP = 38;
   const NODE_H = 30;
   const NODE_GAP = 10;
+  const COLLAPSED_CAT_H = 36;
   const TOP_Y = 58;
 
   const tierLists = {
@@ -97,8 +133,17 @@ function renderGraphSvg() {
   };
 
   const activeTiers = [0, 1, 2, 3, 4].filter(t => tierLists[t].length > 0);
+  const useExpGroups = Boolean(graphCache.experience_categories_enabled) &&
+    tierLists[2].some(n => Boolean(n.category));
+  const foldControls = document.getElementById("graph-cat-fold-controls");
+  if (foldControls) {
+    foldControls.style.display = useExpGroups ? "inline-flex" : "none";
+  }
+
   const svg = document.getElementById("graph-svg");
   if (activeTiers.length === 0) {
+    graphCategoryMeta = {};
+    document.getElementById("graph-meta").textContent = "0 节点 · 0 索引导航 · 0 交叉引用";
     svg.setAttribute("viewBox", `0 0 ${CANVAS_W} 240`);
     svg.style.height = "240px";
     svg.innerHTML = `<text x="${CANVAS_W / 2}" y="120" text-anchor="middle" fill="#94a3b8" font-size="14">当前筛选条件下暂无可展示文档节点</text>`;
@@ -107,11 +152,57 @@ function renderGraphSvg() {
 
   const pos = {};
   const groupBoxes = [];
+  const collapsedCatCards = [];
+  const collapsedProxy = {};
   const headers = [];
+  graphCategoryMeta = {};
+  let totalExpCats = 0;
+  let collapsedExpCats = 0;
   let maxEndY = 320;
 
-  const useExpGroups = Boolean(graphCache.experience_categories_enabled) &&
-    tierLists[2].some(n => Boolean(n.category));
+  // 将单个经验分类放置到指定列位置（展开态画虚线分组框与子文档，折叠态画紧凑分类卡并映射边端点）
+  function placeExperienceCategory(cat, items, x, topY, width) {
+    totalExpCats += 1;
+    const expanded = graphExpandedCategories.has(cat);
+    const totalHeat = items.reduce((acc, item) => acc + (item.heat || 0), 0);
+    if (!expanded) {
+      collapsedExpCats += 1;
+      const cid = graphCatNodeId(cat);
+      pos[cid] = { x, y: topY, w: width, h: COLLAPSED_CAT_H, tier: 2, isCategory: true };
+      items.forEach(n => { collapsedProxy[n.id] = cid; });
+      const card = {
+        id: cid,
+        category: cat,
+        count: items.length,
+        totalHeat,
+        titles: items.map(n => n.label),
+        x,
+        y: topY,
+        w: width,
+        h: COLLAPSED_CAT_H,
+      };
+      collapsedCatCards.push(card);
+      graphCategoryMeta[cid] = card;
+      return topY + COLLAPSED_CAT_H + 12;
+    }
+
+    let y = topY + 30;
+    items.forEach(n => {
+      pos[n.id] = { x: x + 10, y, w: width - 20, h: NODE_H, tier: 2 };
+      y += NODE_H + 8;
+    });
+    const boxHeight = (y - topY) + 6;
+    groupBoxes.push({
+      x,
+      y: topY,
+      w: width,
+      h: boxHeight,
+      category: cat,
+      count: items.length,
+      label: `${cat} (${items.length})`,
+    });
+    return topY + boxHeight + 14;
+  }
 
   // Special clean layout for flat repositories containing only experience entries
   if (activeTiers.length === 1 && activeTiers[0] === 2) {
@@ -131,17 +222,9 @@ function renderGraphSvg() {
         const targetCol = colCount === 1 ? 0 : (colY[0] <= colY[1] ? 0 : 1);
         const cx = PAD_X + targetCol * (colW + COL_GAP);
         const items = byCat[cat].sort((a, b) => (b.heat || 0) - (a.heat || 0) || a.label.localeCompare(b.label));
-        const boxTop = colY[targetCol];
-        let y = boxTop + 28;
-        items.forEach(n => {
-          pos[n.id] = { x: cx + 10, y, w: colW - 20, h: NODE_H, tier: 2 };
-          y += NODE_H + 8;
-        });
-        const boxHeight = (y - boxTop) + 6;
-        groupBoxes.push({ x: cx, y: boxTop, w: colW, h: boxHeight, label: `${cat} (${items.length})` });
-        colY[targetCol] = y + 16;
+        colY[targetCol] = placeExperienceCategory(cat, items, cx, colY[targetCol], colW);
       });
-      maxEndY = Math.max(maxEndY, ...colY);
+      maxEndY = Math.max(maxEndY, ...colY.map(v => v + 18));
     } else {
       const items = [...tierLists[2]].sort((a, b) => (b.heat || 0) - (a.heat || 0) || a.label.localeCompare(b.label));
       const colCount = items.length >= 8 ? 2 : 1;
@@ -194,20 +277,47 @@ function renderGraphSvg() {
         let y2 = TOP_Y + 6;
         sortedCats.forEach(cat => {
           const items = byCat[cat].sort((a, b) => (b.heat || 0) - (a.heat || 0) || a.label.localeCompare(b.label));
-          const boxTop = y2;
-          y2 += 28;
-          items.forEach(n => {
-            pos[n.id] = { x: g.x + 10, y: y2, w: g.w - 20, h: NODE_H, tier: 2 };
-            y2 += NODE_H + 8;
-          });
-          const boxHeight = (y2 - boxTop) + 6;
-          groupBoxes.push({ x: g.x, y: boxTop, w: g.w, h: boxHeight, label: `${cat} (${items.length})` });
-          y2 += 16;
+          y2 = placeExperienceCategory(cat, items, g.x, y2, g.w);
         });
         maxEndY = Math.max(maxEndY, y2 + 24);
       }
     });
   }
+
+  const hierCount = visibleEdges.filter(e => e.kind === "hierarchy").length;
+  const crossCount = visibleEdges.filter(e => e.kind === "cross_ref").length;
+  const foldHint = useExpGroups && totalExpCats > 0
+    ? ` · 经验分类已折叠 ${collapsedExpCats}/${totalExpCats}`
+    : "";
+  document.getElementById("graph-meta").textContent =
+    `${visibleNodes.length} 节点 · ${hierCount} 索引导航 · ${crossCount} 交叉引用${foldHint}`;
+
+  // 将指向/来自折叠分类子文档的边聚合到对应分类卡片并去重
+  const edgeMap = new Map();
+  visibleEdges.forEach(e => {
+    const src = collapsedProxy[e.source] || e.source;
+    const dst = collapsedProxy[e.target] || e.target;
+    if (src === dst) return;
+    if (!pos[src] || !pos[dst]) return;
+    const key = `${src}\0${dst}\0${e.kind}`;
+    const existing = edgeMap.get(key);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      edgeMap.set(key, { source: src, target: dst, kind: e.kind, count: 1 });
+    }
+  });
+  const renderedEdges = [...edgeMap.values()];
+
+  // 统计折叠分类卡的跨类入度/出度（按原始边计数），供悬停检查器展示
+  Object.values(graphCategoryMeta).forEach(card => {
+    card.inCount = 0;
+    card.outCount = 0;
+  });
+  renderedEdges.forEach(e => {
+    if (graphCategoryMeta[e.source]) graphCategoryMeta[e.source].outCount += e.count;
+    if (graphCategoryMeta[e.target]) graphCategoryMeta[e.target].inCount += e.count;
+  });
 
   const totalH = Math.max(420, maxEndY);
   svg.setAttribute("viewBox", `0 0 ${CANVAS_W} ${totalH}`);
@@ -223,7 +333,13 @@ function renderGraphSvg() {
     <g>
       <rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="10"
             fill="rgba(30,41,59,0.55)" stroke="#334155" stroke-dasharray="4 3" stroke-width="1"/>
-      <text x="${b.x + 12}" y="${b.y + 18}" fill="#94a3b8" font-size="11" font-weight="600">${esc(b.label)}</text>
+      <g class="g-cat-head" onclick="toggleGraphCategory('${jsAttr(b.category)}')">
+        <rect class="g-cat-head-bg" x="${b.x + 1}" y="${b.y + 1}" width="${b.w - 2}" height="24" rx="9" fill="transparent"/>
+        <text x="${b.x + 12}" y="${b.y + 17}" fill="#38bdf8" font-size="11" font-weight="700">▾</text>
+        <text x="${b.x + 25}" y="${b.y + 17}" fill="#cbd5e1" font-size="11" font-weight="600">${esc(b.label)}</text>
+        <text x="${b.x + b.w - 12}" y="${b.y + 17}" text-anchor="end" fill="#64748b" font-size="10">点击折叠</text>
+        <title>点击折叠「${esc(b.category)}」分类（${b.count} 篇经验）</title>
+      </g>
     </g>`).join("");
 
   const defsSvg = `
@@ -236,12 +352,13 @@ function renderGraphSvg() {
       </marker>
     </defs>`;
 
-  const edgeSvg = visibleEdges.map((e, idx) => {
+  const edgeSvg = renderedEdges.map((e, idx) => {
     const a = pos[e.source], b = pos[e.target];
     if (!a || !b) return "";
     const isCross = e.kind === "cross_ref";
+    const baseWidth = isCross ? (e.count > 1 ? 2.25 : 1.6) : (e.count > 1 ? 1.85 : 1.15);
     let d = "";
-    if (Math.abs(a.x - b.x) < 10) {
+    if (Math.abs(a.x - b.x) <= 20) {
       const x1 = a.x + a.w, y1 = a.y + a.h / 2;
       const x2 = b.x + b.w, y2 = b.y + b.h / 2;
       const arcOffset = Math.min(64, 24 + Math.abs(y2 - y1) * 0.14);
@@ -257,17 +374,21 @@ function renderGraphSvg() {
       const mx = (x1 + x2) / 2;
       d = `M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`;
     }
+    const edgeTitle = e.count > 1
+      ? `${isCross ? "交叉引用" : "索引导航"}（合并 ${e.count} 条）`
+      : (isCross ? "交叉引用" : "索引导航");
     return `<path class="g-edge" data-edge-idx="${idx}" data-source="${esc(e.source)}" data-target="${esc(e.target)}"
+              data-edge-count="${e.count}" data-base-width="${baseWidth}"
               d="${d}" fill="none"
               stroke="${isCross ? '#22d3ee' : '#64748b'}"
-              stroke-width="${isCross ? '1.6' : '1.15'}"
+              stroke-width="${baseWidth}"
               stroke-dasharray="${isCross ? '5 3' : ''}"
-              opacity="${isCross ? '0.85' : '0.45'}"
-              marker-end="url(#${isCross ? 'arrow-cross' : 'arrow-hier'})" />`;
+              opacity="${isCross ? (e.count > 1 ? '0.92' : '0.85') : (e.count > 1 ? '0.62' : '0.45')}"
+              marker-end="url(#${isCross ? 'arrow-cross' : 'arrow-hier'})"><title>${esc(edgeTitle)}</title></path>`;
   }).join("");
 
-  function truncateGraphLabel(text, boxWidth, hasBadge) {
-    const usablePx = Math.max(80, boxWidth - (hasBadge ? 64 : 34));
+  function truncateGraphLabel(text, boxWidth, reservedPx) {
+    const usablePx = Math.max(80, boxWidth - reservedPx);
     const maxUnits = usablePx / 6.6; // ~6.6px per ASCII char, ~12.4px per CJK char at 12px font
     let used = 0;
     let out = "";
@@ -280,20 +401,50 @@ function renderGraphSvg() {
     return out;
   }
 
+  const collapsedCatSvg = collapsedCatCards.map(c => {
+    const hasHeat = c.totalHeat > 0;
+    const countPillW = 46;
+    const heatPillW = hasHeat ? 26 : 0;
+    const rightReserved = 42 + countPillW + (hasHeat ? heatPillW + 8 : 0);
+    const label = truncateGraphLabel(c.category, c.w, rightReserved);
+    const countX = c.x + c.w - 10 - countPillW - (hasHeat ? heatPillW + 6 : 0);
+    const heatBadge = hasHeat
+      ? `<rect x="${c.x + c.w - 10 - heatPillW}" y="${c.y + 9}" width="${heatPillW}" height="18" rx="9" fill="rgba(52,211,153,0.22)"/>
+         <text x="${c.x + c.w - 10 - heatPillW / 2}" y="${c.y + 22}" text-anchor="middle" fill="#34d399" font-size="10" font-weight="700">${c.totalHeat}</text>`
+      : "";
+    const previewTitles = c.titles.slice(0, 6).join("\n• ");
+    const moreText = c.titles.length > 6 ? `\n…等共 ${c.titles.length} 篇` : "";
+    return `
+      <g class="g-node g-cat-node" data-node-id="${esc(c.id)}"
+         onmouseenter="highlightGraphNode('${jsAttr(c.id)}')"
+         onmouseleave="clearGraphHighlight()"
+         onclick="toggleGraphCategory('${jsAttr(c.category)}')">
+        <rect class="g-cat-card-bg" x="${c.x}" y="${c.y}" width="${c.w}" height="${c.h}" rx="8"
+              fill="rgba(30,41,59,0.88)" stroke="#34d399" stroke-dasharray="4 3" stroke-width="1.2"/>
+        <text x="${c.x + 12}" y="${c.y + 22}" fill="#94a3b8" font-size="12" font-weight="700">▸</text>
+        <circle cx="${c.x + 27}" cy="${c.y + c.h / 2}" r="4.2" fill="#34d399"/>
+        <text x="${c.x + 37}" y="${c.y + 22}" fill="#e2e8f0" font-size="12" font-weight="600">${esc(label)}</text>
+        <rect x="${countX}" y="${c.y + 9}" width="${countPillW}" height="18" rx="9" fill="rgba(148,163,184,0.16)"/>
+        <text x="${countX + countPillW / 2}" y="${c.y + 22}" text-anchor="middle" fill="#cbd5e1" font-size="10" font-weight="600">${c.count} 篇</text>
+        ${heatBadge}
+        <title>分类：${esc(c.category)}（点击展开 ${c.count} 篇经验）&#10;• ${esc(previewTitles)}${esc(moreText)}</title>
+      </g>`;
+  }).join("");
+
   const nodeSvg = visibleNodes.map(n => {
     const p = pos[n.id];
     if (!p) return "";
     const meta = GRAPH_KIND_META[n.kind] || { color: "#94a3b8", bg: "rgba(148,163,184,0.12)" };
-    const label = truncateGraphLabel(n.label, p.w, n.heat > 0);
+    const label = truncateGraphLabel(n.label, p.w, n.heat > 0 ? 64 : 34);
     const heatBadge = n.heat > 0
       ? `<rect x="${p.x + p.w - 30}" y="${p.y + 6}" width="24" height="18" rx="9" fill="rgba(52,211,153,0.22)"/>
          <text x="${p.x + p.w - 18}" y="${p.y + 19}" text-anchor="middle" fill="#34d399" font-size="10" font-weight="700">${n.heat}</text>`
       : "";
     return `
       <g class="g-node" data-node-id="${esc(n.id)}"
-         onmouseenter="highlightGraphNode('${esc(n.id)}')"
+         onmouseenter="highlightGraphNode('${jsAttr(n.id)}')"
          onmouseleave="clearGraphHighlight()"
-         onclick="openDoc('${esc(n.id)}')">
+         onclick="openDoc('${jsAttr(n.id)}')">
         <rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="7"
               fill="#0f172a" stroke="${meta.color}" stroke-width="${n.heat > 0 ? '1.8' : '1.1'}"/>
         <circle cx="${p.x + 12}" cy="${p.y + p.h / 2}" r="4.2" fill="${meta.color}"/>
@@ -303,12 +454,13 @@ function renderGraphSvg() {
       </g>`;
   }).join("");
 
-  svg.innerHTML = defsSvg + headerSvg + groupSvg + edgeSvg + nodeSvg;
+  svg.innerHTML = defsSvg + headerSvg + groupSvg + edgeSvg + collapsedCatSvg + nodeSvg;
 }
 
 function highlightGraphNode(nodeId) {
   if (!graphCache) return;
-  const node = graphCache.nodes.find(n => n.id === nodeId);
+  const catMeta = graphCategoryMeta[nodeId];
+  const node = catMeta ? null : graphCache.nodes.find(n => n.id === nodeId);
   const neighborIds = new Set([nodeId]);
   document.querySelectorAll("#graph-svg .g-edge").forEach(el => {
     const s = el.getAttribute("data-source");
@@ -318,7 +470,8 @@ function highlightGraphNode(nodeId) {
       neighborIds.add(t);
       el.classList.remove("g-dim");
       el.classList.add("g-highlight");
-      el.setAttribute("stroke-width", "2.4");
+      const baseW = Number(el.getAttribute("data-base-width")) || 1.6;
+      el.setAttribute("stroke-width", String(Math.max(2.4, Number((baseW + 0.85).toFixed(2)))));
     } else {
       el.classList.add("g-dim");
       el.classList.remove("g-highlight");
@@ -334,7 +487,11 @@ function highlightGraphNode(nodeId) {
       el.classList.remove("g-highlight");
     }
   });
-  if (node) {
+  if (catMeta) {
+    document.getElementById("graph-inspector").innerHTML =
+      `<span><strong>${esc(catMeta.category)}</strong> · ${catMeta.count} 篇经验正文（点击卡片展开）</span>` +
+      `<span>[经验分类] 跨类被引用=${catMeta.inCount} · 跨类引用=${catMeta.outCount} · 总热度=${catMeta.totalHeat}</span>`;
+  } else if (node) {
     const meta = GRAPH_KIND_META[node.kind] || { label: node.kind };
     const namePart = node.label === node.id
       ? `<strong>${esc(node.id)}</strong>`
@@ -349,18 +506,25 @@ function highlightGraphNode(nodeId) {
 function clearGraphHighlight() {
   document.querySelectorAll("#graph-svg .g-edge").forEach(el => {
     el.classList.remove("g-dim", "g-highlight");
+    const baseW = el.getAttribute("data-base-width");
     const isDash = Boolean(el.getAttribute("stroke-dasharray"));
-    el.setAttribute("stroke-width", isDash ? "1.6" : "1.15");
+    el.setAttribute("stroke-width", baseW || (isDash ? "1.6" : "1.15"));
   });
   document.querySelectorAll("#graph-svg .g-node").forEach(el => {
     el.classList.remove("g-dim", "g-highlight");
   });
   document.getElementById("graph-inspector").innerHTML =
-    `<span>提示：将鼠标悬停在任意节点上可高亮其上下游引用关系，点击图例色块可按类型显隐节点。</span><span></span>`;
+    `<span>${GRAPH_DEFAULT_HINT}</span><span></span>`;
 }
 
 document.getElementById("graph-cross-only").addEventListener("change", renderGraphSvg);
-document.getElementById("graph-cat-filter").addEventListener("change", renderGraphSvg);
+document.getElementById("graph-cat-filter").addEventListener("change", (e) => {
+  const chosen = e.target.value;
+  if (chosen) graphExpandedCategories.add(chosen);
+  renderGraphSvg();
+});
+document.getElementById("btn-graph-expand-cats").addEventListener("click", () => setAllGraphCategories(true));
+document.getElementById("btn-graph-collapse-cats").addEventListener("click", () => setAllGraphCategories(false));
 
 // Document Modal
 async function openDoc(docId) {
@@ -369,8 +533,32 @@ async function openDoc(docId) {
   const doc = await res.json();
   activeDocId = doc.doc_id;
   document.getElementById("modal-title").textContent = doc.title;
-  document.getElementById("modal-id").textContent = `${doc.doc_id} · ${doc.category} · ${doc.verification_status}`;
+  document.getElementById("modal-id").textContent =
+    [doc.doc_id, doc.category, doc.verification_status].filter(Boolean).join(" · ");
   document.getElementById("modal-content").textContent = doc.content;
+
+  // 透出当前文档引用的有效内部模板与关联文档，支持弹窗内一键跳转
+  const linkedWrap = document.getElementById("modal-linked-wrap");
+  const linkedList = document.getElementById("modal-linked-list");
+  const linkedDocs = Array.isArray(doc.linked_documents) ? doc.linked_documents : [];
+  if (linkedWrap && linkedList) {
+    if (linkedDocs.length > 0) {
+      linkedList.innerHTML = linkedDocs.map(item => {
+        const meta = GRAPH_KIND_META[item.doc_kind] || { label: item.doc_kind || "文档", color: "#94a3b8" };
+        const tip = `${item.doc_id}${item.summary ? `\n${item.summary}` : ""}`;
+        return `<button class="modal-linked-chip" type="button" title="${esc(tip)}" onclick="openDoc('${jsAttr(item.doc_id)}')">
+          <span class="legend-dot" style="background:${meta.color}"></span>
+          <span>${esc(item.title)}</span>
+          <span class="mono" style="color:var(--muted);font-size:11px;">${esc(meta.label)}</span>
+        </button>`;
+      }).join("");
+      linkedWrap.style.display = "flex";
+    } else {
+      linkedList.innerHTML = "";
+      linkedWrap.style.display = "none";
+    }
+  }
+
   document.getElementById("doc-modal").classList.add("open");
 }
 

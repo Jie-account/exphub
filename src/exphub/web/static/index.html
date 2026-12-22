@@ -221,10 +221,14 @@
             <select id="graph-cat-filter" style="padding:4px 8px;font-size:12px;">
               <option value="">全部分类</option>
             </select>
+            <span id="graph-cat-fold-controls" style="display:none;align-items:center;gap:6px;">
+              <button class="group-toggle-link" id="btn-graph-expand-cats" type="button">展开全部分类</button>
+              <button class="group-toggle-link" id="btn-graph-collapse-cats" type="button">折叠全部分类</button>
+            </span>
           </div>
         </div>
         <div class="graph-inspector mono" id="graph-inspector">
-          <span>提示：将鼠标悬停在任意节点上可高亮其上下游引用关系，点击图例色块可按类型显隐节点。</span>
+          <span>提示：点击经验分类可展开/折叠，悬停节点可高亮上下游引用关系，点击图例色块可按类型显隐。</span>
           <span></span>
         </div>
         <div class="graph-canvas-wrap">
@@ -452,42 +456,47 @@
 
     <!-- Tab 5: Agent Instructions & Multi-Harness Sync -->
     <section id="tab-guidance" class="tab">
-      <div class="card" style="margin-bottom:16px;">
-        <h2>
-          <span>Agent 指令库</span>
-          <div style="display:flex;gap:8px;align-items:center;">
-            <button class="btn secondary" id="btn-guidance-init" style="display:none;">生成默认指令集</button>
-            <button class="btn" id="btn-guidance-add">+ 新建指令</button>
-          </div>
-        </h2>
-        <div class="sub-hint">集中维护下发给各编程客户端的行为准则（常驻生效）与执行技能（按需触发），单一真相源持久化于 guidance.toml。</div>
-        <div class="graph-toolbar" style="margin-bottom:10px;">
-          <div class="legend-group">
-            <span class="mono" id="guidance-path-label" style="color:var(--muted);"></span>
+      <div class="card overview-card" id="guidance-lib-card" style="margin-bottom:16px;">
+        <div class="overview-card-head" onclick="toggleGuidanceCard('guidance-lib-card')">
+          <span class="overview-card-title">
+            <span class="fold-caret">▸</span>
+            <span>Agent 指令库</span>
             <span class="pill" id="guidance-status-pill"></span>
-          </div>
-          <div class="legend-group">
-            <select id="g-filter-target" style="padding:4px 8px;font-size:12px;">
-              <option value="">全部客户端</option>
-              <option value="codex">Codex</option>
-              <option value="antigravity">Antigravity</option>
-              <option value="*">全部客户端 (*)</option>
-            </select>
-            <select id="g-filter-cat" style="padding:4px 8px;font-size:12px;">
-              <option value="">全部类型</option>
-              <option value="rule">行为准则 (Rule)</option>
-              <option value="workflow">执行技能 (Workflow)</option>
-            </select>
-            <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;cursor:pointer;">
-              <input type="checkbox" id="g-filter-enabled" /> 仅看启用
-            </label>
-            <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;cursor:pointer;margin-left:8px;">
-              <input type="checkbox" id="g-builtin-toggle" /> 启用 ExpHub 内置检索与沉淀技能
-            </label>
-          </div>
+          </span>
+          <span class="overview-card-actions">
+            <button class="btn secondary" id="btn-guidance-init" type="button" style="display:none;padding:5px 12px;font-size:12px;" onclick="event.stopPropagation();">生成默认指令集</button>
+            <button class="btn" id="btn-guidance-add" type="button" style="padding:5px 12px;font-size:12px;" onclick="event.stopPropagation();">+ 新建指令</button>
+          </span>
         </div>
-        <div id="guidance-toast" class="mono" style="color:var(--green);margin-bottom:8px;"></div>
-        <div id="guidance-list"></div>
+        <div class="overview-card-body">
+          <div class="sub-hint" style="margin-top:0;">集中维护下发给各编程客户端的行为准则（常驻生效）与执行技能（按需触发），单一真相源持久化于 guidance.toml。</div>
+          <div class="graph-toolbar" style="margin-bottom:10px;">
+            <div class="legend-group">
+              <span class="mono" id="guidance-path-label" style="color:var(--muted);"></span>
+            </div>
+            <div class="legend-group">
+              <select id="g-filter-target" style="padding:4px 8px;font-size:12px;">
+                <option value="">全部客户端</option>
+                <option value="codex">Codex</option>
+                <option value="antigravity">Antigravity</option>
+                <option value="*">全部客户端 (*)</option>
+              </select>
+              <select id="g-filter-cat" style="padding:4px 8px;font-size:12px;">
+                <option value="">全部类型</option>
+                <option value="rule">行为准则 (Rule)</option>
+                <option value="workflow">执行技能 (Workflow)</option>
+              </select>
+              <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;cursor:pointer;">
+                <input type="checkbox" id="g-filter-enabled" /> 仅看启用
+              </label>
+              <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;cursor:pointer;margin-left:8px;">
+                <input type="checkbox" id="g-builtin-toggle" /> 启用 ExpHub 内置检索与沉淀技能
+              </label>
+            </div>
+          </div>
+          <div id="guidance-toast" class="mono" style="color:var(--green);margin-bottom:8px;"></div>
+          <div id="guidance-list"></div>
+        </div>
       </div>
 
       <div class="card">
@@ -915,6 +924,10 @@
         <button class="btn secondary" id="modal-close">关闭</button>
       </div>
       <div class="modal-body" id="modal-content"></div>
+      <div id="modal-linked-wrap" class="modal-linked-bar" style="display:none;">
+        <span class="mono" style="color:var(--muted);flex-shrink:0;">关联文档 / 模板：</span>
+        <div id="modal-linked-list" class="modal-linked-chips"></div>
+      </div>
       <div class="modal-foot">
         <button class="btn secondary" onclick="sendFeedback('needs_revision')">标记：需修订</button>
         <button class="btn" onclick="sendFeedback('adopted')">标记：已采纳</button>

@@ -22,6 +22,12 @@ def utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def normalize_harness(harness: str | None, *, default: str = "unknown") -> str:
+    """将遥测调用端标识统一规范化为去空白小写，避免 Codex/codex 等大小写分裂。"""
+    cleaned = (harness or "").strip().lower()
+    return cleaned or default.strip().lower() or "unknown"
+
+
 def tokenize_for_fts(text: str) -> str:
     """Tokenize mixed Chinese + English text for zero-dependency SQLite FTS5.
 
@@ -250,6 +256,26 @@ class ExpHubStore:
                     VALUES('rank', 'bm25(0.0, 4.0, 2.5, 1.5, 1.0)');
                 """
             )
+            # 仅在旧库存在大小写或空白不规范的历史 harness 时原地清洗，避免正常连接触发写锁
+            dirty_harness = self._conn.execute(
+                """
+                SELECT 1 FROM telemetry_events
+                WHERE harness != LOWER(TRIM(harness)) OR TRIM(harness) = ''
+                LIMIT 1
+                """
+            ).fetchone()
+            if dirty_harness is not None:
+                with self._conn:
+                    self._conn.execute(
+                        """
+                        UPDATE telemetry_events
+                        SET harness = CASE
+                            WHEN TRIM(harness) = '' THEN 'unknown'
+                            ELSE LOWER(TRIM(harness))
+                        END
+                        WHERE harness != LOWER(TRIM(harness)) OR TRIM(harness) = ''
+                        """
+                    )
 
     def has_any_documents(self) -> bool:
         """O(1) 判断索引库是否已包含任意文档，避免高频冷检拉取全表哈希。"""
@@ -435,10 +461,16 @@ class ExpHubStore:
         )
 
     def get_document(self, doc_id: str) -> StoredDocument | None:
+        """按规范化后的 doc_id 或 rel_path 查询单篇文档。"""
+        cleaned = doc_id.strip().replace("\\", "/")
+        while cleaned.startswith("./"):
+            cleaned = cleaned[2:]
+        if not cleaned:
+            return None
         with self._lock:
             row = self._conn.execute(
                 "SELECT * FROM documents WHERE id = ? OR rel_path = ?",
-                (doc_id, doc_id),
+                (cleaned, cleaned),
             ).fetchone()
             return self._row_to_document(row) if row else None
 
@@ -827,6 +859,48 @@ class ExpHubStore:
                 for row in rows
             ]
 
+    def list_linked_documents(self, source_doc_id: str) -> list[dict[str, Any]]:
+        """查询指定文档的有效内部出链目标摘要，按 doc_id 去重并保留正文原始链接映射。"""
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT
+                    l.raw_target,
+                    d.id AS doc_id,
+                    d.title,
+                    d.doc_kind,
+                    d.category,
+                    d.summary
+                FROM links AS l
+                JOIN documents AS d ON d.id = l.resolved_rel_path
+                WHERE l.source_doc_id = ?
+                  AND l.target_kind = 'internal'
+                  AND l.is_valid = 1
+                  AND l.resolved_rel_path IS NOT NULL
+                  AND l.resolved_rel_path != l.source_doc_id
+                ORDER BY l.id
+                """,
+                (source_doc_id,),
+            ).fetchall()
+
+        by_doc: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            target_id = str(row["doc_id"])
+            raw_target = str(row["raw_target"])
+            entry = by_doc.get(target_id)
+            if entry is None:
+                by_doc[target_id] = {
+                    "doc_id": target_id,
+                    "raw_targets": [raw_target],
+                    "doc_kind": str(row["doc_kind"]),
+                    "category": str(row["category"] or ""),
+                    "title": str(row["title"]),
+                    "summary": str(row["summary"] or "")[:240],
+                }
+            elif raw_target not in entry["raw_targets"]:
+                entry["raw_targets"].append(raw_target)
+        return list(by_doc.values())
+
     def refresh_internal_link_validity(self, repo_root: Path) -> int:
         """Re-verify cached internal link targets against disk so moves/deletes update untouched referrers."""
         resolved_root = repo_root.resolve()
@@ -870,6 +944,7 @@ class ExpHubStore:
         note: str | None = None,
         latency_ms: float | None = None,
     ) -> None:
+        normalized_harness = normalize_harness(harness)
         with self._lock, self._conn:
             self._conn.execute(
                 """
@@ -879,7 +954,7 @@ class ExpHubStore:
                 """,
                 (
                     utc_now_iso(),
-                    harness,
+                    normalized_harness,
                     event_type,
                     query,
                     doc_id,

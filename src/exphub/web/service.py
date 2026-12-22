@@ -189,7 +189,11 @@ class DashboardService:
         doc = self.store.get_document(entry_id)
         if doc is None:
             return None
-        return asdict(doc)
+        payload = asdict(doc)
+        linked_docs = self.store.list_linked_documents(doc.doc_id)
+        if linked_docs:
+            payload["linked_documents"] = linked_docs
+        return payload
 
     def reveal_file(self, doc_id: str, *, dry_run: bool = False) -> dict[str, Any]:
         """Reveal a repository file in the OS file explorer with strict repo-containment checks."""

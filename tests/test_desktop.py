@@ -170,9 +170,15 @@ def test_windows_shortcut_creation_in_custom_dir(tmp_path: Path) -> None:
     out_dir = tmp_path / "shortcuts"
 
     exe, args = resolve_gui_launch_target(cfg_path)
-    assert exe.name.lower() in ("exphub-app.exe", "pythonw.exe")
-    if exe.name.lower() == "pythonw.exe":
-        assert ("launch_desktop.pyw" in args) or args.startswith("-m exphub.desktop ")
+    base_pythonw = Path(sys.base_prefix).resolve() / "pythonw.exe"
+    if base_pythonw.exists():
+        # Windows 存在基础 pythonw.exe 时必须绕开 uv 跳板，直连 pythonw.exe + launch_desktop.pyw
+        assert exe == base_pythonw
+        assert "launch_desktop.pyw" in args
+    else:
+        assert exe.name.lower() in ("exphub-app.exe", "pythonw.exe")
+        if exe.name.lower() == "pythonw.exe":
+            assert ("launch_desktop.pyw" in args) or args.startswith("-m exphub.desktop ")
 
     created = install_desktop_shortcuts(
         config_path=cfg_path,

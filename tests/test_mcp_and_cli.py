@@ -78,14 +78,15 @@ def test_mcp_progressive_disclosure_tools(tmp_path: Path) -> None:
         tools = {t.name: t for t in mcp._tool_manager.list_tools()}
         assert {
             "search_experiences",
-            "get_experience_detail",
+            "get_document_detail",
             "record_feedback",
             "get_index_status",
         }.issubset(tools.keys())
 
         # Validate MCP JSON schema generation and standard ToolAnnotations (readOnlyHint)
         assert "query" in tools["search_experiences"].parameters.get("properties", {})
-        for ro_name in ("search_experiences", "get_experience_detail", "get_entry_template", "lint_experience_base", "get_index_status"):
+        assert "doc_id" in tools["get_document_detail"].parameters.get("properties", {})
+        for ro_name in ("search_experiences", "get_document_detail", "get_entry_template", "lint_experience_base", "get_index_status"):
             if ro_name in tools:
                 assert tools[ro_name].annotations is not None
                 assert tools[ro_name].annotations.read_only_hint is True
@@ -100,10 +101,11 @@ def test_mcp_progressive_disclosure_tools(tmp_path: Path) -> None:
         assert "content" not in hit
         assert "summary" in hit
 
-        # 2. Detail call expands full content
-        detail = tools["get_experience_detail"].fn(entry_id=hit["doc_id"], harness="codex")
+        # 2. Detail call expands full content (omits linked_documents when there are no internal links)
+        detail = tools["get_document_detail"].fn(doc_id=hit["doc_id"], harness="codex")
         assert detail["found"] is True
         assert "EFS 加密属性" in detail["content"]
+        assert "linked_documents" not in detail
 
         # 3. Record feedback and inspect status
         fb = tools["record_feedback"].fn(
@@ -276,5 +278,84 @@ def test_mcp_list_documents_and_classify_documents_and_cli_init_dirs(tmp_path: P
         status = tools["get_index_status"].fn()
         assert status["unclassified_count"] == 0
         assert status["stale_classification_count"] == 0
+    finally:
+        runtime.close()
+
+
+def test_mcp_get_document_detail_resolves_linked_templates_and_docs(tmp_path: Path) -> None:
+    """验证 get_document_detail 返回去重后的有效内部出链 doc_id，并支持精准拉取关联模板与规范化路径。"""
+    repo = tmp_path / "经验库"
+    (repo / "experiences" / "Agent协作").mkdir(parents=True)
+    (repo / "templates").mkdir(parents=True)
+
+    (repo / "templates" / "项目AGENTS模板.md").write_text(
+        "# 项目AGENTS模板\n\n填入项目真实目标、强制约束与核心入口。\n",
+        encoding="utf-8",
+    )
+    (repo / "templates" / "项目约束模板.md").write_text(
+        "# 项目约束模板\n\n约束变长时拆分为独立约束文档。\n",
+        encoding="utf-8",
+    )
+    (repo / "experiences" / "Agent协作" / "规则配置与经验如何分开.md").write_text(
+        "# 规则配置与经验如何分开\n\n按职责划分规则、配置与经验。\n",
+        encoding="utf-8",
+    )
+    (repo / "experiences" / "Agent协作" / "新项目怎样按规模搭建协作骨架.md").write_text(
+        """# 新项目怎样按规模搭建协作骨架
+
+多轮迭代起步使用 [项目AGENTS模板](../../templates/项目AGENTS模板.md)，规则划分见[规则配置与经验如何分开](规则配置与经验如何分开.md)。
+
+再次提及同一模板 [项目AGENTS模板](../../templates/项目AGENTS模板.md#L1)；约束变长时套用 [项目约束模板](../../templates/项目约束模板.md)。
+
+忽略失效链接 [不存在](../../templates/missing.md) 与外链 [GitHub](https://github.com)。
+""",
+        encoding="utf-8",
+    )
+
+    cfg = ExpHubConfig(
+        repo_path=str(repo),
+        db_path=str(tmp_path / "linked.db"),
+        experience_root="experiences",
+        template_root="templates",
+        experience_dirs=[],
+        template_dirs=[],
+    )
+    mcp, runtime = build_mcp_server(config=cfg, default_harness="antigravity")
+    try:
+        tools = {t.name: t for t in mcp._tool_manager.list_tools()}
+        assert "get_document_detail" in (mcp.instructions or "")
+
+        exp_detail = tools["get_document_detail"].fn(
+            doc_id="experiences/Agent协作/新项目怎样按规模搭建协作骨架.md"
+        )
+        assert exp_detail["found"] is True
+        linked = exp_detail.get("linked_documents")
+        assert linked is not None
+        # 有效内部出链按首次出现顺序去重，排除断链与外链
+        assert [item["doc_id"] for item in linked] == [
+            "templates/项目AGENTS模板.md",
+            "experiences/Agent协作/规则配置与经验如何分开.md",
+            "templates/项目约束模板.md",
+        ]
+        assert linked[0]["doc_kind"] == "template"
+        assert linked[0]["title"] == "项目AGENTS模板"
+        assert linked[0]["raw_targets"] == [
+            "../../templates/项目AGENTS模板.md",
+            "../../templates/项目AGENTS模板.md#L1",
+        ]
+        assert "核心入口" in linked[0]["summary"]
+        assert linked[1]["doc_kind"] == "experience"
+        assert linked[2]["doc_kind"] == "template"
+
+        # 直接使用 linked_documents 返回的精确 doc_id 拉取模板全文（同时验证反斜杠/前导 ./ 规范化）
+        tpl_detail = tools["get_document_detail"].fn(doc_id=linked[0]["doc_id"])
+        assert tpl_detail["found"] is True
+        assert tpl_detail["doc_kind"] == "template"
+        assert "填入项目真实目标" in tpl_detail["content"]
+        assert "linked_documents" not in tpl_detail
+
+        tpl_norm = tools["get_document_detail"].fn(doc_id=r".\templates\项目约束模板.md")
+        assert tpl_norm["found"] is True
+        assert tpl_norm["doc_id"] == "templates/项目约束模板.md"
     finally:
         runtime.close()
