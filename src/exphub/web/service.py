@@ -11,6 +11,7 @@ from typing import Any
 from exphub.adapters import create_default_registry
 from exphub.core.classification import find_stale_classifications, load_classification_manifest
 from exphub.core.config import (
+    INDEX_FIELDS,
     CustomLintRuleConfig,
     ExpHubConfig,
     LintConfig,
@@ -57,13 +58,6 @@ from exphub.core.templates import (
     save_custom_workflow_hint,
 )
 from exphub.core.watcher import RepoWatcher, sync_repository_if_dirty
-
-
-_INDEX_FIELDS = {
-    "repo_path", "db_path", "experience_root", "template_root",
-    "experience_categories_enabled", "template_categories_enabled",
-    "experience_dirs", "template_dirs", "meta_files", *IGNORE_KEYS,
-}
 
 
 def _ignore_patch(patch: dict[str, Any]) -> dict[str, Any]:
@@ -534,7 +528,7 @@ class DashboardService:
         new_config = ExpHubConfig.model_validate(merged)
         if any(k in patch for k in IGNORE_KEYS) and not new_config.resolved_repo_path().is_dir():
             raise ValueError("请先接入有效的经验库目录。")
-        layout_changed = self.config.model_dump(include=_INDEX_FIELDS) != new_config.model_dump(include=_INDEX_FIELDS)
+        layout_changed = self.config.model_dump(include=INDEX_FIELDS) != new_config.model_dump(include=INDEX_FIELDS)
         save_config(new_config, self.config_path)
 
         old_engine = self.search_engine

@@ -46,6 +46,9 @@ _REPO_CONFIG_KEYS: tuple[str, ...] = (
     "lint",
 )
 
+# 目录配置会影响相同 Markdown 的归类，Lint 配置仅影响检查结果。
+INDEX_FIELDS = {"repo_path", "db_path", *_REPO_CONFIG_KEYS} - {"lint"}
+
 
 @dataclass(frozen=True)
 class DetectedRepoLayout:

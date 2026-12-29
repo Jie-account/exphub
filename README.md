@@ -45,7 +45,7 @@ flowchart TB
     end
 
     subgraph RUNTIME["多端运行时与交互层"]
-        MCP["MCP Server (SDK v2)\n8 个渐进展开工具 + 动态握手地图"]
+        MCP["MCP Server (SDK v2)\n8 个渐进展开工具 + 无状态目录同步"]
         UI["原生 8 标签桌面工作台\npywebview + Win32 托盘 + 双轨 Auto-Sync"]
         CLI["Typer CLI\ninit / reindex / search / lint / guidance / sync"]
     end
@@ -173,8 +173,8 @@ uv run exphub serve-mcp --default-harness codex
    - 机器级配置（`~/.exphub/config.toml`）：本机 `repo_path`、`db_path`、`[embedder]`、`[watcher]` 及可选 `[retrieval]`（`chunk_strategy = "markdown_hybrid" | "whole_doc"`、`max_chunk_chars`、`min_vector_similarity` 等）；
    - 项目级配置（`<repo>/.exphub/repo.toml`、`guidance.toml`、`classification.toml`、可选 `entry-template.md` 与 `workflow-hint.md`）：纯便携相对路径，随 Git 同步实现跨机即用。
 2. **渐进展开 MCP Server（8 个高内聚工具）**：
-   - 全部附带标准 `ToolAnnotations`（区分只读/幂等写/追加遥测），支持双配置文件 `mtime` 自动热重载，并在握手阶段动态注入领域地图：
-     `search_experiences` · `get_document_detail` · `list_documents` · `classify_documents` · `get_entry_template` · `lint_experience_base` · `record_feedback` · `get_index_status`。
+   - 初始化时提供经验库目录和 `catalog_version`。Agent 调用任意工具时携带已知版本，版本过期或缺失时随结果获取最新目录。可用 `get_index_status(include_catalog=True)` 主动恢复目录。详见[目录同步协议](docs/architecture.md#catalog-sync)。
+   - 现有工具均保留标准 `ToolAnnotations` 和双配置文件热重载，包含 `search_experiences`、`get_document_detail`、`list_documents`、`classify_documents`、`get_entry_template`、`lint_experience_base`、`record_feedback` 和 `get_index_status`。
 3. **原生 8 标签桌面工作台（零构建模块化前端）**：
    - 基于 Starlette + `pywebview`（自动降级浏览器 App 模式）+ 纯 Win32 启动卡与系统托盘常驻，提供「运行总览 / 经验检索 / 知识图谱 / 文档分类 / 质量体检 / 经验模板 / Agent 指令 / MCP 接入」8 标签完整工作流。前端采用零 npm/打包依赖的 `index.html` + `styles.css` + 独立 `js/*.js` 模块。
 

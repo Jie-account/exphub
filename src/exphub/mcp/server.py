@@ -3,23 +3,24 @@
 from __future__ import annotations
 
 import atexit
+import inspect
 import os
+from collections.abc import Callable
 from dataclasses import asdict
+from functools import wraps
 from pathlib import Path
 from typing import Any, Literal
 
+from mcp.server.context import CallNext, HandlerResult, ServerRequestContext
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
 from exphub import __version__
+from exphub.core.catalog import MAX_CATEGORY_TITLES
 from exphub.core.classification import find_stale_classifications, load_classification_manifest
-from exphub.core.config import ExpHubConfig, default_config_path, default_repo_config_path, load_config
+from exphub.core.config import INDEX_FIELDS, ExpHubConfig, default_config_path, default_repo_config_path, load_config
 from exphub.core.embedder import Embedder, create_embedder
-from exphub.core.indexer import (
-    apply_document_classifications,
-    ensure_index_populated,
-    reindex_repository,
-)
+from exphub.core.indexer import apply_document_classifications, reindex_repository
 from exphub.core.linter import resolve_rule_plan, run_lint
 from exphub.core.parser import extract_headings, inspect_document_classification
 from exphub.core.search import DEFAULT_SEARCH_KINDS, HybridSearchEngine
@@ -39,19 +40,14 @@ def resolve_default_harness(explicit: str | None = None) -> str:
 def build_dynamic_instructions(
     store: ExpHubStore,
     *,
-    max_titles_per_category: int = 6,
+    max_titles_per_category: int = MAX_CATEGORY_TITLES,
 ) -> str:
     """Build compact, metadata-aware MCP handshake instructions from SQLite."""
-    overview = store.get_metadata_overview(max_titles_per_category=max_titles_per_category)
-    template_overview = store.get_template_overview(max_titles=8)
-    total_experiences = sum(int(info["count"]) for info in overview.values())
-    total_templates = int(template_overview["count"])
-    total_unclassified = store.get_unclassified_count()
-
+    snapshot = store.get_catalog_snapshot()
     lines = [
         "ExpHub indexes the user's verified personal experience base and reusable templates (Git + Markdown).",
         "PROACTIVE USAGE RULE: Before giving generic troubleshooting advice, running web searches, "
-        "creating project scaffolds/templates, or designing workflows/architecture in any domain covered below, "
+        "creating project scaffolds/templates, or designing workflows/architecture in a relevant domain, "
         "ALWAYS call `search_experiences` first to check for the user's verified local fixes, conventions, and templates.",
         "PROGRESSIVE DISCLOSURE: Start with `search_experiences` (summary cards only), call "
         "`get_document_detail` ONLY for genuinely relevant entries/templates (and follow exact "
@@ -60,30 +56,13 @@ def build_dynamic_instructions(
         "CURATION WORKFLOW: Before creating or updating an experience entry, call "
         "`get_entry_template` to see the repository schema and active lint rules; after editing, "
         "call `lint_experience_base` to verify links, index sync, metadata, and duplicates.",
+        "CATALOG SYNC: Pass the latest catalog_version known in your context to every ExpHub tool. "
+        "If you have no valid catalog, omit catalog_version to receive a fresh copy. "
+        "When catalog_changed=true, replace the previous catalog with the returned catalog and "
+        "use the new catalog_version on subsequent calls. The catalog is a sample of available topics. "
+        "Still search proactively for relevant tasks, including topics not shown here.",
+        snapshot.format_instructions(max_titles_per_category),
     ]
-
-    if total_experiences == 0 and total_templates == 0 and total_unclassified == 0:
-        lines.append("Current experience index: empty (ask the user to run `exphub reindex`).")
-    else:
-        if total_experiences > 0:
-            lines.append(f"Current personal experience metadata ({total_experiences} entries):")
-            for category, info in overview.items():
-                count = int(info["count"])
-                sample_titles = list(info["sample_titles"])  # type: ignore[arg-type]
-                suffix = " ..." if count > len(sample_titles) else ""
-                joined = " | ".join(sample_titles)
-                label = category if category else "经验正文"
-                lines.append(f"- {label} ({count}): {joined}{suffix}")
-        if total_templates > 0:
-            tpl_titles = list(template_overview["sample_titles"])  # type: ignore[arg-type]
-            suffix = " ..." if total_templates > len(tpl_titles) else ""
-            lines.append(f"- [Templates] 复用模板 ({total_templates}): {' | '.join(tpl_titles)}{suffix}")
-        if total_unclassified > 0:
-            lines.append(
-                f"- [Unclassified] 待分类文档 ({total_unclassified}): call `list_documents(doc_kind='unclassified')` "
-                "to inspect outlines and `classify_documents` after confirming with the user."
-            )
-
     return "\n".join(lines)
 
 
@@ -107,6 +86,7 @@ class ExpHubRuntime:
         self.config_path = config_path.expanduser().resolve() if config_path is not None else None
         self._config_mtime_sig: tuple[int | None, int | None] = self._read_config_mtime_sig()
         self._custom_embedder = embedder is not None
+        self._layout_changed = False
         self._last_fingerprint: RepoFingerprint | None = None
         self.default_harness = resolve_default_harness(default_harness)
         self.store = ExpHubStore(config.resolved_db_path())
@@ -144,6 +124,7 @@ class ExpHubRuntime:
         except Exception:
             return False
 
+        self._layout_changed |= self.config.model_dump(include=INDEX_FIELDS) != new_config.model_dump(include=INDEX_FIELDS)
         self.config = new_config
         self._config_mtime_sig = self._read_config_mtime_sig()
         self._last_fingerprint = None
@@ -171,7 +152,9 @@ class ExpHubRuntime:
             self.config,
             self.store,
             last_fingerprint=self._last_fingerprint,
+            layout_changed=self._layout_changed,
         )
+        self._layout_changed = False
         self._last_fingerprint = fp
         return res is not None
 
@@ -196,12 +179,44 @@ def build_mcp_server(
         embedder=embedder,
         default_harness=default_harness,
     )
-    dynamic_instructions = build_dynamic_instructions(runtime.store)
+
+    async def refresh_instructions(ctx: ServerRequestContext, call_next: CallNext) -> HandlerResult:
+        """长驻服务每次握手或发现时提供当前目录，保留 SDK 的协议协商结果。"""
+        result = await call_next(ctx)
+        if ctx.method in ("initialize", "server/discover") and isinstance(result, dict):
+            runtime.reload_if_changed()
+            runtime.ensure_fresh()
+            result["instructions"] = build_dynamic_instructions(runtime.store)
+        return result
 
     mcp = MCPServer(
         name="exphub",
-        instructions=dynamic_instructions,
+        instructions=build_dynamic_instructions(runtime.store),
+        middleware=[refresh_instructions],
     )
+
+    def catalog_tool(*, annotations: ToolAnnotations, handles_refresh: bool = False):
+        """统一注册同步工具，执行后比较目录版本。Lint 自行刷新以免二次扫描。"""
+        def register(fn: Callable[..., dict[str, Any]]):
+            @wraps(fn)
+            def invoke(*args: Any, catalog_version: str | None = None, **kwargs: Any) -> dict[str, Any]:
+                runtime.reload_if_changed()
+                if not handles_refresh:
+                    runtime.ensure_fresh()
+                result = fn(*args, **kwargs)
+                snapshot = runtime.store.get_catalog_snapshot()
+                result.update(snapshot.tool_fields(catalog_version, include_catalog=kwargs.get("include_catalog", False)))
+                return result
+
+            # SDK 通过 inspect.signature 生成参数模型，同时保留原有注解和工具说明。
+            signature = inspect.signature(fn, eval_str=True)
+            version = inspect.Parameter(
+                "catalog_version", inspect.Parameter.KEYWORD_ONLY, annotation=str | None, default=None
+            )
+            invoke.__signature__ = signature.replace(parameters=[*signature.parameters.values(), version])
+            return mcp.tool(annotations=annotations)(invoke)
+
+        return register
 
     _READ_ONLY_LOCAL = ToolAnnotations(
         read_only_hint=True,
@@ -222,7 +237,7 @@ def build_mcp_server(
         open_world_hint=False,
     )
 
-    @mcp.tool(annotations=_READ_ONLY_LOCAL)
+    @catalog_tool(annotations=_READ_ONLY_LOCAL)
     def search_experiences(
         query: str,
         category: str | None = None,
@@ -241,8 +256,6 @@ def build_mcp_server(
         Full Markdown bodies are omitted to save context; call `get_document_detail(doc_id=...)`
         ONLY on matching hits.
         """
-        runtime.reload_if_changed()
-        runtime.ensure_fresh()
         if include_all_kinds:
             resolved_kinds: tuple[str, ...] | None = None
         elif doc_kinds:
@@ -266,7 +279,7 @@ def build_mcp_server(
             "hits": [asdict(hit) for hit in response.hits],
         }
 
-    @mcp.tool(annotations=_READ_ONLY_LOCAL)
+    @catalog_tool(annotations=_READ_ONLY_LOCAL)
     def list_documents(
         doc_kind: Literal["experience", "template", "meta", "unclassified"] | None = None,
         category: str | None = None,
@@ -279,8 +292,6 @@ def build_mcp_server(
         templates/meta docs. Returns compact summaries and H1/H2 outlines for progressive
         disclosure so you can propose classifications without reading every file in full.
         """
-        runtime.reload_if_changed()
-        runtime.ensure_fresh()
         overrides = (
             load_classification_manifest(runtime.config.resolved_repo_path())
             if runtime.config.repo_path.strip() and runtime.config.resolved_repo_path().exists()
@@ -328,7 +339,7 @@ def build_mcp_server(
             "documents": items,
         }
 
-    @mcp.tool(annotations=_CLASSIFY_WRITE)
+    @catalog_tool(annotations=_CLASSIFY_WRITE)
     def classify_documents(
         items: list[dict[str, Any]] | None = None,
         remove_doc_ids: list[str] | None = None,
@@ -346,8 +357,6 @@ def build_mcp_server(
         kind—move them into the canonical root instead. Pass `remove_doc_ids` to remove overrides
         or prune stale paths. Always confirm proposed classifications with the user first.
         """
-        runtime.reload_if_changed()
-        runtime.ensure_fresh()
         effective_harness = normalize_harness(harness, default=runtime.default_harness)
         result = apply_document_classifications(
             runtime.config,
@@ -363,7 +372,7 @@ def build_mcp_server(
         )
         return result
 
-    @mcp.tool(annotations=_READ_ONLY_LOCAL)
+    @catalog_tool(annotations=_READ_ONLY_LOCAL)
     def get_document_detail(doc_id: str, harness: str | None = None) -> dict[str, Any]:
         """Expand the full Markdown content of any indexed document (experience, reusable template, or meta) by exact `doc_id`.
 
@@ -372,8 +381,6 @@ def build_mcp_server(
         or related experiences via follow-up `get_document_detail(doc_id=...)` calls without manual
         relative-path calculation. Use `get_entry_template` only when authoring a new experience entry.
         """
-        runtime.reload_if_changed()
-        runtime.ensure_fresh()
         doc = runtime.store.get_document(doc_id)
         if doc is None:
             return {"found": False, "doc_id": doc_id, "error": "Document not found."}
@@ -402,7 +409,7 @@ def build_mcp_server(
             payload["linked_documents"] = linked_docs
         return payload
 
-    @mcp.tool(annotations=_READ_ONLY_LOCAL)
+    @catalog_tool(annotations=_READ_ONLY_LOCAL)
     def get_entry_template() -> dict[str, Any]:
         """Return the repository's unified Markdown entry template, workflow guidance, and active lint rules.
 
@@ -410,10 +417,9 @@ def build_mcp_server(
         Call this before authoring or normalizing experience entries so your output conforms
         to the repository's placement rules, workflow guidance, and user-enabled lint checks.
         """
-        runtime.reload_if_changed()
         return entry_template_as_dict(runtime.config)
 
-    @mcp.tool(annotations=_READ_ONLY_LOCAL)
+    @catalog_tool(annotations=_READ_ONLY_LOCAL, handles_refresh=True)
     def lint_experience_base(
         target_path: str | None = None,
         reindex_first: bool = True,
@@ -424,7 +430,6 @@ def build_mcp_server(
         Runs an incremental reindex by default so newly created/edited Markdown files are
         checked immediately. Returns structured errors, warnings, info notes, and skipped rules.
         """
-        runtime.reload_if_changed()
         effective_harness = normalize_harness(harness, default=runtime.default_harness)
         if reindex_first and runtime.config.repo_path:
             reindex_repository(runtime.config, runtime.store, embedder=runtime.embedder)
@@ -457,7 +462,7 @@ def build_mcp_server(
             "findings": [asdict(f) for f in report.findings],
         }
 
-    @mcp.tool(annotations=_FEEDBACK_WRITE)
+    @catalog_tool(annotations=_FEEDBACK_WRITE)
     def record_feedback(
         entry_id: str,
         outcome: str,
@@ -483,11 +488,12 @@ def build_mcp_server(
             "harness": effective_harness,
         }
 
-    @mcp.tool(annotations=_READ_ONLY_LOCAL)
-    def get_index_status() -> dict[str, Any]:
-        """Inspect ExpHub index counts, metadata categories, embedder state, and default harness."""
-        runtime.reload_if_changed()
-        runtime.ensure_fresh()
+    @catalog_tool(annotations=_READ_ONLY_LOCAL)
+    def get_index_status(*, include_catalog: bool = False) -> dict[str, Any]:
+        """Inspect index counts, embedder state and default harness.
+
+        Set include_catalog=True to return the latest catalog even when catalog_version matches.
+        """
         stats = runtime.store.get_stats()
         specs, _ = resolve_rule_plan(runtime.config)
         active_rules_cnt = sum(1 for s in specs if s.enabled)

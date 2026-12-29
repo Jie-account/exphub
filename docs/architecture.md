@@ -64,7 +64,7 @@ exphub/
 ├── examples/demo-repo/                  # 零隐私开箱演示经验库（四形态文档、模板、待分类草稿、质检缺陷样例与随仓配置）
 ├── src/exphub/
 │   ├── cli/main.py                      # Typer CLI (init/reindex/search/show/lint/rules/template/guidance/sync/status/stats/ui/desktop/shortcut/serve-mcp)
-│   ├── mcp/server.py                    # MCP SDK v2 Server（8 工具 + ToolAnnotations + 动态握手指令 + 双配置热重载 + stdio/streamable-http）
+│   ├── mcp/server.py                    # MCP SDK v2 Server（8 工具 + 无状态目录同步 + 双配置热重载 + stdio/streamable-http）
 │   ├── core/
 │   │   ├── config.py                    # 固定两层配置模型（本机 config.toml + 可选 [retrieval] + 随库 .exphub/repo.toml）
 │   │   ├── ignore.py                    # 统一忽略规则、相对路径校验和 Markdown 目录剪枝
@@ -106,7 +106,8 @@ exphub/
 - 后续接入 Claude Code、Cursor 或自定义角色仅需新增对应 Adapter 注册，无需修改核心引擎。
 
 ### 3.2 渐进展开的 MCP 工具面（MCP SDK v2 · 8 个高内聚工具）
-握手阶段 `build_dynamic_instructions()` 从 SQLite 聚合有界长度的领域地图、`[Templates]` 复用模板列表及条件 `[Unclassified]` 待分类提示（归零时 0 Token 开销）；服务端同时监控本机 `config.toml` 与随库 `<repo>/.exphub/repo.toml` 的 `mtime_ns` 实现跨进程双配置热重载；全部工具配备标准 `ToolAnnotations`（只读工具标记 `read_only_hint=True` 消除只读沙箱审批摩擦）：
+全部工具提供标准 `ToolAnnotations`，通过 `@catalog_tool` 注册并接受可选的 `catalog_version: str | None = None`。下列签名省略这一公共参数。
+
 1. `search_experiences(query, category=None, tags=None, doc_kinds=None, include_all_kinds=False, top_k=5, harness=None)`：默认覆盖 `experience`、`template`、`unclassified`（RRF 权重 `1.0 / 0.99 / 0.90`），仅返回摘要卡片。
 2. `get_document_detail(doc_id, harness=None)`：按需展开任意已索引文档（经验正文、复用模板、元数据等）的完整 Markdown 正文，并在存在有效内部相对链接时自动附带已解析去重的 `linked_documents`（含 `doc_id`、`raw_targets`、`doc_kind`、`title`、`summary`），支持零路径心算精准下钻。
 3. `list_documents(doc_kind=None, category=None, include_outline=True, limit=50)`：无需查询词直接列出指定类型文档（含标题、摘要、H1/H2 提纲与目录配置），专为待分类盘点与模板审计设计。
@@ -114,7 +115,25 @@ exphub/
 5. `get_entry_template()`：返回中英兼容统一自然 Markdown 模板、写入指引及当前已启用的质检规则清单（若存在 `<repo>/.exphub/entry-template.md` 或 `workflow-hint.md` 则优先返回仓库自定义覆盖）。
 6. `lint_experience_base(target_path=None, reindex_first=True, harness=None)`：自动增量重建后执行动态规则校验并返回结构化报告（0 条启用时返回清晰空闲状态）。
 7. `record_feedback(entry_id, outcome, harness=None, note="")`：回写采纳、有帮助或待修订反馈。
-8. `get_index_status()`：查看 `server_version`、`repo_config_active`、索引计数、唯一目录/分类开关状态、未分类/失效清单数量、生效质检数与 Embedder 驻留状态。
+8. `get_index_status(include_catalog=False)` 查看服务版本、仓库配置、索引计数、分类开关、质检规则和向量模型状态，可强制附带目录。
+
+<a id="catalog-sync"></a>
+
+#### 目录同步协议
+
+服务在 `initialize` 或 `server/discover` 时提供当前目录和版本。Agent 每次调用 ExpHub 工具时传入上下文中最新的 `catalog_version`。工具完成后，服务端将请求版本与此时的目录比较，在普通工具结果中返回最新 `catalog_version` 和 `catalog_changed`。修改分类的调用当次即可获得新目录。
+
+| 请求 | `catalog_changed` | `catalog` |
+|---|---|---|
+| 版本一致 | `false` | 省略 |
+| 已过期、未知、空值或省略版本 | `true` | 返回 |
+| 版本一致且 `get_index_status(include_catalog=True)` | `false` | 返回 |
+
+收到新快照后，Agent 用它替换旧目录并在后续调用中携带新版本。旧客户端省略版本时每次都能得到目录。服务端只缓存仓库快照，各会话独立携带版本，空闲时无需轮询。目录仅用于提示覆盖范围，相关任务仍应主动检索。
+
+- `core/catalog.py` 对经验、模板及待分类文档的类型、仓库相对 POSIX 路径、分类和标题稳定排序，取 UTF-8 JSON 的 SHA-256 前 16 位十六进制字符。计算覆盖未展示的条目。相同内容在不同机器及重启后具有相同版本。
+- 快照包含 `experience_count`、`template_count`、`unclassified_count`、`categories` 和 `templates`。分类按数量降序、同数按名称排序，标题按相对路径取样。每类最多 6 个示例、模板最多 8 个，目录限制在 4096 字符内，省略条目时以 `truncated` 提示。
+- SQLite 触发器仅在目录元数据变动时更新 `index_meta.catalog_revision`，供多个连接判断是否复用缓存。对外版本独立于该计数器。修改正文、反馈、向量或 Lint 规则不会改变目录版本。
 
 ### 3.3 固定两层配置与可重建 SQLite 存储（跨机拉取即用）
 系统彻底分离“随机器变化的运行配置”与“随经验库共享的项目级资产”，消除重复开关与跨机重配成本：
@@ -158,7 +177,7 @@ exphub/
   - **智能首次接入向导**：探测到仓库已自带 `.exphub/repo.toml` 时自动展示摘要并折叠跳过目录配置步，全新仓库提供直观的 3 选 1 目录组织模式；
 - **零外部依赖双轨自动同步（Auto-Sync）**：基于纯标准库 `os.scandir` 生成毫秒级 `(mtime_ns, size)` 指纹快照（覆盖 `.md`、`classification.toml`、`guidance.toml`、`repo.toml`、`entry-template.md` 与 `workflow-hint.md`）：
   - **桌面端轨道**：启动先执行 `sync_repository_if_dirty()` 对齐关闭期间的离线移动/编辑，随后启动单线程防抖后台监听 `RepoWatcher`（`[watcher]` 可实时开关），检测到外部改动后仅走冷路径增量更新 SQLite（同步刷新入向内部链接有效性），并通过 `/api/heartbeat` 展示**非侵入式顶部提示条**（内部 UI 写入通过 `reset_baseline()` 静默消噪）；
-  - **MCP 端轨道**：不额外常驻后台线程，在 `ExpHubRuntime` 启动及高频只读工具调用前执行 ~1–2 ms 的 `ensure_fresh()` 冷路径脏检查，做到跨工具改文件后零手动 `reindex`。
+  - **MCP 端轨道**在初始化和工具调用时检查本机与仓库配置及文件指纹，按需增量同步索引。目录检测使用 `NoneEmbedder`，无需加载向量模型。主动要求重建的 Lint 工具沿用自身索引流程。
 
 ---
 

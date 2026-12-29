@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Sequence
 
+from exphub.core.catalog import MAX_CATEGORY_TITLES, MAX_TEMPLATE_TITLES, CatalogSnapshot
 from exphub.core.parser import ParsedDocument
 
 _TOKEN_PART_RE = re.compile(r"[A-Za-z0-9_.\-]+|[\u4e00-\u9fff]+")
@@ -126,7 +127,8 @@ class ExpHubStore:
         self.db_path = db_path
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
-        # 进程内向量/分类写版本号，配合 SQLite PRAGMA data_version 实现跨进程 O(1) 缓存失效校验
+        # 目录与向量分别失效，遥测写入不影响两类缓存。
+        self._catalog_cache: tuple[int, CatalogSnapshot] | None = None
         self._embedding_revision = 0
         self._conn = sqlite3.connect(str(self.db_path), timeout=5.0, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
@@ -232,6 +234,26 @@ class ExpHubStore:
                     value INTEGER NOT NULL
                 );
                 INSERT OR IGNORE INTO index_meta (key, value) VALUES ('vector_version', 0);
+                INSERT OR IGNORE INTO index_meta (key, value) VALUES ('catalog_revision', 0);
+
+                -- 仅用于跨连接缓存失效。对外版本由目录内容计算。
+                CREATE TRIGGER IF NOT EXISTS catalog_insert AFTER INSERT ON documents
+                WHEN NEW.doc_kind != 'meta'
+                BEGIN
+                    UPDATE index_meta SET value = value + 1 WHERE key = 'catalog_revision';
+                END;
+                CREATE TRIGGER IF NOT EXISTS catalog_delete AFTER DELETE ON documents
+                WHEN OLD.doc_kind != 'meta'
+                BEGIN
+                    UPDATE index_meta SET value = value + 1 WHERE key = 'catalog_revision';
+                END;
+                CREATE TRIGGER IF NOT EXISTS catalog_update AFTER UPDATE ON documents
+                WHEN OLD.doc_kind != NEW.doc_kind OR (NEW.doc_kind != 'meta' AND (
+                    OLD.rel_path != NEW.rel_path OR OLD.category != NEW.category OR OLD.title != NEW.title
+                ))
+                BEGIN
+                    UPDATE index_meta SET value = value + 1 WHERE key = 'catalog_revision';
+                END;
 
                 CREATE INDEX IF NOT EXISTS idx_documents_kind_cat
                     ON documents(doc_kind, category);
@@ -1041,75 +1063,33 @@ class ExpHubStore:
                 "telemetry_events": telemetry_count,
             }
 
-    def get_metadata_overview(
-        self,
-        *,
-        max_titles_per_category: int = 6,
-    ) -> dict[str, dict[str, object]]:
-        """Return a bounded category -> {count, sample_titles} overview for experience docs.
-
-        Designed to be injected into MCP handshake instructions so coding agents
-        know what domains exist in the user's personal experience base without
-        wasting extra tool calls or blowing up context when the repo grows large.
-        """
-        cat_rows = self._conn.execute(
-            """
-            SELECT category, COUNT(*) AS cnt
-            FROM documents
-            WHERE doc_kind = 'experience'
-            GROUP BY category
-            ORDER BY cnt DESC, category ASC
-            """
-        ).fetchall()
-
-        overview: dict[str, dict[str, object]] = {}
-        for cat_row in cat_rows:
-            category = str(cat_row["category"])
-            count = int(cat_row["cnt"])
-            title_rows = self._conn.execute(
-                """
-                SELECT title
-                FROM documents
-                WHERE doc_kind = 'experience' AND category = ?
-                ORDER BY mtime DESC, rel_path ASC
-                LIMIT ?
-                """,
-                (category, max(1, max_titles_per_category)),
-            ).fetchall()
-            overview[category] = {
-                "count": count,
-                "sample_titles": [str(r["title"]) for r in title_rows],
-            }
-        return overview
-
-    def get_template_overview(self, *, max_titles: int = 8) -> dict[str, object]:
-        """Return a bounded overview of reusable template documents (`doc_kind='template'`)."""
-        total = int(
-            self._conn.execute(
-                "SELECT COUNT(*) FROM documents WHERE doc_kind = 'template'"
+    def get_catalog_snapshot(self) -> CatalogSnapshot:
+        """按连接复用目录。先读失效标记，跨进程并发提交最多导致下一次多读一次。"""
+        with self._lock:
+            revision = self._conn.execute(
+                "SELECT value FROM index_meta WHERE key = 'catalog_revision'"
             ).fetchone()[0]
-        )
-        rows = self._conn.execute(
-            """
-            SELECT title, category
-            FROM documents
-            WHERE doc_kind = 'template'
-            ORDER BY rel_path ASC
-            LIMIT ?
-            """,
-            (max(1, max_titles),),
-        ).fetchall()
-        cat_rows = self._conn.execute(
-            """
-            SELECT category, COUNT(*) AS cnt
-            FROM documents
-            WHERE doc_kind = 'template' AND category != ''
-            GROUP BY category
-            ORDER BY cnt DESC, category ASC
-            """
-        ).fetchall()
+            if self._catalog_cache is None or self._catalog_cache[0] != revision:
+                rows = self._conn.execute(
+                    "SELECT doc_kind, rel_path, category, title FROM documents WHERE doc_kind != 'meta'"
+                )
+                self._catalog_cache = (revision, CatalogSnapshot.from_rows(rows))
+            return self._catalog_cache[1]
+
+    def get_metadata_overview(
+        self, *, max_titles_per_category: int = MAX_CATEGORY_TITLES
+    ) -> dict[str, dict[str, object]]:
+        """按经验分类返回数量和有界标题样例。"""
         return {
-            "count": total,
-            "sample_titles": [str(r["title"]) for r in rows],
-            "by_category": {str(r["category"]): int(r["cnt"]) for r in cat_rows},
+            name: {"count": len(titles), "sample_titles": titles[:max(1, max_titles_per_category)]}
+            for name, titles in self.get_catalog_snapshot().categories.items()
+        }
+
+    def get_template_overview(self, *, max_titles: int = MAX_TEMPLATE_TITLES) -> dict[str, object]:
+        """从同一份目录快照生成模板概览。"""
+        snapshot = self.get_catalog_snapshot()
+        return {
+            "count": len(snapshot.templates),
+            "sample_titles": snapshot.templates[:max(1, max_titles)],
+            "by_category": dict(snapshot.template_counts),
         }

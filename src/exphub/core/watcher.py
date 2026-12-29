@@ -94,6 +94,7 @@ def sync_repository_if_dirty(
     store: ExpHubStore,
     *,
     last_fingerprint: RepoFingerprint | None = None,
+    layout_changed: bool = False,
 ) -> tuple[ReindexResult | None, RepoFingerprint | None]:
     """Perform a fast cold-path incremental sync only when `.md` files or classification manifest changed."""
     if not config.repo_path.strip():
@@ -103,7 +104,10 @@ def sync_repository_if_dirty(
         return None, None
 
     current = capture_repo_fingerprint(repo_root, config)
-    if last_fingerprint is not None:
+    if layout_changed:
+        # 切换仓库或修改分类配置后，即使路径和时间戳相同也要重新解析。
+        is_dirty = True
+    elif last_fingerprint is not None:
         is_dirty = (
             current.md_files != last_fingerprint.md_files
             or current.classification_sig != last_fingerprint.classification_sig
