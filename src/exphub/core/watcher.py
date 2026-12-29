@@ -31,7 +31,7 @@ class RepoFingerprint:
     classification_sig: tuple[int, int] | None
     guidance_sig: tuple[int, int] | None
     repo_config_sig: tuple[int, int] | None = None
-    # 仓库自定义经验条目模板 (.exphub/entry-template.md) 与写入指引 (.exphub/workflow-hint.md) 的 mtime/size 指纹
+    # 仓库自定义经验条目模板 (.exphub/entry-template.md) 与维护指引 (.exphub/workflow-hint.md) 的 mtime/size 指纹
     entry_template_sig: tuple[int, int] | None = None
     workflow_hint_sig: tuple[int, int] | None = None
 

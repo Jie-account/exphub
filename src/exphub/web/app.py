@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import sys
+from html import escape
 from pathlib import Path
 from typing import Callable
 
@@ -17,6 +18,7 @@ from starlette.staticfiles import StaticFiles
 from exphub import __version__
 from exphub.core.config import ExpHubConfig, default_config_path, load_config
 from exphub.core.store import ExpHubStore
+from exphub.core.workflow import maintenance_entry
 from exphub.web.service import DashboardService
 
 _STATIC_DIR = Path(__file__).parent / "static"
@@ -70,7 +72,8 @@ def create_web_app(
 
     async def index(_: Request) -> HTMLResponse:
         html = _STATIC_INDEX.read_text(encoding="utf-8")
-        return HTMLResponse(html)
+        prompt = maintenance_entry(language="zh-CN")
+        return HTMLResponse(html.replace("{{maintenance_prompt}}", escape(prompt)))
 
     async def api_health(_: Request) -> JSONResponse:
         return JSONResponse(
@@ -355,6 +358,18 @@ def create_web_app(
         """读取当前生效的经验条目模板、内置默认模板及配套质检上下文。"""
         return JSONResponse(service.get_entry_template())
 
+    def check_editor_version(request: Request, field: str, *, legacy_workflow: bool = False) -> JSONResponse | None:
+        """校验浏览器读取时的版本。旧客户端无法区分组合后的全文与个性化原文。"""
+        expected = request.headers.get("if-match")
+        if expected is None and not legacy_workflow:
+            return None
+        current = service.get_entry_template()
+        if expected is not None and expected != current[field]:
+            return JSONResponse({"error": "仓库或文件已变更，请核对最新内容。", "current": current}, status_code=412)
+        if legacy_workflow and current["workflow_hint_mode"] == "extend":
+            return JSONResponse({"error": "当前仓库使用组合模式。请更新客户端后编辑个性化规则。"}, status_code=409)
+        return None
+
     async def api_entry_template_save(request: Request) -> JSONResponse:
         """保存自定义经验条目模板至 `<repo>/.exphub/entry-template.md`。"""
         try:
@@ -364,19 +379,21 @@ def create_web_app(
         if not isinstance(payload, dict) or not isinstance(payload.get("template_markdown"), str):
             return JSONResponse({"error": "template_markdown 必须为字符串"}, status_code=400)
         try:
-            return JSONResponse(service.save_entry_template(payload["template_markdown"]))
+            conflict = check_editor_version(request, "template_etag")
+            return conflict or JSONResponse(service.save_entry_template(payload["template_markdown"]))
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
 
-    async def api_entry_template_reset(_: Request) -> JSONResponse:
+    async def api_entry_template_reset(request: Request) -> JSONResponse:
         """删除仓库自定义模板，恢复系统内置默认经验条目模板。"""
         try:
-            return JSONResponse(service.reset_entry_template())
+            conflict = check_editor_version(request, "template_etag")
+            return conflict or JSONResponse(service.reset_entry_template())
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
 
     async def api_workflow_hint_save(request: Request) -> JSONResponse:
-        """保存自定义写入指引至 `<repo>/.exphub/workflow-hint.md`。"""
+        """保存自定义维护指引至 `<repo>/.exphub/workflow-hint.md`。"""
         try:
             payload = await request.json()
         except Exception:
@@ -384,14 +401,21 @@ def create_web_app(
         if not isinstance(payload, dict) or not isinstance(payload.get("workflow_hint"), str):
             return JSONResponse({"error": "workflow_hint 必须为字符串"}, status_code=400)
         try:
-            return JSONResponse(service.save_workflow_hint(payload["workflow_hint"]))
+            conflict = check_editor_version(
+                request, "workflow_etag", legacy_workflow="workflow_hint_mode" not in payload
+            )
+            if conflict:
+                return conflict
+            result = service.save_workflow_hint(payload["workflow_hint"], mode=payload.get("workflow_hint_mode", "replace"))
+            return JSONResponse(result)
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
 
-    async def api_workflow_hint_reset(_: Request) -> JSONResponse:
-        """删除仓库自定义写入指引，恢复系统内置默认指引。"""
+    async def api_workflow_hint_reset(request: Request) -> JSONResponse:
+        """删除仓库自定义维护指引，恢复系统内置默认指引。"""
         try:
-            return JSONResponse(service.reset_workflow_hint())
+            conflict = check_editor_version(request, "workflow_etag")
+            return conflict or JSONResponse(service.reset_workflow_hint())
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
 

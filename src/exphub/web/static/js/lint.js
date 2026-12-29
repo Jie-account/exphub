@@ -482,7 +482,7 @@ function buildAgentPromptForFindings(findings) {
     `   - 问题：${f.message}${f.detail ? `（${f.detail}）` : ""}`,
     f.suggestion ? `   - 建议：${f.suggestion}` : "",
   ].filter(Boolean).join("\n")).join("\n");
-  return `请协助修复 ExpHub 经验库体检当前存在的以下问题，修改完成后调用 \`lint_experience_base\` 复检确认通过：\n\n${items}`;
+  return `${maintenancePrompt}\n请协助修复以下经验库体检问题。\n\n${items}`;
 }
 
 async function copyFindingForAgent(idx) {

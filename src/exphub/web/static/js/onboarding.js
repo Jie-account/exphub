@@ -96,7 +96,7 @@ async function submitOnboarding() {
     if (document.getElementById("tab-graph").classList.contains("active")) loadGraph();
     if (document.getElementById("tab-classify").classList.contains("active")) loadClassifications();
     if (document.getElementById("tab-lint").classList.contains("active")) loadLintAndRules(false);
-    if (document.getElementById("tab-template").classList.contains("active")) loadEntryTemplate(false, { preserveDraft: false });
+    if (entryTemplateState || document.getElementById("tab-template").classList.contains("active")) loadEntryTemplate();
     if (document.getElementById("tab-guidance").classList.contains("active")) loadGuidance();
     if (document.getElementById("tab-sync").classList.contains("active")) loadSyncPreview();
   } finally {

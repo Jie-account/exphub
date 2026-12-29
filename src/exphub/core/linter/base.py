@@ -6,6 +6,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 
 from exphub.core.config import ExpHubConfig, LintSeverity
+from exphub.core.parser import ParsedDocument
+from exphub.core.similarity import Comparison
 from exphub.core.store import ExpHubStore, StoredDocument, StoredLink
 
 
@@ -48,13 +50,16 @@ class LintContext:
 
     config: ExpHubConfig
     store: ExpHubStore
-    documents: list[StoredDocument]
+    documents: list[StoredDocument | ParsedDocument]
     links_by_doc: dict[str, list[StoredLink]]
     target_doc_ids: set[str] | None = None
     skipped_rules: dict[str, str] = field(default_factory=dict)
 
-    def scoped_documents(self, doc_kinds: tuple[str, ...] | None = None) -> list[StoredDocument]:
-        result: list[StoredDocument] = []
+    # 草稿模式复用本次比较结果，避免使用旧正文向量或对整个经验库做两两比较。
+    draft_comparison: Comparison | None = None
+
+    def scoped_documents(self, doc_kinds: tuple[str, ...] | None = None) -> list[StoredDocument | ParsedDocument]:
+        result: list[StoredDocument | ParsedDocument] = []
         for doc in self.documents:
             if doc_kinds is not None and doc.doc_kind not in doc_kinds:
                 continue

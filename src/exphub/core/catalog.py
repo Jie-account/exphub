@@ -120,10 +120,7 @@ class CatalogSnapshot:
             suffix = " ..." if data["template_count"] > len(data["templates"]) else ""
             lines.append(f"- [Templates] 复用模板 ({data['template_count']}): {' | '.join(data['templates'])}{suffix}")
         if self.unclassified_count:
-            lines.append(
-                f"- [Unclassified] 待分类文档 ({self.unclassified_count}): call `list_documents(doc_kind='unclassified')` "
-                "to inspect outlines and `classify_documents` after confirming with the user."
-            )
+            lines.append(f"- [Unclassified] 待分类文档 ({self.unclassified_count})")
         if data.get("truncated"):
             lines.append("Catalog abbreviated. Search for additional topics and titles.")
         return "\n".join(lines)

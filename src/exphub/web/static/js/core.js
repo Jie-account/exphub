@@ -1,5 +1,7 @@
 // 核心全局状态、提示条、通用格式化与标签页导航
 
+const maintenancePrompt = document.querySelector('meta[name="exphub-maintenance"]').content;
+
 let activeDocId = null;
 let guidanceData = null;
 let syncPreviewData = null;
@@ -64,7 +66,7 @@ function switchTab(tabName) {
   document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.id === "tab-" + tabName));
   if (tabName === "overview") loadOverview();
   if (tabName === "lint") loadLintAndRules(false);
-  if (tabName === "template") loadEntryTemplate(false, { preserveDraft: true });
+  if (tabName === "template") loadEntryTemplate();
   if (tabName === "graph") loadGraph();
   if (tabName === "classify") loadClassifications();
   if (tabName === "guidance") loadGuidance();

@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
+  <meta name="exphub-maintenance" content="{{maintenance_prompt}}" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ExpHub · 本地经验与 Agent 指令工作台</title>
   <link rel="stylesheet" href="/static/styles.css" />
@@ -364,6 +365,12 @@
               </div>
             </div>
 
+            <div id="tpl-conflict" class="editor-conflict" hidden>
+              <strong>磁盘模板有更新，草稿已保留。</strong>
+              <details><summary>查看磁盘模板</summary><pre class="template-workflow-box"></pre></details>
+              <button class="btn secondary" id="btn-tpl-keep" type="button">已核对，继续使用草稿</button>
+              <button class="btn secondary" id="btn-tpl-use-disk" type="button">放弃草稿，使用磁盘模板</button>
+            </div>
             <textarea id="tpl-editor" class="template-editor" readonly spellcheck="false" placeholder="在此编辑提供给 Agent 的经验条目 Markdown 模板..."></textarea>
 
             <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap;">
@@ -394,7 +401,7 @@
           <div class="overview-card-head" onclick="toggleTemplateCard('tpl-card-workflow')">
             <span class="overview-card-title">
               <span class="fold-caret">▸</span>
-              <span>目录落盘与写入指引</span>
+              <span>经验维护指引</span>
               <span class="pill muted" id="wf-source-pill" style="font-size:11px;">内置默认</span>
               <span class="pill muted" id="wf-mode-pill" style="font-size:11px;">只读预览</span>
               <span class="pill warn" id="wf-dirty-pill" style="display:none;font-size:11px;">未保存更改</span>
@@ -406,9 +413,9 @@
           </div>
           <div class="overview-card-body">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-              <div class="sub-hint" id="tpl-placement-meta" style="margin:0;">对应 <code>get_entry_template</code> 的 <code>workflow_hint</code>；默认按目录配置自动生成，修改后保存至 <code>.exphub/workflow-hint.md</code>。</div>
+              <div class="sub-hint" id="tpl-placement-meta" style="margin:0;">按当前仓库配置生成，供 Agent 维护经验库时读取。</div>
               <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-                <button class="btn secondary" id="btn-wf-copy" type="button" style="padding:4px 10px;font-size:12px;">复制指引</button>
+                <button class="btn secondary" id="btn-wf-copy" type="button" style="padding:4px 10px;font-size:12px;">复制生效指引</button>
                 <button class="btn secondary" id="btn-wf-open-dir" type="button" style="padding:4px 10px;font-size:12px;">打开目录</button>
                 <button class="btn secondary" id="btn-wf-reset" type="button" style="padding:4px 10px;font-size:12px;">恢复默认指引</button>
                 <button class="btn" id="btn-wf-edit" type="button" style="padding:4px 10px;font-size:12px;">修改指引</button>
@@ -423,13 +430,31 @@
               </div>
               <div class="legend-group" style="flex-shrink:0;">
                 <span class="mono" id="wf-stats-label" style="color:var(--muted);">0 行 · 0 字</span>
-                <button class="group-toggle-link" id="btn-wf-view-builtin" type="button">查看内置参考</button>
+                <button class="group-toggle-link" id="btn-wf-view-builtin" type="button">查看通用流程</button>
                 <button class="group-toggle-link" id="btn-wf-discard" type="button" style="display:none;">还原为原内容</button>
                 <button class="group-toggle-link" id="btn-wf-reload" type="button">重新加载</button>
               </div>
             </div>
 
-            <textarea id="tpl-workflow-hint" class="template-editor template-workflow-editor" readonly spellcheck="false" placeholder="在此编辑提供给 Agent 的经验写入指引内容..."></textarea>
+            <details id="wf-effective-view" open>
+              <summary>当前生效指引 · Agent 通过 <code>get_entry_template</code> 获取</summary>
+              <pre id="wf-effective" class="template-workflow-box"></pre>
+            </details>
+            <div class="wf-controls">
+              <label for="wf-composition">个性化规则</label>
+              <select id="wf-composition" class="inline-select" disabled>
+                <option value="extend">组合通用流程</option>
+                <option value="replace">完整覆盖</option>
+              </select>
+              <span class="sub-hint" id="wf-composition-hint"></span>
+            </div>
+            <div id="wf-conflict" class="editor-conflict" hidden>
+              <strong>磁盘规则有更新，草稿和所选模式已保留。</strong>
+              <details><summary>查看磁盘规则及模式</summary><pre class="template-workflow-box"></pre></details>
+              <button class="btn secondary" id="btn-wf-keep" type="button">已核对，继续使用草稿</button>
+              <button class="btn secondary" id="btn-wf-use-disk" type="button">放弃草稿，使用磁盘规则</button>
+            </div>
+            <textarea id="tpl-workflow-hint" class="template-editor template-workflow-editor" readonly spellcheck="false" aria-label="个性化规则" placeholder="可补充审阅要求、提案格式或版本同步约定。"></textarea>
 
             <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap;">
               <span id="wf-status-msg" class="mono" style="color:var(--muted);font-size:12px;">当前为只读模式，点击「修改指引」后开始编辑</span>
@@ -909,8 +934,8 @@
     <div class="modal" style="max-width:760px;">
       <div class="modal-head">
         <div>
-          <strong>系统内置默认写入指引（参考）</strong>
-          <div class="mono" id="wf-builtin-hint" style="color:var(--muted);font-size:11px;">根据当前仓库目录配置动态生成；进入「编辑模式」后可填入编辑器（暂不写入磁盘）</div>
+          <strong>通用维护流程</strong>
+          <div class="mono" id="wf-builtin-hint" style="color:var(--muted);font-size:11px;">按当前仓库目录配置动态生成。</div>
         </div>
         <button class="btn secondary" id="btn-wf-builtin-close" type="button">关闭</button>
       </div>
@@ -929,13 +954,13 @@
   <div class="modal-backdrop" id="wf-reset-modal">
     <div class="modal" style="max-width:480px;">
       <div class="modal-head">
-        <strong>恢复内置默认写入指引</strong>
+        <strong>恢复内置默认维护指引</strong>
         <button class="btn secondary" id="btn-wf-reset-close" type="button">关闭</button>
       </div>
       <div style="padding:16px 18px;display:flex;flex-direction:column;gap:10px;font-size:13px;">
-        <div>确定删除当前仓库自定义写入指引文件并恢复系统默认指引吗？</div>
+        <div>确定删除当前仓库自定义维护指引文件并恢复系统默认指引吗？</div>
         <div class="mono" id="wf-reset-path-preview" style="color:var(--muted);padding:8px 10px;border-radius:8px;background:var(--panel-alt);border:1px solid var(--border);word-break:break-all;"></div>
-        <div style="font-size:12px;color:var(--muted);">恢复后，下一次 Agent 调用 <code>get_entry_template</code> 将恢复按目录配置自动生成的内置写入指引。</div>
+        <div style="font-size:12px;color:var(--muted);">恢复后，下一次 Agent 调用 <code>get_entry_template</code> 将恢复按目录配置自动生成的内置维护指引。</div>
         <div id="wf-reset-err" class="mono" style="color:var(--red);"></div>
       </div>
       <div class="modal-foot">

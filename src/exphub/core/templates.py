@@ -8,6 +8,7 @@ from typing import Literal
 
 from exphub.core.config import ExpHubConfig
 from exphub.core.linter import resolve_rule_plan
+from exphub.core.workflow import WorkflowMode, format_workflow_file, get_builtin_workflow_hint, parse_workflow_hint
 
 TemplateSource = Literal["builtin", "repo-custom"]
 
@@ -46,36 +47,14 @@ class EntryTemplateGuidance:
     template_markdown: str
     active_rules: list[dict[str, object]]
     workflow_hint: str
+    workflow_hint_mode: WorkflowMode
+    custom_workflow_hint: str
 
-
-def get_builtin_workflow_hint(config: ExpHubConfig) -> str:
-    """按当前仓库目录配置生成系统内置默认写入指引。"""
-    exp_root = config.clean_experience_root()
-    if exp_root:
-        if config.effective_experience_categories_enabled():
-            placement_hint = (
-                f"2. Place new entries strictly inside `{exp_root}/<category>/` (max 1 subfolder level; "
-                f"files placed directly under `{exp_root}/` get category=`root`).\n"
-            )
-        else:
-            placement_hint = f"2. Place new entries strictly inside `{exp_root}/`.\n"
-    elif config.experience_dirs:
-        placement_hint = (
-            f"2. Place new entries under auxiliary directories {config.experience_dirs} "
-            "(or tag via `classify_documents`).\n"
-        )
-    else:
-        placement_hint = "2. Place new entries anywhere in the repository and tag them via `classify_documents`.\n"
-
-    return (
-        "1. First call `search_experiences` to check whether an existing entry covers this problem "
-        "(update existing entry instead of creating duplicates).\n"
-        f"{placement_hint}"
-        "3. Match the repository's existing language (keep only ONE language for headings/labels, do NOT copy bilingual `/` placeholders verbatim).\n"
-        "4. Prefer clean natural Markdown without YAML Frontmatter (document kind/category is managed by directory rules or `classification.toml`); "
-        "add Frontmatter ONLY if existing entries in this repository consistently use it.\n"
-        "5. After saving, call `lint_experience_base` to verify active rules pass."
-    )
+    def as_dict(self) -> dict[str, object]:
+        """Agent 仅接收最终指引，编辑器单独读取仓库原文。"""
+        payload = asdict(self)
+        del payload["custom_workflow_hint"]
+        return payload
 
 
 def render_entry_template(
@@ -101,7 +80,8 @@ def render_entry_template(
     custom_path_str = ""
     template = _UNIFIED_ENTRY_TEMPLATE
 
-    workflow_hint_source: TemplateSource = "builtin"
+    workflow_hint_mode: WorkflowMode = "builtin"
+    custom_workflow_hint = ""
     custom_workflow_path_str = ""
     workflow_hint = get_builtin_workflow_hint(config)
 
@@ -117,17 +97,22 @@ def render_entry_template(
         custom_wf_file = config.resolved_workflow_hint_path()
         custom_workflow_path_str = str(custom_wf_file)
         if custom_wf_file.exists() and custom_wf_file.is_file():
-            custom_wf_text = custom_wf_file.read_text(encoding="utf-8-sig").replace("\r\n", "\n").strip()
-            if custom_wf_text:
-                workflow_hint = custom_wf_text
-                workflow_hint_source = "repo-custom"
+            workflow_hint_mode, custom_workflow_hint = parse_workflow_hint(
+                custom_wf_file.read_text(encoding="utf-8-sig")
+            )
+            if workflow_hint_mode == "replace":
+                workflow_hint = custom_workflow_hint
+            elif workflow_hint_mode == "extend":
+                workflow_hint += "\n\n## 仓库个性化规则\n\n" + custom_workflow_hint
 
     exp_root = config.clean_experience_root()
 
     return EntryTemplateGuidance(
         template_source=template_source,
         custom_template_path=custom_path_str,
-        workflow_hint_source=workflow_hint_source,
+        workflow_hint_source="builtin" if workflow_hint_mode == "builtin" else "repo-custom",
+        workflow_hint_mode=workflow_hint_mode,
+        custom_workflow_hint=custom_workflow_hint,
         custom_workflow_hint_path=custom_workflow_path_str,
         experience_root=exp_root,
         experience_dirs=list(config.experience_dirs),
@@ -164,7 +149,7 @@ def _resolve_repo_entry_template_target(config: ExpHubConfig) -> Path:
 
 def _resolve_repo_workflow_hint_target(config: ExpHubConfig) -> Path:
     """校验仓库配置并返回受控路径 `<repo>/.exphub/workflow-hint.md`。"""
-    return _resolve_repo_managed_file_target(config, config.resolved_workflow_hint_path(), "写入指引")
+    return _resolve_repo_managed_file_target(config, config.resolved_workflow_hint_path(), "维护指引")
 
 
 def save_custom_entry_template(config: ExpHubConfig, content: str) -> Path:
@@ -191,21 +176,19 @@ def reset_custom_entry_template(config: ExpHubConfig) -> tuple[Path, bool]:
     return target, True
 
 
-def save_custom_workflow_hint(config: ExpHubConfig, content: str) -> Path:
-    """将自定义写入指引以 UTF-8 与 LF 换行保存至 `<repo>/.exphub/workflow-hint.md`。"""
-    normalized = content.replace("\r\n", "\n").replace("\r", "\n").strip()
-    if not normalized:
-        raise ValueError("写入指引内容不能为空；如需恢复系统默认指引，请点击「恢复默认指引」。")
+def save_custom_workflow_hint(config: ExpHubConfig, content: str, *, mode: str = "replace") -> Path:
+    """将自定义维护指引以 UTF-8 与 LF 换行保存至 `<repo>/.exphub/workflow-hint.md`。"""
+    normalized = format_workflow_file(content, mode)
     target = _resolve_repo_workflow_hint_target(config)
     if target.exists() and not target.is_file():
         raise ValueError(f"目标路径不是普通文件，无法写入：{target}")
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(normalized + "\n", encoding="utf-8", newline="\n")
+    target.write_text(normalized, encoding="utf-8", newline="\n")
     return target
 
 
 def reset_custom_workflow_hint(config: ExpHubConfig) -> tuple[Path, bool]:
-    """删除仓库自定义写入指引 `<repo>/.exphub/workflow-hint.md` 以恢复内置默认指引。"""
+    """删除仓库自定义维护指引 `<repo>/.exphub/workflow-hint.md` 以恢复内置默认指引。"""
     target = _resolve_repo_workflow_hint_target(config)
     if not target.exists():
         return target, False
@@ -220,4 +203,4 @@ def entry_template_as_dict(
     *,
     profile: str | None = None,
 ) -> dict[str, object]:
-    return asdict(render_entry_template(config, profile=profile))
+    return render_entry_template(config, profile=profile).as_dict()

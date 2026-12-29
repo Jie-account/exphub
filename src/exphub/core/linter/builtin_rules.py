@@ -5,7 +5,7 @@ from __future__ import annotations
 from exphub.core.linter.base import LintContext, LintFinding, LintRule, ResolvedRuleSpec
 from exphub.core.parser import canonical_root_subparts, inspect_document_classification, is_navigation_file
 from exphub.core.search import cosine_similarity
-from exphub.core.store import StoredDocument, tokenize_for_fts
+from exphub.core.similarity import LEXICAL_THRESHOLD, SEMANTIC_THRESHOLD, document_tokens, jaccard
 
 
 class BrokenInternalLinkRule(LintRule):
@@ -279,9 +279,31 @@ class MissingVerificationStatusRule(LintRule):
         ]
 
 
-def _doc_lexical_tokens(doc: StoredDocument) -> set[str]:
-    text = f"{doc.title} {doc.summary}"
-    return {tok for tok in tokenize_for_fts(text).split() if len(tok) >= 2}
+def _duplicate_finding(spec: ResolvedRuleSpec, doc_id: str, peer_id: str, score: float) -> LintFinding:
+    metric = "词法相似度" if spec.rule_id == "lexical-duplicate" else "余弦相似度"
+    return LintFinding(
+        rule_id=spec.rule_id,
+        severity=spec.severity,
+        doc_id=doc_id,
+        message=f"与 `{peer_id}` 高度相似（{metric}={score:.2f}）。",
+        detail="建议核对两篇文档是否表达相同结论。",
+        suggestion=f"对比 `{doc_id}` 与 `{peer_id}`，合并重复结论，或注明适用差异和替代关系。",
+    )
+
+
+def _draft_duplicates(ctx: LintContext, spec: ResolvedRuleSpec, threshold: float) -> list[LintFinding]:
+    comparison = ctx.draft_comparison
+    assert comparison is not None and ctx.target_doc_ids
+    doc_id = next(iter(ctx.target_doc_ids))
+    semantic = spec.rule_id == "semantic-duplicate"
+    if semantic and "semantic" in comparison.skipped_checks:
+        ctx.skipped_rules[spec.rule_id] = comparison.skipped_checks["semantic"]
+    findings = []
+    for match in comparison.matches:
+        score = match.semantic_similarity if semantic else match.lexical_similarity
+        if score is not None and score >= threshold:
+            findings.append(_duplicate_finding(spec, doc_id, match.doc_id, score))
+    return findings
 
 
 class LexicalDuplicateRule(LintRule):
@@ -297,7 +319,7 @@ class LexicalDuplicateRule(LintRule):
 
     @property
     def default_threshold(self) -> float:
-        return 0.65
+        return LEXICAL_THRESHOLD
 
     @property
     def description(self) -> str:
@@ -305,8 +327,10 @@ class LexicalDuplicateRule(LintRule):
 
     def check(self, ctx: LintContext, spec: ResolvedRuleSpec) -> list[LintFinding]:
         threshold = spec.threshold if spec.threshold is not None else self.default_threshold
+        if ctx.draft_comparison is not None:
+            return _draft_duplicates(ctx, spec, threshold)
         experiences = [doc for doc in ctx.documents if doc.doc_kind == "experience"]
-        token_map = {doc.doc_id: _doc_lexical_tokens(doc) for doc in experiences}
+        token_map = {doc.doc_id: document_tokens(doc) for doc in experiences}
 
         findings: list[LintFinding] = []
         for i in range(len(experiences)):
@@ -323,8 +347,7 @@ class LexicalDuplicateRule(LintRule):
                 tok_b = token_map[doc_b.doc_id]
                 if not tok_b:
                     continue
-                union = tok_a | tok_b
-                sim = len(tok_a & tok_b) / len(union) if union else 0.0
+                sim = jaccard(tok_a, tok_b)
                 if sim >= threshold:
                     primary = (
                         doc_b
@@ -332,16 +355,7 @@ class LexicalDuplicateRule(LintRule):
                         else doc_a
                     )
                     peer = doc_a if primary is doc_b else doc_b
-                    findings.append(
-                        LintFinding(
-                            rule_id=self.rule_id,
-                            severity=spec.severity,
-                            doc_id=primary.doc_id,
-                            message=f"与 `{peer.doc_id}` 高度相似（词法相似度={sim:.2f}）。",
-                            detail="建议核对两篇文档内容是否重复，可合并为单一权威条目。",
-                            suggestion=f"对比 `{primary.doc_id}` 与 `{peer.doc_id}`：若主题重叠请合并为单篇，或在旧条目注明适用差异/被替代关系。",
-                        )
-                    )
+                    findings.append(_duplicate_finding(spec, primary.doc_id, peer.doc_id, sim))
         return findings
 
 
@@ -358,13 +372,16 @@ class SemanticDuplicateRule(LintRule):
 
     @property
     def default_threshold(self) -> float:
-        return 0.85
+        return SEMANTIC_THRESHOLD
 
     @property
     def description(self) -> str:
         return "通过本地缓存向量的余弦相似度检测语义重复经验。"
 
     def check(self, ctx: LintContext, spec: ResolvedRuleSpec) -> list[LintFinding]:
+        threshold = spec.threshold if spec.threshold is not None else self.default_threshold
+        if ctx.draft_comparison is not None:
+            return _draft_duplicates(ctx, spec, threshold)
         mode = ctx.config.embedder.mode
         if mode == "none":
             ctx.skipped_rules[self.rule_id] = "当前检索模式为纯词法 (none)，已跳过语义查重。"
@@ -386,7 +403,6 @@ class SemanticDuplicateRule(LintRule):
             )
             return []
 
-        threshold = spec.threshold if spec.threshold is not None else self.default_threshold
         findings: list[LintFinding] = []
         for i in range(len(records)):
             rec_a = records[i]
@@ -404,16 +420,7 @@ class SemanticDuplicateRule(LintRule):
                         else rec_a.doc_id
                     )
                     peer_id = rec_a.doc_id if primary_id == rec_b.doc_id else rec_b.doc_id
-                    findings.append(
-                        LintFinding(
-                            rule_id=self.rule_id,
-                            severity=spec.severity,
-                            doc_id=primary_id,
-                            message=f"与 `{peer_id}` 语义高度相近（余弦相似度={sim:.2f}）。",
-                            detail="建议核对两篇经验是否表达同一结论并适度合并。",
-                            suggestion=f"对比高语义相似条目 `{primary_id}` 与 `{peer_id}`：合并重复结论，或在旧条目注明适用边界/替代关系。",
-                        )
-                    )
+                    findings.append(_duplicate_finding(spec, primary_id, peer_id, sim))
         return findings
 
 

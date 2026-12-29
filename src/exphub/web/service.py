@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict
+import hashlib
+import json
 import subprocess
 import sys
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -49,15 +51,21 @@ from exphub.core.search import DEFAULT_SEARCH_KINDS, HybridSearchEngine
 from exphub.core.store import ExpHubStore
 from exphub.core.telemetry import summarize_telemetry
 from exphub.core.templates import (
-    entry_template_as_dict,
     get_builtin_entry_template,
     get_builtin_workflow_hint,
+    render_entry_template,
     reset_custom_entry_template,
     reset_custom_workflow_hint,
     save_custom_entry_template,
     save_custom_workflow_hint,
 )
 from exphub.core.watcher import RepoWatcher, sync_repository_if_dirty
+
+
+def _editor_etag(path: str, exists: bool, mode: str, content: str) -> str:
+    """用同一份编辑快照标识目标和版本，两个文件各自独立检查。"""
+    snapshot = json.dumps([Path(path).as_posix(), exists, mode, content], ensure_ascii=False)
+    return '"' + hashlib.sha256(snapshot.encode("utf-8")).hexdigest() + '"'
 
 
 def _ignore_patch(patch: dict[str, Any]) -> dict[str, Any]:
@@ -1244,8 +1252,9 @@ class DashboardService:
         }
 
     def get_entry_template(self) -> dict[str, Any]:
-        """读取当前生效的经验条目模板、写入指引、内置默认值及配套的 MCP 返回上下文。"""
-        payload = entry_template_as_dict(self.config)
+        """读取当前生效的经验条目模板、维护指引、内置默认值及配套的 MCP 返回上下文。"""
+        guidance = render_entry_template(self.config)
+        payload = guidance.as_dict()
         repo_path_str = self.config.repo_path.strip()
         repo_exists = bool(repo_path_str and Path(repo_path_str).expanduser().is_dir())
         custom_file_exists = False
@@ -1260,10 +1269,18 @@ class DashboardService:
             "mcp_payload": payload,
             "builtin_template_markdown": get_builtin_entry_template(),
             "builtin_workflow_hint": get_builtin_workflow_hint(self.config),
+            "custom_workflow_hint": guidance.custom_workflow_hint,
             "custom_file_exists": custom_file_exists,
             "custom_workflow_hint_exists": custom_workflow_hint_exists,
+            "template_etag": _editor_etag(
+                guidance.custom_template_path, custom_file_exists, guidance.template_source, guidance.template_markdown
+            ),
+            "workflow_etag": _editor_etag(
+                guidance.custom_workflow_hint_path, custom_workflow_hint_exists,
+                guidance.workflow_hint_mode, guidance.custom_workflow_hint,
+            ),
             "repo_exists": repo_exists,
-            "repo_path": self.config.repo_path,
+            "repo_path": self.config.resolved_repo_path().as_posix() if repo_path_str else "",
         }
 
     def save_entry_template(self, template_markdown: str) -> dict[str, Any]:
@@ -1286,9 +1303,9 @@ class DashboardService:
         result["removed_path"] = str(target_path)
         return result
 
-    def save_workflow_hint(self, workflow_hint: str) -> dict[str, Any]:
-        """将自定义写入指引保存至 `<repo>/.exphub/workflow-hint.md` 并重置监听基线。"""
-        saved_path = save_custom_workflow_hint(self.config, workflow_hint)
+    def save_workflow_hint(self, workflow_hint: str, *, mode: str = "replace") -> dict[str, Any]:
+        """将自定义维护指引保存至 `<repo>/.exphub/workflow-hint.md` 并重置监听基线。"""
+        saved_path = save_custom_workflow_hint(self.config, workflow_hint, mode=mode)
         self._watcher.reset_baseline()
         result = self.get_entry_template()
         result["saved"] = True
@@ -1296,7 +1313,7 @@ class DashboardService:
         return result
 
     def reset_workflow_hint(self) -> dict[str, Any]:
-        """删除仓库自定义写入指引 `<repo>/.exphub/workflow-hint.md` 以恢复内置默认指引。"""
+        """删除仓库自定义维护指引 `<repo>/.exphub/workflow-hint.md` 以恢复内置默认指引。"""
         target_path, removed = reset_custom_workflow_hint(self.config)
         if removed:
             self._watcher.reset_baseline()

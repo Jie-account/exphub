@@ -17,16 +17,19 @@ from mcp.types import ToolAnnotations
 
 from exphub import __version__
 from exphub.core.catalog import MAX_CATEGORY_TITLES
-from exphub.core.classification import find_stale_classifications, load_classification_manifest
+from exphub.core.classification import find_stale_classifications, load_classification_manifest, normalize_doc_id
 from exphub.core.config import INDEX_FIELDS, ExpHubConfig, default_config_path, default_repo_config_path, load_config
+from exphub.core.draft import validate_draft as check_draft
 from exphub.core.embedder import Embedder, create_embedder
 from exphub.core.indexer import apply_document_classifications, reindex_repository
 from exphub.core.linter import resolve_rule_plan, run_lint
 from exphub.core.parser import extract_headings, inspect_document_classification
 from exphub.core.search import DEFAULT_SEARCH_KINDS, HybridSearchEngine
+from exphub.core.similarity import find_similar_experiences as compare_experiences
 from exphub.core.store import ExpHubStore, normalize_harness
 from exphub.core.templates import entry_template_as_dict
 from exphub.core.watcher import RepoFingerprint, sync_repository_if_dirty
+from exphub.core.workflow import maintenance_entry
 
 
 def resolve_default_harness(explicit: str | None = None) -> str:
@@ -53,9 +56,7 @@ def build_dynamic_instructions(
         "`get_document_detail` ONLY for genuinely relevant entries/templates (and follow exact "
         "`doc_id` values in `linked_documents` when an entry references templates or related docs), "
         "and call `record_feedback` when an entry is adopted or found outdated.",
-        "CURATION WORKFLOW: Before creating or updating an experience entry, call "
-        "`get_entry_template` to see the repository schema and active lint rules; after editing, "
-        "call `lint_experience_base` to verify links, index sync, metadata, and duplicates.",
+        "CURATION WORKFLOW: " + maintenance_entry(),
         "CATALOG SYNC: Pass the latest catalog_version known in your context to every ExpHub tool. "
         "If you have no valid catalog, omit catalog_version to receive a fresh copy. "
         "When catalog_changed=true, replace the previous catalog with the returned catalog and "
@@ -224,6 +225,8 @@ def build_mcp_server(
         idempotent_hint=True,
         open_world_hint=False,
     )
+    # 草稿工具默认本地执行，显式授权后可使用仓库配置的远程向量服务。
+    _DRAFT_READ = _READ_ONLY_LOCAL.model_copy(update={"open_world_hint": True})
     _FEEDBACK_WRITE = ToolAnnotations(
         read_only_hint=False,
         destructive_hint=False,
@@ -373,14 +376,22 @@ def build_mcp_server(
         return result
 
     @catalog_tool(annotations=_READ_ONLY_LOCAL)
-    def get_document_detail(doc_id: str, harness: str | None = None) -> dict[str, Any]:
+    def get_document_detail(
+        doc_id: str,
+        harness: str | None = None,
+        include_backlinks: bool = False,
+        include_content: bool = True,
+        backlink_limit: int = 20,
+    ) -> dict[str, Any]:
         """Expand the full Markdown content of any indexed document (experience, reusable template, or meta) by exact `doc_id`.
 
         Returns raw Markdown `content` plus structured `linked_documents` (when the document has valid
         internal Markdown links), providing exact `doc_id` values so you can fetch referenced templates
         or related experiences via follow-up `get_document_detail(doc_id=...)` calls without manual
-        relative-path calculation. Use `get_entry_template` only when authoring a new experience entry.
+        relative-path calculation. Set include_backlinks=True to see which documents reference this
+        entry (1–100 sources). Set include_content=False to omit the Markdown body.
         """
+        doc_id = normalize_doc_id(doc_id)
         doc = runtime.store.get_document(doc_id)
         if doc is None:
             return {"found": False, "doc_id": doc_id, "error": "Document not found."}
@@ -402,8 +413,12 @@ def build_mcp_server(
             "verification_status": doc.verification_status,
             "source_line": doc.source_line,
             "tags": doc.tags,
-            "content": doc.content,
         }
+        if include_content:
+            payload["content"] = doc.content
+        if include_backlinks:
+            total, sources = runtime.store.list_backlinks(doc.doc_id, limit=max(1, min(backlink_limit, 100)))
+            payload.update(backlinks=sources, backlink_count=total, backlinks_truncated=len(sources) < total)
         linked_docs = runtime.store.list_linked_documents(doc.doc_id)
         if linked_docs:
             payload["linked_documents"] = linked_docs
@@ -411,13 +426,51 @@ def build_mcp_server(
 
     @catalog_tool(annotations=_READ_ONLY_LOCAL)
     def get_entry_template() -> dict[str, Any]:
-        """Return the repository's unified Markdown entry template, workflow guidance, and active lint rules.
+        """Get the current maintenance workflow, Markdown template and active lint rules.
 
-        Reads optional repo overrides `.exphub/entry-template.md` and `.exphub/workflow-hint.md`.
-        Call this before authoring or normalizing experience entries so your output conforms
-        to the repository's placement rules, workflow guidance, and user-enabled lint checks.
+        Call before proposing an archive or maintaining this repository. Follow `workflow_hint`
+        as returned. It already reflects the repository's chosen workflow mode.
         """
         return entry_template_as_dict(runtime.config)
+
+    @catalog_tool(annotations=_DRAFT_READ)
+    def find_similar_experiences(
+        title: str | None = None,
+        summary: str | None = None,
+        content: str | None = None,
+        exclude_doc_id: str | None = None,
+        top_k: int = 5,
+        allow_remote_embedding: bool = False,
+    ) -> dict[str, Any]:
+        """Compare a proposed title/summary or Markdown content with indexed experiences before archiving.
+
+        Supply exclude_doc_id when revising an existing entry. Returns up to 20 candidates with
+        exact, lexical, semantic and section evidence. No draft is saved. In API mode only enable
+        allow_remote_embedding after explicit permission to send this draft to the configured provider.
+        """
+        return compare_experiences(
+            runtime.config, runtime.store, runtime.embedder, title=title, summary=summary, content=content,
+            exclude_doc_id=exclude_doc_id, top_k=top_k, allow_remote_embedding=allow_remote_embedding,
+        )
+
+    @catalog_tool(annotations=_DRAFT_READ)
+    def validate_draft(
+        target_path: str,
+        content: str,
+        operation: Literal["create", "update"] = "create",
+        check_duplicates: bool = True,
+        allow_remote_embedding: bool = False,
+    ) -> dict[str, Any]:
+        """Preview classification, links, active lint rules and similarity for Markdown without saving.
+
+        Use a repository-relative target_path and the full proposed content. Use operation="update"
+        to replace an existing document in memory. Remote embedding requires explicit user permission.
+        After an approved edit, still run lint_experience_base on the saved repository.
+        """
+        return check_draft(
+            runtime.config, runtime.store, runtime.embedder, target_path=target_path, content=content,
+            operation=operation, check_duplicates=check_duplicates, allow_remote_embedding=allow_remote_embedding,
+        )
 
     @catalog_tool(annotations=_READ_ONLY_LOCAL, handles_refresh=True)
     def lint_experience_base(
@@ -448,19 +501,7 @@ def build_mcp_server(
             ),
             latency_ms=report.latency_ms,
         )
-        return {
-            "passed": report.passed,
-            "preset": report.preset,
-            "active_rule_count": report.active_rule_count,
-            "total_rule_count": report.total_rule_count,
-            "total_documents_checked": report.total_documents_checked,
-            "error_count": report.error_count,
-            "warning_count": report.warning_count,
-            "info_count": report.info_count,
-            "latency_ms": report.latency_ms,
-            "skipped_rules": report.skipped_rules,
-            "findings": [asdict(f) for f in report.findings],
-        }
+        return report.as_dict()
 
     @catalog_tool(annotations=_FEEDBACK_WRITE)
     def record_feedback(

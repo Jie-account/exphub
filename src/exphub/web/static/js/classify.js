@@ -460,22 +460,10 @@ async function copyClassifyPromptForAgent() {
   const listPreview = uncls.length
     ? uncls.slice(0, 30).map((d, i) => `${i + 1}. \`${d.rel_path}\``).join("\n")
     : "（当前没有待分类文档，你也可以审阅全库分类是否正确。）";
-  const rootNotes = [];
-  if (classifyCache.experience_root) {
-    rootNotes.push(`- 已配置唯一经验目录 \`${classifyCache.experience_root}/\`（目录外文档不能直接标为 experience，如需归入经验请移至 \`${classifyCache.experience_root}/<分类>/\` 或 \`${classifyCache.experience_root}/\`，最多嵌套 1 层文件夹）。`);
-  }
-  if (classifyCache.template_root) {
-    rootNotes.push(`- 已配置唯一模板目录 \`${classifyCache.template_root}/\`（目录外文档不能直接标为 template，如需归入模板请移至该目录内，最多嵌套 1 层文件夹）。`);
-  }
   const prompt = [
-    "请协助整理当前 ExpHub 经验库的文档类型：",
-    "1. 先调用 `list_documents(doc_kind='unclassified', include_outline=True)` 获取所有待分类文档的标题、摘要与 H1/H2 提纲（如有模糊文档再按需调 `get_document_detail` 查看全文）；",
-    "2. 将每篇文档归类为 `experience`（可复用经验）、`template`（复用模板）或 `meta`（仓库元数据/规范说明）；",
-    ...rootNotes,
-    "3. 向我展示分类建议清单并确认后，调用 `classify_documents(items=[...])` 将结果持久化到 `.exphub/classification.toml` 并即时刷入 SQLite（无需改动原 Markdown 文件）；",
-    "4. 完成后调用 `lint_experience_base` 复检确认通过。",
-    "",
-    `当前待分类文档（共 ${uncls.length} 篇）：`,
+    maintenancePrompt,
+    "请整理当前经验库的文档类型，提交分类建议供我确认。",
+    `当前待分类文档共 ${uncls.length} 篇${uncls.length > 30 ? "，以下仅列前 30 篇" : ""}。`,
     listPreview,
   ].join("\n");
   try {

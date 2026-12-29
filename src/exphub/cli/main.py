@@ -470,7 +470,7 @@ def template(
     as_json: bool = typer.Option(False, "--json", help="Output JSON guidance payload."),
     config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.toml."),
 ) -> None:
-    """Print the unified Markdown entry template (or `.exphub/entry-template.md`) and active lint rules."""
+    """Print the effective maintenance workflow, Markdown template and active lint rules."""
     _configure_utf8_io()
     cfg = _load_effective_config(config)
     if as_json:
@@ -496,7 +496,7 @@ def template(
         typer.echo("  (none enabled — configure rules in `.exphub/repo.toml`, `config.toml`, or Desktop UI)")
     for item in guidance.active_rules:
         typer.echo(f"  - [{item['severity']}] {item['rule_id']}: {item['description']}")
-    typer.echo(f"\nWorkflow guidance ({guidance.workflow_hint_source}):")
+    typer.echo(f"\nMaintenance workflow ({guidance.workflow_hint_mode}):")
     typer.echo(guidance.workflow_hint.rstrip())
 
 

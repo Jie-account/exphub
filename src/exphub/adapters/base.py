@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from exphub.core.workflow import maintenance_entry
+
 MANAGED_START = "<!-- EXPHUB:START -->"
 MANAGED_END = "<!-- EXPHUB:END -->"
 _MANAGED_BLOCK_RE = re.compile(
@@ -92,14 +94,8 @@ def default_exphub_guidance() -> list[GuidanceItem]:
         ),
         GuidanceItem(
             item_id="exphub-curation-loop",
-            title="Validate New or Updated Experience Entries",
-            body=(
-                "When recording or updating an experience entry, call `exphub.get_entry_template` "
-                "to inspect the repository style and active rules, then run "
-                "`exphub.lint_experience_base` after editing to verify links, index sync, and duplicates. "
-                "When organizing unclassified documents, call `exphub.list_documents(doc_kind='unclassified')`, "
-                "confirm types with the user, and apply them via `exphub.classify_documents`."
-            ),
+            title="Follow Current Experience Maintenance Guidance",
+            body=maintenance_entry("exphub.get_entry_template"),
             scope="global",
             category="workflow",
             priority=6,

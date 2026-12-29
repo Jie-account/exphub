@@ -264,7 +264,15 @@ class MarkdownHybridChunker(Chunker):
             )
         return chunks
 
-    def _parse_sections(self, body: str, doc_title_clean: str) -> list[_RawSection]:
+    @staticmethod
+    def section_texts(doc: ChunkableDocument) -> list[tuple[str, str]]:
+        """按正文标题分节供局部查重，短文档也保留标题，跳过无正文的章节。"""
+        body = strip_frontmatter(doc.content).strip()
+        sections = MarkdownHybridChunker._parse_sections(body, _strip_inline_markdown(doc.title))
+        return [(s.heading_path, "\n".join(block.text for block in s.blocks)) for s in sections]
+
+    @staticmethod
+    def _parse_sections(body: str, doc_title_clean: str) -> list[_RawSection]:
         """逐行解析围栏代码块、表格、自然段与任意级别 ATX 标题栈。"""
         lines = body.splitlines(keepends=True)
         # 计算每行起始字符偏移

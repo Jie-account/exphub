@@ -63,6 +63,8 @@ def test_mcp_catalog_schema_and_model_visible_responses(tmp_path: Path) -> None:
                 "search_experiences": {"query": "配置经验"},
                 "list_documents": {},
                 "get_entry_template": {},
+                "find_similar_experiences": {"title": "配置经验"},
+                "validate_draft": {"target_path": "经验/新草稿.md", "content": "# 配置经验"},
                 "record_feedback": {"entry_id": ENTRY, "outcome": "adopted"},
                 "lint_experience_base": {"reindex_first": False},
                 "classify_documents": {"items": [{"doc_id": "未整理.md", "kind": "meta"}]},

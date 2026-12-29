@@ -35,13 +35,14 @@ jobs:
       - name: Run full pytest suite
         run: uv run pytest -q
 
-      - name: Validate modular desktop Web UI JavaScript syntax
+      - name: Check desktop JavaScript and run editor regression tests
         shell: bash
         run: |
           for f in src/exphub/web/static/js/*.js; do
             echo "Checking ${f}"
             node --check "${f}"
           done
+          node --test tests/test_template_editor.js
 
       - name: Smoke test CLI against examples/demo-repo
         shell: bash

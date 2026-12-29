@@ -1,4 +1,4 @@
-// 经验条目模板与写入指引管理（只读防误改 / 编辑态 / 内置对比 / 恢复默认）
+// 经验条目模板与维护指引管理（只读防误改 / 编辑态 / 内置对比 / 恢复默认）
 
 let entryTemplateState = null;
 let entryTemplateDiskValue = "";
@@ -8,6 +8,50 @@ let entryTemplateLastActionMsg = "";
 let workflowHintDiskValue = "";
 let workflowHintEditing = false;
 let workflowHintLastActionMsg = "";
+
+// 草稿仅驻留当前窗口。冲突核对使用编辑起点的版本，刷新不会替换它。
+const draftsByRepo = new Map();
+const editorBase = { tpl: null, wf: null };
+const savingEditor = { tpl: false, wf: false };
+let templateLoadId = 0;
+
+function currentTemplateDrafts() {
+  const drafts = {};
+  if (entryTemplateEditing && isEntryTemplateDirty()) {
+    drafts.tpl = { text: document.getElementById("tpl-editor").value, base: editorBase.tpl };
+  }
+  if (workflowHintEditing && isWorkflowHintDirty()) {
+    drafts.wf = {
+      text: document.getElementById("tpl-workflow-hint").value,
+      mode: document.getElementById("wf-composition").value,
+      base: editorBase.wf,
+    };
+  }
+  return drafts;
+}
+
+function updateEditorConflict(key, dirty, etag) {
+  if (!dirty) editorBase[key] = etag;
+  const conflict = dirty && editorBase[key] !== etag;
+  const box = document.getElementById(key + "-conflict");
+  box.hidden = !conflict;
+  if (conflict) {
+    const mode = { builtin: "内置默认", replace: "完整覆盖", extend: "组合模式" }[entryTemplateState.workflow_hint_mode];
+    box.querySelector("pre").textContent = key === "tpl" ? entryTemplateDiskValue : mode + "\n" + workflowHintDiskValue;
+  }
+  return conflict;
+}
+
+function keepTemplateDraft(key) {
+  if (key === "tpl") {
+    editorBase.tpl = entryTemplateState.template_etag;
+    updateEntryTemplateEditorState();
+  } else {
+    editorBase.wf = entryTemplateState.workflow_etag;
+    updateWorkflowHintEditorState();
+  }
+  showToast("已保留草稿，点击「保存到仓库」后写入", "ok");
+}
 
 function normalizeTemplateText(text) {
   return String(text ?? "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
@@ -22,7 +66,17 @@ function isEntryTemplateDirty() {
 function isWorkflowHintDirty() {
   if (!entryTemplateState) return false;
   const editor = document.getElementById("tpl-workflow-hint");
-  return normalizeTemplateText(editor.value) !== normalizeTemplateText(workflowHintDiskValue);
+  return normalizeTemplateText(editor.value) !== workflowHintDiskValue ||
+    document.getElementById("wf-composition").value !== savedWorkflowMode();
+}
+
+function savedWorkflowMode() {
+  return entryTemplateState.workflow_hint_mode === "replace" ? "replace" : "extend";
+}
+
+function restoreWorkflowEditor() {
+  document.getElementById("tpl-workflow-hint").value = workflowHintDiskValue;
+  document.getElementById("wf-composition").value = savedWorkflowMode();
 }
 
 function syncTemplateJsonStatusPill() {
@@ -82,10 +136,11 @@ function updateEntryTemplateEditorState() {
   const cancelBtn = document.getElementById("btn-tpl-cancel-edit");
   const saveBtn = document.getElementById("btn-tpl-save");
   const discardBtn = document.getElementById("btn-tpl-discard");
+  const conflict = updateEditorConflict("tpl", dirty, entryTemplateState?.template_etag);
   cancelBtn.style.display = editing ? "inline-flex" : "none";
   saveBtn.style.display = editing ? "inline-flex" : "none";
-  saveBtn.disabled = !editing || !nonEmpty || (customExists && !dirty);
-  discardBtn.style.display = dirty ? "inline-flex" : "none";
+  saveBtn.disabled = savingEditor.tpl || conflict || !editing || !nonEmpty || (customExists && !dirty);
+  discardBtn.style.display = dirty && !conflict ? "inline-flex" : "none";
 
   const statusEl = document.getElementById("tpl-status-msg");
   if (!repoExists) {
@@ -111,6 +166,11 @@ function updateWorkflowHintEditorState() {
   const dirty = editing && isWorkflowHintDirty();
   const nonEmpty = raw.trim().length > 0;
 
+  const composition = document.getElementById("wf-composition");
+  composition.disabled = !editing;
+  document.getElementById("wf-composition-hint").textContent = composition.value === "extend"
+    ? "只填补充规则。通用流程随 ExpHub 更新，保存后在上方查看组合结果。"
+    : "只使用下方正文。切换到组合模式前，请移除与通用流程重复的步骤。";
   // 与模板编辑器保持一致的只读/编辑状态隔离，避免误操作
   editor.readOnly = !editing;
   editor.classList.toggle("editing", editing);
@@ -141,14 +201,15 @@ function updateWorkflowHintEditorState() {
   const cancelBtn = document.getElementById("btn-wf-cancel-edit");
   const saveBtn = document.getElementById("btn-wf-save");
   const discardBtn = document.getElementById("btn-wf-discard");
+  const conflict = updateEditorConflict("wf", dirty, entryTemplateState?.workflow_etag);
   cancelBtn.style.display = editing ? "inline-flex" : "none";
   saveBtn.style.display = editing ? "inline-flex" : "none";
-  saveBtn.disabled = !editing || !nonEmpty || (customExists && !dirty);
-  discardBtn.style.display = dirty ? "inline-flex" : "none";
+  saveBtn.disabled = savingEditor.wf || conflict || !editing || !nonEmpty || (customExists && !dirty);
+  discardBtn.style.display = dirty && !conflict ? "inline-flex" : "none";
 
   const statusEl = document.getElementById("wf-status-msg");
   if (!repoExists) {
-    statusEl.textContent = "当前未接入有效经验库，仅只读展示系统内置默认写入指引";
+    statusEl.textContent = "当前未接入有效经验库，仅只读展示系统内置默认维护指引";
   } else if (editing) {
     statusEl.textContent = "编辑中 · 快捷键：Ctrl+S 保存到仓库（支持 Tab 缩进），完成后点击「保存到仓库」或「取消修改」";
   } else {
@@ -195,43 +256,56 @@ function enterWorkflowHintEditMode() {
   updateWorkflowHintEditorState();
   const editor = document.getElementById("tpl-workflow-hint");
   editor.focus();
-  showToast("已进入写入指引编辑模式，修改完成后请点击「保存到仓库」", "ok");
+  showToast("已进入维护指引编辑模式，修改完成后请点击「保存到仓库」", "ok");
 }
 
 function cancelWorkflowHintEditMode() {
   const hadDirty = isWorkflowHintDirty();
-  const editor = document.getElementById("tpl-workflow-hint");
-  editor.value = workflowHintDiskValue;
+  restoreWorkflowEditor();
   workflowHintEditing = false;
   document.getElementById("wf-err-msg").textContent = "";
   updateWorkflowHintEditorState();
-  showToast(hadDirty ? "已取消写入指引未保存更改并退出编辑模式" : "已退出写入指引编辑模式", "ok");
+  showToast(hadDirty ? "已取消维护指引未保存更改并退出编辑模式" : "已退出维护指引编辑模式", "ok");
 }
 
-function renderEntryTemplate(
-  data,
-  { preserveDraft = false, preserveTemplateDraft = null, preserveWorkflowDraft = null } = {}
-) {
-  const keepTplDraft = preserveTemplateDraft === null ? preserveDraft : Boolean(preserveTemplateDraft);
-  const keepWfDraft = preserveWorkflowDraft === null ? preserveDraft : Boolean(preserveWorkflowDraft);
-
-  const keepTplEditing = Boolean(keepTplDraft && data.repo_exists && entryTemplateState !== null && entryTemplateEditing);
-  const keepWfEditing = Boolean(keepWfDraft && data.repo_exists && entryTemplateState !== null && workflowHintEditing);
-
+function renderEntryTemplate(data, continuedEdit = null) {
+  const sameRepo = entryTemplateState?.repo_path === data.repo_path && entryTemplateState.repo_exists && data.repo_exists;
+  let drafts = currentTemplateDrafts();
+  // 保存过程中又有输入时，即使恰好改回旧值，也应相对新版本继续编辑。
+  if (sameRepo && continuedEdit === "tpl") drafts.tpl = { base: data.template_etag };
+  if (sameRepo && continuedEdit === "wf") drafts.wf = { base: data.workflow_etag };
+  if (!sameRepo) {
+    if (drafts.tpl || drafts.wf) {
+      draftsByRepo.set(entryTemplateState.repo_path, drafts);
+      showToast("草稿已暂存于当前窗口，切回原仓库即可继续编辑", "warn");
+    }
+    drafts = data.repo_exists ? draftsByRepo.get(data.repo_path) || {} : {};
+    if (data.repo_exists) draftsByRepo.delete(data.repo_path);
+    entryTemplateLastActionMsg = workflowHintLastActionMsg = "";
+    closeResetEntryTemplateModal();
+    closeResetWorkflowHintModal();
+    closeBuiltinTemplateModal();
+    closeBuiltinWorkflowHintModal();
+  }
+  entryTemplateEditing = Boolean(drafts.tpl || (sameRepo && entryTemplateEditing));
+  workflowHintEditing = Boolean(drafts.wf || (sameRepo && workflowHintEditing));
+  editorBase.tpl = drafts.tpl?.base ?? data.template_etag;
+  editorBase.wf = drafts.wf?.base ?? data.workflow_etag;
   entryTemplateState = data;
   entryTemplateDiskValue = normalizeTemplateText(data.template_markdown || "");
-  workflowHintDiskValue = normalizeTemplateText(data.workflow_hint || "");
+  workflowHintDiskValue = normalizeTemplateText(data.custom_workflow_hint || "");
+  document.getElementById("wf-effective").textContent = data.workflow_hint;
 
   const editor = document.getElementById("tpl-editor");
-  if (!keepTplEditing) {
-    entryTemplateEditing = false;
-    editor.value = entryTemplateDiskValue;
+  if (!sameRepo || !drafts.tpl) {
+    editor.value = drafts.tpl?.text ?? entryTemplateDiskValue;
   }
 
-  const wfEditor = document.getElementById("tpl-workflow-hint");
-  if (!keepWfEditing) {
-    workflowHintEditing = false;
-    wfEditor.value = workflowHintDiskValue;
+  if (!drafts.wf) {
+    restoreWorkflowEditor();
+  } else if (!sameRepo) {
+    document.getElementById("tpl-workflow-hint").value = drafts.wf.text;
+    document.getElementById("wf-composition").value = drafts.wf.mode;
   }
 
   const sourcePill = document.getElementById("tpl-source-pill");
@@ -247,13 +321,13 @@ function renderEntryTemplate(
 
   const wfSourcePill = document.getElementById("wf-source-pill");
   if (data.workflow_hint_source === "repo-custom") {
-    wfSourcePill.textContent = "仓库自定义";
+    wfSourcePill.textContent = data.workflow_hint_mode === "extend" ? "组合模式" : "完整覆盖";
     wfSourcePill.className = "pill ok";
-    wfSourcePill.title = "当前使用仓库内 .exphub/workflow-hint.md 覆盖内置写入指引";
+    wfSourcePill.title = "当前生效模式由仓库 .exphub/workflow-hint.md 决定";
   } else {
     wfSourcePill.textContent = "内置默认";
     wfSourcePill.className = "pill muted";
-    wfSourcePill.title = "当前使用按目录配置自动生成的系统内置写入指引";
+    wfSourcePill.title = "当前使用按目录配置自动生成的系统内置维护指引";
   }
 
   document.getElementById("tpl-no-repo-callout").style.display = data.repo_exists ? "none" : "flex";
@@ -274,7 +348,7 @@ function renderEntryTemplate(
     wfPathLabel.textContent = `目标文件：${data.custom_workflow_hint_path}${suffix}`;
     wfPathLabel.title = data.custom_workflow_hint_path;
   } else {
-    wfPathLabel.textContent = "目标文件：未配置经验库路径（仅只读预览系统默认写入指引）";
+    wfPathLabel.textContent = "目标文件：未配置经验库路径（仅只读预览系统默认维护指引）";
     wfPathLabel.title = "";
   }
 
@@ -304,13 +378,13 @@ function renderEntryTemplate(
   const placementMeta = document.getElementById("tpl-placement-meta");
   const placementSummary = document.getElementById("tpl-placement-summary");
   if (expRoot) {
-    placementMeta.textContent = `当前目录规则：唯一经验目录 ${expRoot}/（一级子目录分类：${data.experience_categories_enabled ? "开启" : "关闭"}）· 写入指引支持自定义并保存至 .exphub/workflow-hint.md`;
+    placementMeta.textContent = `当前目录规则：唯一经验目录 ${expRoot}/（一级子目录分类：${data.experience_categories_enabled ? "开启" : "关闭"}）`;
     placementSummary.textContent = `${expRoot}/（分类${data.experience_categories_enabled ? "开启" : "关闭"}）`;
   } else if (expDirs.length) {
-    placementMeta.textContent = `当前目录规则：辅助经验目录 ${expDirs.join(", ")}（不启用子目录分类）· 写入指引支持自定义并保存至 .exphub/workflow-hint.md`;
+    placementMeta.textContent = `当前目录规则：辅助经验目录 ${expDirs.join(", ")}（不启用子目录分类）`;
     placementSummary.textContent = `辅助目录：${expDirs.join(", ")}`;
   } else {
-    placementMeta.textContent = "当前目录规则：未限定固定经验目录（通过分类清单管理）· 写入指引支持自定义并保存至 .exphub/workflow-hint.md";
+    placementMeta.textContent = "当前目录规则：未限定固定经验目录（通过分类清单管理）";
     placementSummary.textContent = "未限定固定经验目录";
   }
   placementSummary.title = placementMeta.textContent;
@@ -320,23 +394,50 @@ function renderEntryTemplate(
   updateWorkflowHintEditorState();
 }
 
-async function loadEntryTemplate(notify = false, { preserveDraft = false } = {}) {
+async function loadEntryTemplate(notify = false) {
+  const requestId = ++templateLoadId;
   document.getElementById("tpl-err-msg").textContent = "";
   document.getElementById("wf-err-msg").textContent = "";
   try {
     const res = await fetch("/api/entry-template");
     const data = await res.json();
+    if (requestId !== templateLoadId) return;
     if (!res.ok) {
       document.getElementById("tpl-err-msg").textContent = data.error || "加载模板失败";
       return;
     }
-    renderEntryTemplate(data, { preserveDraft });
+    renderEntryTemplate(data);
     if (notify) {
-      showToast("已重新加载磁盘经验条目模板与写入指引", "ok");
+      showToast("已重新加载磁盘经验条目模板与维护指引", "ok");
     }
   } catch (err) {
     document.getElementById("tpl-err-msg").textContent = "加载模板失败：" + (err && err.message ? err.message : "网络错误");
   }
+}
+
+// 迟到的写入响应不能把当前视图切回旧仓库，也不能覆盖后来取得的快照。
+async function postEditorChange(url, etag, payload) {
+  const original = entryTemplateState;
+  const generation = ++templateLoadId;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "If-Match": etag },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (original.repo_path !== entryTemplateState.repo_path) return null;
+  if (generation !== templateLoadId || entryTemplateState !== original) {
+    await loadEntryTemplate();
+    return null;
+  }
+  if (res.status === 412) {
+    closeResetEntryTemplateModal();
+    closeResetWorkflowHintModal();
+    renderEntryTemplate(data.current);
+    showToast(data.error, "warn");
+    return null;
+  }
+  return { res, data };
 }
 
 async function saveEntryTemplate() {
@@ -357,25 +458,30 @@ async function saveEntryTemplate() {
     return;
   }
   const btn = document.getElementById("btn-tpl-save");
+  if (btn.disabled) return;
+  savingEditor.tpl = true;
   btn.disabled = true;
   btn.textContent = "正在保存...";
   try {
-    const res = await fetch("/api/entry-template", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ template_markdown: content }),
-    });
-    const data = await res.json();
+    const result = await postEditorChange("/api/entry-template", editorBase.tpl, { template_markdown: content });
+    if (!result) return;
+    const { res, data } = result;
     if (!res.ok) {
       errEl.textContent = data.error || "保存失败";
       showToast("保存失败：" + (data.error || "unknown"), "err");
       return;
     }
+    if (entryTemplateEditing && normalizeTemplateText(editor.value) !== content) {
+      renderEntryTemplate(data, "tpl");
+      showToast("模板已保存，后续输入仍保留在草稿中", "ok");
+      return;
+    }
     entryTemplateEditing = false;
     entryTemplateLastActionMsg = `已保存至 .exphub/entry-template.md（${nowTimeLabel()}），已返回只读模式 · 下一次 Agent 调用立即生效`;
-    renderEntryTemplate(data, { preserveTemplateDraft: false, preserveWorkflowDraft: true });
+    renderEntryTemplate(data);
     showToast("经验条目模板已保存并热生效", "ok");
   } finally {
+    savingEditor.tpl = false;
     btn.textContent = "保存到仓库";
     updateEntryTemplateEditorState();
   }
@@ -385,7 +491,7 @@ async function saveWorkflowHint() {
   const errEl = document.getElementById("wf-err-msg");
   errEl.textContent = "";
   if (!entryTemplateState || !entryTemplateState.repo_exists) {
-    errEl.textContent = "尚未接入有效本地经验库，无法保存自定义写入指引。";
+    errEl.textContent = "尚未接入有效本地经验库，无法保存自定义维护指引。";
     return;
   }
   if (!workflowHintEditing) {
@@ -395,29 +501,38 @@ async function saveWorkflowHint() {
   const editor = document.getElementById("tpl-workflow-hint");
   const content = normalizeTemplateText(editor.value);
   if (!content.trim()) {
-    errEl.textContent = "写入指引内容不能为空；如需恢复系统默认指引，请退出编辑后点击「恢复默认指引」。";
+    errEl.textContent = "维护指引内容不能为空；如需恢复系统默认指引，请退出编辑后点击「恢复默认指引」。";
     return;
   }
   const btn = document.getElementById("btn-wf-save");
+  if (btn.disabled) return;
+  const mode = document.getElementById("wf-composition").value;
+  savingEditor.wf = true;
   btn.disabled = true;
   btn.textContent = "正在保存...";
   try {
-    const res = await fetch("/api/entry-template/workflow-hint", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ workflow_hint: content }),
+    const result = await postEditorChange("/api/entry-template/workflow-hint", editorBase.wf, {
+      workflow_hint: content, workflow_hint_mode: mode,
     });
-    const data = await res.json();
+    if (!result) return;
+    const { res, data } = result;
     if (!res.ok) {
       errEl.textContent = data.error || "保存失败";
       showToast("保存失败：" + (data.error || "unknown"), "err");
       return;
     }
+    if (workflowHintEditing && (normalizeTemplateText(editor.value) !== content ||
+        document.getElementById("wf-composition").value !== mode)) {
+      renderEntryTemplate(data, "wf");
+      showToast("维护指引已保存，后续输入仍保留在草稿中", "ok");
+      return;
+    }
     workflowHintEditing = false;
     workflowHintLastActionMsg = `已保存至 .exphub/workflow-hint.md（${nowTimeLabel()}），已返回只读模式 · 下一次 Agent 调用立即生效`;
-    renderEntryTemplate(data, { preserveTemplateDraft: true, preserveWorkflowDraft: false });
-    showToast("写入指引已保存并热生效", "ok");
+    renderEntryTemplate(data);
+    showToast("维护指引已保存并热生效", "ok");
   } finally {
+    savingEditor.wf = false;
     btn.textContent = "保存到仓库";
     updateWorkflowHintEditorState();
   }
@@ -453,13 +568,13 @@ function applyBuiltinTemplateToEditor() {
 function openBuiltinWorkflowHintModal() {
   if (!entryTemplateState) return;
   document.getElementById("wf-builtin-content").textContent = entryTemplateState.builtin_workflow_hint || "";
-  const canApply = Boolean(entryTemplateState.repo_exists && workflowHintEditing);
+  const canApply = workflowHintEditing && document.getElementById("wf-composition").value === "replace";
   const applyBtn = document.getElementById("btn-wf-builtin-apply");
   applyBtn.disabled = !canApply;
-  applyBtn.title = canApply ? "" : "请先点击「修改指引」进入编辑模式后再填入";
+  applyBtn.title = canApply ? "" : "仅在编辑完整覆盖模式时可填入通用流程";
   document.getElementById("wf-builtin-hint").textContent = canApply
-    ? "当前处于编辑模式，可将系统默认指引填入编辑器（仅填充，点击「保存到仓库」后才会落盘）"
-    : "当前为只读模式，仅供对照参考；如需填入编辑，请先关闭弹窗并点击「修改指引」";
+    ? "填入后会替换编辑框中的内容，点击「保存到仓库」后生效。"
+    : "组合模式会自动包含以下步骤，只需在编辑框中填写个性化规则。";
   document.getElementById("wf-builtin-modal").classList.add("open");
 }
 
@@ -479,6 +594,7 @@ function applyBuiltinWorkflowHintToEditor() {
 
 function openResetEntryTemplateModal() {
   if (!entryTemplateState || !entryTemplateState.custom_file_exists || entryTemplateEditing) return;
+  document.getElementById("btn-tpl-reset-confirm").dataset.etag = entryTemplateState.template_etag;
   document.getElementById("tpl-reset-err").textContent = "";
   document.getElementById("tpl-reset-path-preview").textContent = entryTemplateState.custom_template_path || ".exphub/entry-template.md";
   document.getElementById("tpl-reset-modal").classList.add("open");
@@ -495,8 +611,9 @@ async function confirmResetEntryTemplate() {
   btn.disabled = true;
   btn.textContent = "正在恢复...";
   try {
-    const res = await fetch("/api/entry-template/reset", { method: "POST" });
-    const data = await res.json();
+    const result = await postEditorChange("/api/entry-template/reset", btn.dataset.etag);
+    if (!result) return;
+    const { res, data } = result;
     if (!res.ok) {
       errEl.textContent = data.error || "恢复失败";
       return;
@@ -504,7 +621,7 @@ async function confirmResetEntryTemplate() {
     closeResetEntryTemplateModal();
     entryTemplateEditing = false;
     entryTemplateLastActionMsg = `已恢复系统内置默认模板（${nowTimeLabel()}），当前为只读模式`;
-    renderEntryTemplate(data, { preserveTemplateDraft: false, preserveWorkflowDraft: true });
+    renderEntryTemplate(data);
     showToast("已删除自定义文件并恢复系统内置默认模板", "ok");
   } finally {
     btn.disabled = false;
@@ -514,6 +631,7 @@ async function confirmResetEntryTemplate() {
 
 function openResetWorkflowHintModal() {
   if (!entryTemplateState || !entryTemplateState.custom_workflow_hint_exists || workflowHintEditing) return;
+  document.getElementById("btn-wf-reset-confirm").dataset.etag = entryTemplateState.workflow_etag;
   document.getElementById("wf-reset-err").textContent = "";
   document.getElementById("wf-reset-path-preview").textContent = entryTemplateState.custom_workflow_hint_path || ".exphub/workflow-hint.md";
   document.getElementById("wf-reset-modal").classList.add("open");
@@ -530,17 +648,18 @@ async function confirmResetWorkflowHint() {
   btn.disabled = true;
   btn.textContent = "正在恢复...";
   try {
-    const res = await fetch("/api/entry-template/workflow-hint/reset", { method: "POST" });
-    const data = await res.json();
+    const result = await postEditorChange("/api/entry-template/workflow-hint/reset", btn.dataset.etag);
+    if (!result) return;
+    const { res, data } = result;
     if (!res.ok) {
       errEl.textContent = data.error || "恢复失败";
       return;
     }
     closeResetWorkflowHintModal();
     workflowHintEditing = false;
-    workflowHintLastActionMsg = `已恢复系统内置默认写入指引（${nowTimeLabel()}），当前为只读模式`;
-    renderEntryTemplate(data, { preserveTemplateDraft: true, preserveWorkflowDraft: false });
-    showToast("已删除自定义写入指引并恢复系统内置默认", "ok");
+    workflowHintLastActionMsg = `已恢复系统内置默认维护指引（${nowTimeLabel()}），当前为只读模式`;
+    renderEntryTemplate(data);
+    showToast("已删除自定义维护指引并恢复系统内置默认", "ok");
   } finally {
     btn.disabled = false;
     btn.textContent = "确认恢复默认";
@@ -558,11 +677,10 @@ function discardEntryTemplateDraft() {
 
 function discardWorkflowHintDraft() {
   if (!workflowHintEditing) return;
-  const editor = document.getElementById("tpl-workflow-hint");
-  editor.value = workflowHintDiskValue;
+  restoreWorkflowEditor();
   document.getElementById("wf-err-msg").textContent = "";
   updateWorkflowHintEditorState();
-  showToast("已还原写入指引为当前磁盘内容（保持编辑模式）", "ok");
+  showToast("已还原维护指引为当前磁盘内容（保持编辑模式）", "ok");
 }
 
 // 切换经验模板页下方的单张联动折叠卡片
@@ -592,10 +710,10 @@ async function copyBuiltinTemplateText() {
 }
 
 async function copyWorkflowHintText() {
-  const text = document.getElementById("tpl-workflow-hint").value;
+  const text = entryTemplateState.workflow_hint;
   try {
     await navigator.clipboard.writeText(text);
-    showToast("已复制当前写入指引内容", "ok");
+    showToast("已复制当前生效指引", "ok");
   } catch (_) {
     showToast("剪贴板写入失败，请检查权限", "warn");
   }
@@ -605,7 +723,7 @@ async function copyBuiltinWorkflowHintText() {
   const text = (entryTemplateState && entryTemplateState.builtin_workflow_hint) || "";
   try {
     await navigator.clipboard.writeText(text);
-    showToast("已复制系统内置默认写入指引", "ok");
+    showToast("已复制系统内置默认维护指引", "ok");
   } catch (_) {
     showToast("剪贴板写入失败，请检查权限", "warn");
   }

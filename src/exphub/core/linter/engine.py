@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import time
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, replace
+from typing import Any
 
 from exphub.core.config import CustomLintRuleConfig, ExpHubConfig, LintPreset, LintSeverity
 from exphub.core.ignore import IgnoreMatcher
@@ -17,7 +18,8 @@ from exphub.core.linter.base import (
 )
 from exphub.core.linter.builtin_rules import all_builtin_rules, default_builtin_rules
 from exphub.core.linter.declarative import DeclarativeLintRule
-from exphub.core.store import ExpHubStore
+from exphub.core.parser import ParsedDocument
+from exphub.core.store import ExpHubStore, StoredDocument, StoredLink
 
 _DEFAULT_BUILTIN_IDS: frozenset[str] = frozenset(r.rule_id for r in default_builtin_rules())
 DECLARATIVE_RULE_KINDS: frozenset[str] = frozenset(
@@ -73,6 +75,22 @@ class LintReport:
     info_count: int
     passed: bool
     latency_ms: float
+
+    def as_dict(self) -> dict[str, Any]:
+        """MCP 正式检查与预检共用的摘要，省略整份规则定义。"""
+        return {
+            "passed": self.passed,
+            "preset": self.preset,
+            "active_rule_count": self.active_rule_count,
+            "total_rule_count": self.total_rule_count,
+            "total_documents_checked": self.total_documents_checked,
+            "error_count": self.error_count,
+            "warning_count": self.warning_count,
+            "info_count": self.info_count,
+            "latency_ms": self.latency_ms,
+            "skipped_rules": self.skipped_rules,
+            "findings": [asdict(f) for f in self.findings],
+        }
 
 
 def create_default_rule_registry() -> RuleRegistry:
@@ -260,13 +278,36 @@ def run_lint(
 ) -> LintReport:
     """Execute all active rules from the resolved dynamic rule plan."""
     started = time.perf_counter()
+    ctx = build_lint_context(config, store, target_path=target_path)
+    return evaluate_lint(ctx, started=started, registry=registry)
+
+
+def build_lint_context(
+    config: ExpHubConfig,
+    store: ExpHubStore,
+    *,
+    target_path: str | None = None,
+    draft: ParsedDocument | None = None,
+) -> LintContext:
+    """在内存中替换草稿的旧正文与出链，并使原先指向拟创建路径的入链生效。"""
     # CLI --no-reindex 可能读取的是规则变更前的索引。
     matcher = IgnoreMatcher(config)
-    documents = [doc for doc in store.list_documents() if not matcher.ignores_file(doc.rel_path)]
-    all_links = store.list_links()
-    links_by_doc: dict[str, list] = defaultdict(list)
-    for lnk in all_links:
-        links_by_doc[lnk.source_doc_id].append(lnk)
+    documents: list[ParsedDocument | StoredDocument] = [
+        doc for doc in store.list_documents()
+        if not matcher.ignores_file(doc.rel_path) and (draft is None or doc.doc_id != draft.doc_id)
+    ]
+    links_by_doc: dict[str, list[StoredLink]] = defaultdict(list)
+    for link in store.list_links():
+        if draft and link.target_kind == "internal" and link.resolved_rel_path == draft.doc_id:
+            link = replace(link, is_valid=True)
+        links_by_doc[link.source_doc_id].append(link)
+    if draft is not None:
+        target_path = draft.doc_id
+        documents.append(draft)
+        links_by_doc[draft.doc_id] = [
+            StoredLink(draft.doc_id, link.raw_target, link.target_kind, link.resolved_rel_path, link.is_valid)
+            for link in draft.links
+        ]
 
     target_doc_ids: set[str] | None = None
     if target_path and target_path.strip():
@@ -278,7 +319,7 @@ def run_lint(
         }
         target_doc_ids = matched
 
-    ctx = LintContext(
+    return LintContext(
         config=config,
         store=store,
         documents=documents,
@@ -286,13 +327,19 @@ def run_lint(
         target_doc_ids=target_doc_ids,
     )
 
+
+def evaluate_lint(
+    ctx: LintContext, *, started: float, registry: RuleRegistry | None = None
+) -> LintReport:
+    """正式校验与草稿预检共用规则解析、严重程度和报告统计。"""
+    config = ctx.config
     all_specs, rule_map = resolve_rule_plan(config, registry)
     active_specs = [spec for spec in all_specs if spec.enabled]
 
     findings: list[LintFinding] = []
     for spec in active_specs:
         rule = rule_map.get(spec.rule_id)
-        if rule is None:
+        if rule is None or spec.rule_id in ctx.skipped_rules:
             continue
         findings.extend(rule.check(ctx, spec))
 
@@ -302,7 +349,7 @@ def run_lint(
     error_count = sum(1 for f in findings if f.severity == "error")
     warning_count = sum(1 for f in findings if f.severity == "warning")
     info_count = sum(1 for f in findings if f.severity == "info")
-    checked_count = len(target_doc_ids) if target_doc_ids is not None else len(documents)
+    checked_count = len(ctx.target_doc_ids) if ctx.target_doc_ids is not None else len(ctx.documents)
     latency_ms = round((time.perf_counter() - started) * 1000.0, 2)
 
     return LintReport(
@@ -311,7 +358,7 @@ def run_lint(
         total_rule_count=len(all_specs),
         active_rule_count=len(active_specs),
         active_rules=active_specs,
-        skipped_rules=ctx.skipped_rules,
+        skipped_rules={s.rule_id: ctx.skipped_rules[s.rule_id] for s in active_specs if s.rule_id in ctx.skipped_rules},
         findings=findings,
         error_count=error_count,
         warning_count=warning_count,

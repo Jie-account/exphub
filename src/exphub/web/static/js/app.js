@@ -1,5 +1,17 @@
 // 全局事件绑定、外部文件变动心跳同步与初始化入口
 
+window.addEventListener("beforeunload", (event) => {
+  const drafts = currentTemplateDrafts();
+  if (drafts.tpl || drafts.wf || draftsByRepo.size) {
+    event.preventDefault();
+    event.returnValue = true;
+  }
+});
+document.getElementById("btn-tpl-keep").addEventListener("click", () => keepTemplateDraft("tpl"));
+document.getElementById("btn-tpl-use-disk").addEventListener("click", discardEntryTemplateDraft);
+document.getElementById("btn-wf-keep").addEventListener("click", () => keepTemplateDraft("wf"));
+document.getElementById("btn-wf-use-disk").addEventListener("click", discardWorkflowHintDraft);
+
 document.getElementById("tpl-editor").addEventListener("input", () => {
   document.getElementById("tpl-err-msg").textContent = "";
   updateEntryTemplateEditorState();
@@ -32,7 +44,7 @@ document.getElementById("btn-tpl-open-dir").addEventListener("click", () => open
 document.getElementById("btn-tpl-reset").addEventListener("click", openResetEntryTemplateModal);
 document.getElementById("btn-tpl-view-builtin").addEventListener("click", openBuiltinTemplateModal);
 document.getElementById("btn-tpl-discard").addEventListener("click", discardEntryTemplateDraft);
-document.getElementById("btn-tpl-reload").addEventListener("click", () => loadEntryTemplate(true, { preserveDraft: false }));
+document.getElementById("btn-tpl-reload").addEventListener("click", () => loadEntryTemplate(true));
 document.getElementById("btn-tpl-goto-lint").addEventListener("click", () => switchTab("lint"));
 document.getElementById("btn-tpl-goto-settings").addEventListener("click", openSettingsDrawer);
 document.getElementById("btn-tpl-open-settings-banner").addEventListener("click", openSettingsDrawer);
@@ -50,7 +62,8 @@ document.getElementById("tpl-reset-modal").addEventListener("click", (e) => {
   if (e.target === e.currentTarget) closeResetEntryTemplateModal();
 });
 
-// 写入指引编辑器与弹窗事件绑定
+// 维护指引编辑器与弹窗事件绑定
+document.getElementById("wf-composition").addEventListener("change", updateWorkflowHintEditorState);
 document.getElementById("tpl-workflow-hint").addEventListener("input", () => {
   document.getElementById("wf-err-msg").textContent = "";
   updateWorkflowHintEditorState();
@@ -83,7 +96,7 @@ document.getElementById("btn-wf-open-dir").addEventListener("click", () => openC
 document.getElementById("btn-wf-reset").addEventListener("click", openResetWorkflowHintModal);
 document.getElementById("btn-wf-view-builtin").addEventListener("click", openBuiltinWorkflowHintModal);
 document.getElementById("btn-wf-discard").addEventListener("click", discardWorkflowHintDraft);
-document.getElementById("btn-wf-reload").addEventListener("click", () => loadEntryTemplate(true, { preserveDraft: false }));
+document.getElementById("btn-wf-reload").addEventListener("click", () => loadEntryTemplate(true));
 document.getElementById("btn-wf-builtin-close").addEventListener("click", closeBuiltinWorkflowHintModal);
 document.getElementById("btn-wf-builtin-cancel").addEventListener("click", closeBuiltinWorkflowHintModal);
 document.getElementById("btn-wf-builtin-copy").addEventListener("click", copyBuiltinWorkflowHintText);
@@ -190,7 +203,7 @@ function formatExternalChangeText(chg) {
   if (chg.guidance_changed) parts.push("指令文件已变更");
   if (chg.repo_config_changed) parts.push("仓库配置已变更");
   if (chg.entry_template_changed) parts.push("经验模板已变更");
-  if (chg.workflow_hint_changed) parts.push("写入指引已变更");
+  if (chg.workflow_hint_changed) parts.push("维护指引已变更");
   const detail = parts.length ? `（${parts.join(" · ")}）` : "";
   const ts = chg.timestamp ? ` · ${chg.timestamp}` : "";
   return `检测到经验库外部文件变动${detail}${ts}，索引已在后台同步完成。`;
@@ -209,7 +222,7 @@ function refreshCurrentView(notify = true) {
   } else if (document.getElementById("tab-lint").classList.contains("active")) {
     loadLintAndRules(false);
   } else if (document.getElementById("tab-template").classList.contains("active")) {
-    loadEntryTemplate(false, { preserveDraft: false });
+    loadEntryTemplate();
   } else if (document.getElementById("tab-guidance").classList.contains("active")) {
     loadGuidance();
   } else if (document.getElementById("tab-sync").classList.contains("active")) {

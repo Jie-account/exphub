@@ -905,6 +905,33 @@ class ExpHubStore:
                 (source_doc_id,),
             ).fetchall()
 
+        return self._group_linked_documents(rows)
+
+    def list_backlinks(self, doc_id: str, *, limit: int) -> tuple[int, list[dict[str, Any]]]:
+        """按来源文档截取结果，保留每个来源的全部有效链接写法。"""
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                WITH sources AS (
+                    SELECT source_doc_id, COUNT(*) OVER () AS total
+                    FROM links
+                    WHERE resolved_rel_path = ? AND source_doc_id != ?
+                      AND target_kind = 'internal' AND is_valid = 1
+                    GROUP BY source_doc_id ORDER BY source_doc_id LIMIT ?
+                )
+                SELECT s.total, l.raw_target, d.id AS doc_id, d.title, d.doc_kind, d.category, d.summary
+                FROM sources s
+                JOIN documents d ON d.id = s.source_doc_id
+                JOIN links l ON l.source_doc_id = d.id AND l.resolved_rel_path = ?
+                WHERE l.target_kind = 'internal' AND l.is_valid = 1
+                ORDER BY d.id, l.id
+                """,
+                (doc_id, doc_id, limit, doc_id),
+            ).fetchall()
+        return (int(rows[0]["total"]) if rows else 0), self._group_linked_documents(rows)
+
+    @staticmethod
+    def _group_linked_documents(rows: list[sqlite3.Row]) -> list[dict[str, Any]]:
         by_doc: dict[str, dict[str, Any]] = {}
         for row in rows:
             target_id = str(row["doc_id"])

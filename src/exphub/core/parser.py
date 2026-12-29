@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, Literal
 
-from exphub.core.classification import ClassificationOverride, normalize_doc_id
+from exphub.core.classification import ClassificationOverride, load_classification_manifest, normalize_doc_id
 from exphub.core.config import ExpHubConfig, to_posix_relpath
 from exphub.core.ignore import walk_markdown
 
@@ -428,6 +428,7 @@ def _extract_links(
     repo_root_resolved: Path | None = None,
     known_existing_rel_paths: set[str] | None = None,
     link_exists_cache: dict[str, bool] | None = None,
+    check_external_paths: bool = True,
 ) -> list[ParsedLink]:
     links: list[ParsedLink] = []
     root_resolved = repo_root_resolved or repo_root.resolve()
@@ -450,8 +451,8 @@ def _extract_links(
             continue
 
         target_without_anchor = raw_target.split("#", 1)[0].strip()
-        if _WINDOWS_ABS_RE.match(target_without_anchor) or target_without_anchor.startswith("/"):
-            ext_exists = _safe_path_exists(Path(target_without_anchor))
+        if _WINDOWS_ABS_RE.match(target_without_anchor) or target_without_anchor.startswith(("/", "\\")):
+            ext_exists = check_external_paths and _safe_path_exists(Path(target_without_anchor))
             links.append(ParsedLink(raw_target, "external_path", None, ext_exists))
             continue
 
@@ -474,6 +475,9 @@ def _extract_links(
                 links.append(ParsedLink(raw_target, "internal", norm_rel, is_valid))
                 continue
 
+        if not check_external_paths:
+            links.append(ParsedLink(raw_target, "external_path", None, False))
+            continue
         try:
             resolved = (file_path.parent / target_without_anchor).resolve()
         except OSError:
@@ -516,28 +520,44 @@ def parse_markdown_file(
     link_exists_cache: dict[str, bool] | None = None,
 ) -> ParsedDocument:
     """Parse a single Markdown file using canonical_root > Frontmatter > manifest > aux > unclassified."""
-    from exphub.core.classification import load_classification_manifest
-
     root_resolved = repo_root_resolved or repo_root.resolve()
     resolved_file = file_path if already_resolved else file_path.resolve()
     if already_resolved:
         rel_path = resolved_file.relative_to(root_resolved).as_posix()
     else:
         rel_path = to_posix_relpath(resolved_file, root_resolved)
-    content = read_markdown_text(resolved_file)
-    content_hash = compute_content_hash(content)
-    mtime = resolved_file.stat().st_mtime
-
-    resolved_overrides = (
-        load_classification_manifest(repo_root)
-        if classification_overrides is None
-        else classification_overrides
+    return parse_markdown_text(
+        read_markdown_text(resolved_file), rel_path, config,
+        repo_root=root_resolved, mtime=resolved_file.stat().st_mtime,
+        classification_overrides=classification_overrides,
+        known_existing_rel_paths=known_existing_rel_paths,
+        link_exists_cache=link_exists_cache,
     )
+
+
+def parse_markdown_text(
+    content: str,
+    rel_path: str,
+    config: ExpHubConfig,
+    *,
+    repo_root: Path | None = None,
+    mtime: float = 0.0,
+    classification_overrides: dict[str, ClassificationOverride] | None = None,
+    known_existing_rel_paths: set[str] | None = None,
+    link_exists_cache: dict[str, bool] | None = None,
+    check_external_paths: bool = True,
+) -> ParsedDocument:
+    """解析已规范化的仓库相对路径和正文。无目标位置的查重草稿跳过文件系统检查。"""
+    content = content.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    content_hash = compute_content_hash(content)
+    resolved_overrides = classification_overrides
+    if resolved_overrides is None and repo_root is not None:
+        resolved_overrides = load_classification_manifest(repo_root)
     meta, body = _parse_frontmatter(content)
     doc_kind, category, _, _ = _classify_document(rel_path, config, meta, resolved_overrides)
 
     h1_match = _H1_RE.search(body)
-    title = _meta_str(meta, "title") or (h1_match.group(1).strip() if h1_match else resolved_file.stem)
+    title = _meta_str(meta, "title") or (h1_match.group(1).strip() if h1_match else Path(rel_path).stem)
     summary = _meta_str(meta, "summary") or _extract_summary(body)
     conditions = _meta_str(meta, "conditions", "applicability", "scope") or _extract_conditions(body)
     source_line = _meta_str(meta, "source", "updated") or _extract_source_line(body)
@@ -557,13 +577,14 @@ def parse_markdown_file(
 
     links = _extract_links(
         body,
-        resolved_file,
+        repo_root / rel_path,
         repo_root,
         rel_path=rel_path,
-        repo_root_resolved=root_resolved,
+        repo_root_resolved=repo_root,
         known_existing_rel_paths=known_existing_rel_paths,
         link_exists_cache=link_exists_cache,
-    )
+        check_external_paths=check_external_paths,
+    ) if repo_root is not None else []
 
     return ParsedDocument(
         doc_id=rel_path,
