@@ -2,6 +2,28 @@
 
 let currentTelemetryTotal = 0;
 
+// 将 UTC 时间戳格式化为北京时间，保持近期记录的紧凑显示格式。
+function formatBeijingTimestamp(timestamp) {
+  if (!timestamp) return "-";
+  const raw = String(timestamp).trim();
+  const normalized = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw) ? raw : `${raw}Z`;
+  const date = new Date(normalized);
+  if (Number.isNaN(date.getTime())) return raw.replace("T", " ").slice(5, 19);
+
+  const parts = new Intl.DateTimeFormat("zh-CN", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  return `${values.month}-${values.day} ${values.hour}:${values.minute}:${values.second}`;
+}
+
 // 切换运行总览单张折叠卡片
 function toggleOverviewCard(cardKey) {
   const el = document.getElementById(`ov-card-${cardKey}`);
@@ -126,10 +148,10 @@ function renderOverview(data) {
     ? `当前展示最新 ${shownEvents.length} 条，库内共保存 ${currentTelemetryTotal} 条调用记录`
     : `已展示全部 ${currentTelemetryTotal} 条调用记录`;
   document.getElementById("recent-events").innerHTML = shownEvents.length
-    ? `<table><thead><tr><th>时间 (UTC)</th><th>客户端</th><th>事件</th><th>目标 / 查询</th><th>耗时</th></tr></thead><tbody>` +
+    ? `<table><thead><tr><th>时间 (北京时间)</th><th>客户端</th><th>事件</th><th>目标 / 查询</th><th>耗时</th></tr></thead><tbody>` +
       shownEvents.map(ev => `
         <tr>
-          <td class="mono">${esc(ev.timestamp.replace("T", " ").slice(5, 19))}</td>
+          <td class="mono">${esc(formatBeijingTimestamp(ev.timestamp))}</td>
           <td><span class="pill">${esc(ev.harness)}</span></td>
           <td class="mono">${esc(ev.event_type)}</td>
           <td class="mono" title="${esc(ev.query || ev.doc_id || ev.outcome || "")}">${esc((ev.query || ev.doc_id || ev.outcome || "").slice(0, 88))}</td>
