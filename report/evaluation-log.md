@@ -1,8 +1,10 @@
 # ExpHub 阶段性实测与迭代实验日志
 
-> 本文件用于持续记录 ExpHub 在真实个人经验库（基准测试快照，v0.5.0 起采用英文规范目录结构 `experiences/` + `templates/`）与目标客户端（Codex / Antigravity）上的阶段性实测数据、问题定位及改进前后的对照结果，作为 SRTP 结项汇报与答辩的核心实证依据。
+记录按实验发生时的代码、数据和环境保留。历史工具名、测试数量和性能数据均对应当时的版本。当前工具接口见[系统架构](../docs/architecture.md#mcp-tools)，开发版回归见[实验 8](#maintenance-regression)。
 
 ---
+
+<a id="proactive-recall"></a>
 
 ## 实验 1：Codex MCP 挂载实测与调用主动性对照（2026-11-25）
 
@@ -49,6 +51,8 @@
 
 ---
 
+<a id="lint-demo"></a>
+
 ## 实验 2：Codex v0.2 模板引导与动态规则 Linter 整理闭环实测（2026-11-25）
 
 ### 2.1 实验目标与配置
@@ -65,6 +69,8 @@
 
 ---
 
+<a id="embedding-results"></a>
+
 ## 实验 3：`none (纯 FTS5)` vs `local (ONNX 混合检索)` 召回与内存生命周期实测（2026-11-25）
 
 > 本实验的查询集、复现脚本、逐题命中明细及内存原始采样点均作为**工程数据**独立拆分存放在 [`eval/`](../eval/README.md)，本处仅保留核心结论引用。
@@ -78,6 +84,8 @@
   - **闲置 TTL 自动卸载**：超过 `idle_ttl_seconds` 自动卸载并 GC，RSS 回落至 **`97.23 MiB`**（主动释放 **`107.23 MiB` / 67.2%** 增量工作集），后续再查可在 **`493.71 ms`** 内透明重载。
 
 ---
+
+<a id="desktop-startup"></a>
 
 ## 实验 4：Windows 桌面客户端零终端与启动提速工程优化（2026-11-26）
 
@@ -110,6 +118,8 @@
 | **测试覆盖** | 32 passed | **34 passed**（新增零警告与启动卡回归测试） | 全部通过 |
 
 ---
+
+<a id="harness-comparison"></a>
 
 ## 实验 5：多 Harness（Codex × Antigravity）同题双端盲测与 `ToolAnnotations × 规则同步` 消融实测（2026-11-26）
 
@@ -149,6 +159,8 @@
 
 ---
 
+<a id="classification-results"></a>
+
 ## 实验 6：多形态经验库通用接入与对抗性边界集中测试（2026-11-27，v0.4.3）
 
 ### 6.1 测试目标与范围
@@ -180,6 +192,8 @@
 
 ---
 
+<a id="scale-wal"></a>
+
 ## 实验 7：v0.6.0 规模扩容、五路分块消融与 SQLite WAL/MCP 并发压测（2026-12-06）
 
 > 完整合成探针集、自动化复现脚本（`run_scale_and_ablation_eval.py`、`run_concurrency_eval.py`）、原始 JSON 及 SVG 对比图均沉淀在 [`eval/`](../eval/README.md)，本处仅保留核心实测结论引用。
@@ -193,3 +207,30 @@
 - **SQLite WAL 多连接并发与 `streamable-http` MCP 压测**（1,000 篇 / 1,095 块，详见 [concurrency-wal-v060.md](../eval/results/concurrency-wal-v060.md)）：
   - 压测暴露遥测写入触发库级 `PRAGMA data_version` 递增导致跨连接缓存伪失效风暴（16 并发跌至 `2.4 QPS / P95 6,951 ms`）；改用 `index_meta.vector_version` 与 `busy_timeout` 前置后，16 / 32 独立连接混合读写达 **`41.7 / 49.8 QPS`**（16 并发提速 **17.4×**，P95 `395.6 ms`），`0` 次 `database is locked`，跨连接缓存一致率 **100.0%**；
   - 真实 `streamable-http` MCP + ONNX 8/16/32 并发共 **560/560 请求 100% 成功（0 报错）**；78 项自动化测试已在 Ubuntu/Windows × Python 3.11/3.13 双平台 CI 全部通过并发布 `v0.6.0` GitHub Release。
+
+---
+
+<a id="maintenance-regression"></a>
+
+## 实验 8　开发版经验维护与编辑冲突回归（2026-12-29）
+
+本次在 Windows 本机验证 v0.6.1 之后的开发版，关注维护入口能否随仓库更新、草稿是否隔离以及用户编辑能否保留。
+
+| 检查 | 实测结果 |
+|---|---|
+| Python 测试 | 全量 **135 项通过**。覆盖[目录版本](../tests/test_mcp_catalog.py)、[反向引用、查重与预检](../tests/test_mcp_draft.py)、[维护模式和编辑版本校验](../tests/test_maintenance_workflow.py)等 |
+| 前端测试 | 工作台脚本语法检查通过。[编辑器测试](../tests/test_template_editor.js) **3 项通过**，覆盖切库和刷新、外部修改冲突、保存期间继续输入和迟到响应 |
+| 桌面页面交互 | 用 Playwright 在两处含中文路径的临时库核对切换隔离、切回恢复、刷新保稿、磁盘冲突对照，以及组合模式拒绝省略模式的旧请求。迟到响应保护由 Node 测试验证 |
+| 客户端与 MCP | 新启动的 stdio 服务列出 **10 个工具**。核对 Codex 与 Antigravity 的用户级和项目级受管文件，6 份内容与编译结果一致 |
+| 演示库 CLI | 用独立副本和 `none` 模式索引 8 篇文档。查询“Redis 拓扑刷新”命中排障手册，体检仅报告预设的 1 个断链错误与 1 个缺少适用条件的警告 |
+
+### 复现自动化检查
+
+在项目根目录使用 Python 3.11+、uv 和支持 `node --test` 的 Node.js。以下命令只运行 Python 与编辑器测试，页面交互和客户端配置需单独核对。
+
+```bash
+uv run --extra dev pytest -p no:cacheprovider -q
+node --test tests/test_template_editor.js
+```
+
+[CI 配置](../.github/workflows/ci.yml)还包含前端语法检查和[演示库 CLI 冒烟步骤](../examples/demo-repo/README.md)。本次数据来自本机功能回归，远端矩阵结果以对应工作流运行为准。性能与并发数据仍引用[实验 7](#scale-wal)。

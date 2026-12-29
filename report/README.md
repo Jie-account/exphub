@@ -1,21 +1,18 @@
-# 项目汇报与答辩材料目录
+# SRTP 汇报与答辩材料
 
-本目录专门存放 SRTP 汇报与答辩相关材料（对比分析、汇报亮点索引、实测汇总、PPT 大纲）；项目自身的工程与架构文档统一维护在 [`docs/`](../docs/) 中，本目录仅做引用，避免重复维护。
+截至 2026-12-29，最近发布版本为 `v0.6.1`。介绍当前开发版时，可从[维护流程和编辑冲突回归](evaluation-log.md#maintenance-regression)开始。性能数据使用各次实验记录的版本和样本范围。
 
-## 汇报文档索引
+| 文档 | 适用场景 |
+|---|---|
+| [基线与目标对比](baseline-vs-target.md) | 说明最初的文档嵌套方案、现有能力与历次交付 |
+| [亮点与演示素材](highlights.md) | 选择演示场景，定位实现和实验证据 |
+| [实测与迭代日志](evaluation-log.md) | 查阅实验 1–8 的环境、过程与结果 |
 
-| 文档 | 用途 | 状态 |
-|---|---|---|
-| [基线与目标对比分析](baseline-vs-target.md) | 记录原文档嵌套型经验库（基线）与目标系统的核心差异、评测指标及迭代日志（已同步至 v0.6.0 正式发布） | 持续更新（2026-12-13） |
-| [汇报亮点与答辩素材索引](highlights.md) | 汇总值得在答辩 PPT 中重点展示的工程亮点（混合分块召回、性能与 WAL 并发调优、内存自动释放、双端闭环、通用分类体系、桌面端启动与托盘常驻）及对应工程文档引用 | 持续更新（2026-12-13） |
-| [阶段性实测与迭代实验日志](evaluation-log.md) | 记录真实环境实测数据、问题定位与对照实验（已记录实验 1–7：Codex 主动性对照、Linter 闭环、本地语义与内存生命周期、桌面端零终端提速、Codex×Antigravity 双端盲测消融、6 类模拟库集中测试、v0.6.0 规模扩容/分块消融与 WAL 并发压测） | 持续更新（2026-12-13） |
+## 按问题查证
 
-## 关联项目工程文档与工程评测数据（引用）
+- Agent 能否主动检索并反馈？见[实验 1](evaluation-log.md#proactive-recall)和[实验 5 双端盲测](evaluation-log.md#harness-comparison)。
+- 如何检查经验质量并兼容不同目录？见[实验 2](evaluation-log.md#lint-demo)和[实验 6](evaluation-log.md#classification-results)。
+- 本机模型、桌面启动和大规模检索的成本如何？见[实验 3](evaluation-log.md#embedding-results)、[实验 4](evaluation-log.md#desktop-startup)和[实验 7](evaluation-log.md#scale-wal)。
+- 修改仓库维护偏好后，如何核对客户端行为？见[实验 8](evaluation-log.md#maintenance-regression)和[维护指引来源](../docs/architecture.md#maintenance-workflow)。
 
-- 架构与设计：[ExpHub 系统架构设计与迭代路线图](../docs/architecture.md)
-- 待做与扩展规划：[ExpHub 待做事项与扩展方向清单](../docs/roadmap-backlog.md)
-- 工程评测数据（查询集 / 脚本 / 原始与摘要数据）：[`eval/` 工程评测目录](../eval/README.md)
-
-## 后续规划文档（随迭代补充）
-
-- `slides-outline.md`：最终结项答辩 PPT 大纲与现场演示脚本
+工程细节见[系统架构](../docs/architecture.md)，数据与脚本见[评测指南](../eval/README.md)。答辩大纲及未完成的评测统一登记在[路线图](../docs/roadmap-backlog.md)。
