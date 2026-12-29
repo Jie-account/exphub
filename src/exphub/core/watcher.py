@@ -8,7 +8,6 @@ Design goals:
 
 from __future__ import annotations
 
-import os
 import threading
 import time
 from dataclasses import dataclass
@@ -19,6 +18,7 @@ from typing import Any, Callable
 from exphub.core.classification import default_classification_path
 from exphub.core.config import ExpHubConfig, default_repo_config_path
 from exphub.core.embedder import NoneEmbedder
+from exphub.core.ignore import walk_markdown
 from exphub.core.indexer import ReindexResult, reindex_repository
 from exphub.core.store import ExpHubStore
 
@@ -46,33 +46,14 @@ def _stat_file(path: Path) -> tuple[int, int] | None:
 
 def capture_repo_fingerprint(repo_root: Path, config: ExpHubConfig) -> RepoFingerprint:
     """Walk `repo_root` using `os.scandir` without reading file contents (~1-2 ms for 100s of files)."""
-    ignored = set(config.ignored_dirs)
     resolved_root = repo_root.resolve()
     md_files: dict[str, tuple[int, int]] = {}
-
-    def _walk(current_dir: Path, rel_prefix: str) -> None:
+    for rel_path, entry in walk_markdown(resolved_root, config):
         try:
-            with os.scandir(current_dir) as it:
-                for entry in it:
-                    name = entry.name
-                    try:
-                        if entry.is_dir(follow_symlinks=False):
-                            if name in ignored:
-                                continue
-                            next_prefix = f"{rel_prefix}/{name}" if rel_prefix else name
-                            _walk(Path(entry.path), next_prefix)
-                        elif entry.is_file(follow_symlinks=False) and name.lower().endswith(".md"):
-                            st = entry.stat(follow_symlinks=False)
-                            rel_path = f"{rel_prefix}/{name}" if rel_prefix else name
-                            md_files[rel_path] = (st.st_mtime_ns, st.st_size)
-                    except OSError:
-                        # Skip transient editor swap/temp files mid-rename safely
-                        continue
+            st = entry.stat(follow_symlinks=False)
         except OSError:
-            return
-
-    if resolved_root.exists() and resolved_root.is_dir():
-        _walk(resolved_root, "")
+            continue
+        md_files[rel_path] = (st.st_mtime_ns, st.st_size)
 
     cls_sig = _stat_file(default_classification_path(resolved_root))
     guidance_sig = _stat_file(config.resolved_guidance_path()) if config.repo_path.strip() else None
@@ -126,6 +107,7 @@ def sync_repository_if_dirty(
         is_dirty = (
             current.md_files != last_fingerprint.md_files
             or current.classification_sig != last_fingerprint.classification_sig
+            or current.repo_config_sig != last_fingerprint.repo_config_sig
         )
     else:
         # Cold first check: compare disk against SQLite mtimes (also catches classification.toml if present)
@@ -218,7 +200,10 @@ class RepoWatcher:
         if not repo_root.exists() or not repo_root.is_dir():
             return False
 
-        current = capture_repo_fingerprint(repo_root, cfg)
+        try:
+            current = capture_repo_fingerprint(repo_root, cfg)
+        except OSError:
+            return False
         now_ts = time.monotonic() if now is None else now
 
         with self._state_lock:
@@ -257,6 +242,10 @@ class RepoWatcher:
         if repo_config_changed and self._on_repo_config_change is not None:
             try:
                 self._on_repo_config_change()
+                # 新规则可能改变可见的文件集合，按新范围重新建立基线。
+                current = capture_repo_fingerprint(repo_root, self._get_config())
+                with self._state_lock:
+                    self._baseline = current
             except Exception:
                 with self._state_lock:
                     self._baseline = prev_baseline

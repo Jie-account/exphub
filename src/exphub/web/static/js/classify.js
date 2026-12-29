@@ -78,9 +78,13 @@ function updateClassifyBatchBar() {
     const hasTplRoot = Boolean(classifyCache && classifyCache.template_root);
     const expBtn = document.getElementById("btn-batch-exp");
     const tplBtn = document.getElementById("btn-batch-tpl");
-    expBtn.disabled = hasExpRoot;
+    const locked = classifyCache.documents.some(d => classifySelectedIds.has(d.doc_id) && isClassifyDocLocked(d));
+    document.getElementById("btn-batch-meta").disabled = locked;
+    document.getElementById("btn-batch-reset").disabled = locked;
+    if (locked) document.getElementById("classify-batch-count").textContent += "（含类型锁定文档，仅可忽略）";
+    expBtn.disabled = locked || hasExpRoot;
     expBtn.title = hasExpRoot ? `已配置唯一经验目录「${classifyCache.experience_root}」，请将经验文件移入该目录` : "";
-    tplBtn.disabled = hasTplRoot;
+    tplBtn.disabled = locked || hasTplRoot;
     tplBtn.title = hasTplRoot ? `已配置唯一模板目录「${classifyCache.template_root}」，请将模板文件移入该目录` : "";
     bar.style.display = "flex";
   } else {
@@ -96,7 +100,7 @@ function toggleClassifySelect(docId, checked) {
 
 function toggleClassifyKindSelect(kind, checked) {
   lastClassifyFiltered
-    .filter(d => (d.doc_kind || "unclassified") === kind && !isClassifyDocLocked(d))
+    .filter(d => (d.doc_kind || "unclassified") === kind)
     .forEach(d => {
       if (checked) classifySelectedIds.add(d.doc_id);
       else classifySelectedIds.delete(d.doc_id);
@@ -106,7 +110,7 @@ function toggleClassifyKindSelect(kind, checked) {
 
 function toggleClassifyCategorySelect(kind, category, checked) {
   lastClassifyFiltered
-    .filter(d => (d.doc_kind || "unclassified") === kind && (d.category || "root") === category && !isClassifyDocLocked(d))
+    .filter(d => (d.doc_kind || "unclassified") === kind && (d.category || "root") === category)
     .forEach(d => {
       if (checked) classifySelectedIds.add(d.doc_id);
       else classifySelectedIds.delete(d.doc_id);
@@ -116,7 +120,6 @@ function toggleClassifyCategorySelect(kind, category, checked) {
 
 function toggleClassifySelectAll(checked) {
   lastClassifyFiltered
-    .filter(d => !isClassifyDocLocked(d))
     .forEach(d => {
       if (checked) classifySelectedIds.add(d.doc_id);
       else classifySelectedIds.delete(d.doc_id);
@@ -158,7 +161,6 @@ function setClassifyKindFilter(kind) {
 function renderClassifyDocRow(d, expRoot, tplRoot, isNested) {
   const lockedByRoot = Boolean(d.locked_by_root);
   const lockedByFm = !lockedByRoot && Boolean(d.frontmatter_kind);
-  const locked = lockedByRoot || lockedByFm;
   const checked = classifySelectedIds.has(d.doc_id) ? "checked" : "";
   const blockExp = Boolean(expRoot) && !lockedByRoot;
   const blockTpl = Boolean(tplRoot) && !lockedByRoot;
@@ -184,7 +186,7 @@ function renderClassifyDocRow(d, expRoot, tplRoot, isNested) {
     : "";
   return `
     <tr class="group-child ${isNested ? "nested" : ""}">
-      <td>${locked ? "" : `<input type="checkbox" class="cls-row-check" data-doc-id="${esc(d.doc_id)}" ${checked} onchange="toggleClassifySelect('${jsAttr(d.doc_id)}', this.checked)" />`}</td>
+      <td><input type="checkbox" class="cls-row-check" data-doc-id="${esc(d.doc_id)}" ${checked} onchange="toggleClassifySelect('${jsAttr(d.doc_id)}', this.checked)" /></td>
       <td>
         <a class="clickable mono" onclick="openDoc('${jsAttr(d.doc_id)}')">${esc(d.rel_path)}</a>
         ${d.manifest_note ? `<div class="mono" style="color:var(--muted);font-size:11px;margin-top:2px;">备注：${esc(d.manifest_note)}</div>` : ""}
@@ -192,10 +194,11 @@ function renderClassifyDocRow(d, expRoot, tplRoot, isNested) {
       <td>${kindSelect}</td>
       <td>${catCell}</td>
       <td>${formatSourceBadge(d.classification_source)}</td>
-      <td style="display:flex;gap:6px;align-items:center;">
+      <td><div class="scope-actions">
         ${resetBtn}
         <button class="btn secondary" style="padding:3px 8px;font-size:12px;" onclick="revealFile('${jsAttr(d.doc_id)}')">定位</button>
-      </td>
+        <button class="btn secondary" data-ignore-path="${esc(d.doc_id)}">忽略 ▾</button>
+      </div></td>
     </tr>`;
 }
 
@@ -286,13 +289,13 @@ function renderClassifications() {
     if (!subgroups) return true;
     return subgroups.every(sg => forceExpandForSearch || Boolean(classifyExpandedCategories[sg.key]));
   });
-  const allSelectable = filtered.filter(d => !isClassifyDocLocked(d));
+  const allSelectable = filtered;
   const allSelectedChecked = allSelectable.length > 0 && allSelectable.every(d => classifySelectedIds.has(d.doc_id));
 
   const rowsHtml = groups.map(g => {
     const expanded = forceExpandForSearch || Boolean(classifyExpandedKinds[g.kind]);
     const subgroups = getClassifyCategorySubgroups(g.kind, g.items);
-    const selectableInGroup = g.items.filter(d => !isClassifyDocLocked(d));
+    const selectableInGroup = g.items;
     const selectedInGroup = selectableInGroup.filter(d => classifySelectedIds.has(d.doc_id)).length;
     const groupAllChecked = selectableInGroup.length > 0 && selectedInGroup === selectableInGroup.length;
 
@@ -308,7 +311,7 @@ function renderClassifications() {
       ? `<span class="pill" style="padding:1px 7px;font-size:11px;">已选 ${selectedInGroup}/${selectableInGroup.length}</span>`
       : "";
     const groupCheckCell = selectableInGroup.length > 0
-      ? `<td onclick="event.stopPropagation()"><input type="checkbox" ${groupAllChecked ? "checked" : ""} title="全选/取消本组可改类型文档" onchange="toggleClassifyKindSelect('${jsAttr(g.kind)}', this.checked)" /></td>`
+      ? `<td onclick="event.stopPropagation()"><input type="checkbox" ${groupAllChecked ? "checked" : ""} title="全选/取消本组文档" onchange="toggleClassifyKindSelect('${jsAttr(g.kind)}', this.checked)" /></td>`
       : `<td></td>`;
 
     const headerRow = `
@@ -338,11 +341,11 @@ function renderClassifications() {
 
     const subHtml = subgroups.map(sg => {
       const subExpanded = forceExpandForSearch || Boolean(classifyExpandedCategories[sg.key]);
-      const selectableInCat = sg.items.filter(d => !isClassifyDocLocked(d));
+      const selectableInCat = sg.items;
       const selectedInCat = selectableInCat.filter(d => classifySelectedIds.has(d.doc_id)).length;
       const catAllChecked = selectableInCat.length > 0 && selectedInCat === selectableInCat.length;
       const subCheckCell = selectableInCat.length > 0
-        ? `<td onclick="event.stopPropagation()"><input type="checkbox" ${catAllChecked ? "checked" : ""} title="全选/取消本分类可改类型文档" onchange="toggleClassifyCategorySelect('${jsAttr(g.kind)}', '${jsAttr(sg.category)}', this.checked)" /></td>`
+        ? `<td onclick="event.stopPropagation()"><input type="checkbox" ${catAllChecked ? "checked" : ""} title="全选/取消本分类文档" onchange="toggleClassifyCategorySelect('${jsAttr(g.kind)}', '${jsAttr(sg.category)}', this.checked)" /></td>`
         : `<td></td>`;
       const subSelectedPill = selectedInCat > 0
         ? `<span class="pill" style="padding:1px 7px;font-size:11px;">已选 ${selectedInCat}/${selectableInCat.length}</span>`
@@ -385,12 +388,12 @@ function renderClassifications() {
     toggleAllBtn +
     `</div>` +
     `<table><thead><tr>` +
-    `<th style="width:28px;">${allSelectable.length > 0 ? `<input type="checkbox" ${allSelectedChecked ? "checked" : ""} title="全选/取消全部可改类型文档" onchange="toggleClassifySelectAll(this.checked)" />` : ""}</th>` +
+    `<th style="width:28px;"><input type="checkbox" ${allSelectedChecked ? "checked" : ""} title="全选/取消全部文档" onchange="toggleClassifySelectAll(this.checked)" /></th>` +
     `<th>文档路径</th>` +
     `<th style="width:160px;">文档类型</th>` +
     `<th style="width:130px;">分类 (只读)</th>` +
     `<th style="width:118px;">判定来源</th>` +
-    `<th style="width:155px;">操作</th>` +
+    `<th style="width:210px;">操作</th>` +
     `</tr></thead><tbody>` +
     rowsHtml +
     `</tbody></table>`;

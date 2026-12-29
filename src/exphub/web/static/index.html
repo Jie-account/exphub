@@ -244,6 +244,7 @@
           <span>文档分类管理</span>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <button class="btn secondary" id="btn-classify-clean-stale" style="display:none;">清理失效条目</button>
+            <button class="btn secondary" id="btn-scan-scope">管理忽略规则</button>
             <button class="btn secondary" id="btn-classify-copy-prompt">复制 Agent 分类提示词</button>
             <button class="btn" id="btn-classify-refresh">刷新清单</button>
           </div>
@@ -271,7 +272,8 @@
             <button class="btn secondary" id="btn-batch-exp" onclick="applyBatchClassification('experience')" style="padding:4px 10px;font-size:12px;">设为经验正文</button>
             <button class="btn secondary" id="btn-batch-tpl" onclick="applyBatchClassification('template')" style="padding:4px 10px;font-size:12px;">设为复用模板</button>
             <button class="btn secondary" id="btn-batch-meta" onclick="applyBatchClassification('meta')" style="padding:4px 10px;font-size:12px;">设为仓库元数据</button>
-            <button class="btn secondary" onclick="resetBatchClassification()" style="padding:4px 10px;font-size:12px;">恢复自动规则</button>
+            <button class="btn secondary" id="btn-batch-reset" onclick="resetBatchClassification()" style="padding:4px 10px;font-size:12px;">恢复自动规则</button>
+            <button class="btn secondary" id="btn-batch-ignore">忽略所选文件</button>
           </div>
         </div>
         <div class="mono" id="classify-manifest-meta" style="color:var(--muted);margin-bottom:8px;"></div>
@@ -672,6 +674,18 @@
             <input type="text" id="cfg-meta-files" placeholder="AGENTS.md, CLAUDE.md, CONTRIBUTING.md, CHANGELOG.md, LICENSE.md" />
           </div>
         </div>
+
+        <section class="settings-section" id="scan-scope">
+          <div class="settings-section-title">
+            <span>忽略规则 <span id="ignore-count" class="kpi-label"></span></span>
+            <div class="scope-actions">
+              <button class="btn secondary" id="ignore-defaults">恢复默认</button>
+              <button class="btn" id="ignore-add">＋ 添加规则</button>
+            </div>
+          </div>
+          <div class="kpi-label" id="ignore-hint"></div>
+          <div id="ignore-rules"></div>
+        </section>
       </div>
       <div class="modal-foot" style="justify-content:space-between;">
         <span class="kpi-label">保存后桌面端与 MCP 自动热生效</span>
@@ -682,6 +696,24 @@
       </div>
     </div>
   </div>
+
+  <!-- 两个入口共用的忽略规则预览 -->
+  <dialog id="ignore-dialog" aria-labelledby="ignore-title">
+    <div class="modal-head">
+      <strong id="ignore-title"></strong>
+      <button class="btn secondary" id="ignore-close">关闭</button>
+    </div>
+    <div class="scope-body">
+      <div id="ignore-editor"></div>
+      <div id="ignore-impact" aria-live="polite"></div>
+      <div role="alert" id="ignore-error"></div>
+      <div class="kpi-label">原文件和手动分类记录会保留。移除最后一条匹配规则后，文档将恢复扫描和分类。</div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn secondary" id="ignore-cancel">取消</button>
+      <button class="btn" id="ignore-confirm">预览影响</button>
+    </div>
+  </dialog>
 
   <!-- Lint Rule Create / Edit Modal (Unified Kind-Driven Form for All Rules) -->
   <div class="modal-backdrop" id="lint-rule-modal">
@@ -944,6 +976,7 @@
   <script src="/static/js/guidance-sync.js"></script>
   <script src="/static/js/settings.js"></script>
   <script src="/static/js/classify.js"></script>
+  <script src="/static/js/ignore.js"></script>
   <script src="/static/js/onboarding.js"></script>
   <script src="/static/js/template.js"></script>
   <script src="/static/js/app.js"></script>

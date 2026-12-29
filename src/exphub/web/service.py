@@ -19,8 +19,11 @@ from exphub.core.config import (
     default_repo_config_path,
     detect_repository_layout,
     load_config,
+    load_repo_config_raw,
     normalize_path,
+    onboarding_ignore_rules,
     save_config,
+    stored_ignore_rules,
 )
 from exphub.core.embedder import NoneEmbedder
 from exphub.core.guidance import (
@@ -33,14 +36,14 @@ from exphub.core.guidance import (
     toggle_guidance_rule,
     upsert_guidance_rule,
 )
+from exphub.core.ignore import IGNORE_KEYS, walk_markdown
 from exphub.core.indexer import (
     apply_document_classifications,
-    ensure_index_populated,
     reindex_repository,
 )
 from exphub.core.linter import list_removed_builtin_rules, resolve_rule_plan, run_lint
 from exphub.core.linter.builtin_rules import default_builtin_rules
-from exphub.core.parser import inspect_document_classification, is_navigation_file
+from exphub.core.parser import inspect_document_classification, is_navigation_file, read_markdown_text
 from exphub.core.search import DEFAULT_SEARCH_KINDS, HybridSearchEngine
 from exphub.core.store import ExpHubStore
 from exphub.core.telemetry import summarize_telemetry
@@ -54,6 +57,21 @@ from exphub.core.templates import (
     save_custom_workflow_hint,
 )
 from exphub.core.watcher import RepoWatcher, sync_repository_if_dirty
+
+
+_INDEX_FIELDS = {
+    "repo_path", "db_path", "experience_root", "template_root",
+    "experience_categories_enabled", "template_categories_enabled",
+    "experience_dirs", "template_dirs", "meta_files", *IGNORE_KEYS,
+}
+
+
+def _ignore_patch(patch: dict[str, Any]) -> dict[str, Any]:
+    """兼容配置接口原有的逗号分隔目录名。路径数组保留文件名内的逗号。"""
+    rules = {key: patch[key] for key in IGNORE_KEYS if key in patch}
+    if isinstance(rules.get("ignored_dirs"), str):
+        rules["ignored_dirs"] = [s.strip() for s in rules["ignored_dirs"].split(",") if s.strip()]
+    return rules
 
 
 class DashboardService:
@@ -76,6 +94,7 @@ class DashboardService:
         self.store = store
         self.config_path = config_path or default_config_path()
         self.exphub_command = exphub_command
+        self._index_refresh_pending = False
         # Sync both missing/empty index.db AND any offline edits/moves made while client was closed
         sync_repository_if_dirty(self.config, self.store, last_fingerprint=None)
         self.search_engine = HybridSearchEngine(config, store)
@@ -90,6 +109,14 @@ class DashboardService:
     def _reload_from_disk_config(self) -> None:
         if self.config_path.exists():
             self.config = load_config(self.config_path)
+        else:
+            # 通过内存配置直接启动时，本机配置文件可能尚未生成。
+            raw = load_repo_config_raw(self.config.resolved_repo_path())
+            self.config = ExpHubConfig.model_validate({
+                **self.config.model_dump(exclude=set(IGNORE_KEYS)), **stored_ignore_rules(raw),
+            })
+        self.search_engine.close()
+        self.search_engine = HybridSearchEngine(self.config, self.store)
 
     def _repo_config_status(self) -> tuple[bool, str]:
         repo_str = self.config.repo_path.strip()
@@ -368,11 +395,65 @@ class DashboardService:
             "cached_vectors": cached_vectors,
             "total_documents": int(self.store.get_stats().get("total_documents", 0)),
             "api_key_present": bool(self.config.embedder.api.resolve_api_key()),
+            "default_ignore_rules": ExpHubConfig().model_dump(include=set(IGNORE_KEYS)),
             "config": self.config.model_dump(),
+        }
+
+    def _check_ignore_base(self, patch: dict[str, Any]) -> None:
+        """抽屉打开后若其他入口改过规则，避免用旧列表覆盖；已保存的重试除外。"""
+        if "ignore_base" not in patch:
+            return
+        current = self.config.model_dump(include={"repo_path", *IGNORE_KEYS})
+        if patch["ignore_base"] == current:
+            return
+        if self._index_refresh_pending and _ignore_patch(patch) == _ignore_patch(current):
+            return
+        raise ValueError("仓库或忽略规则已变更，请关闭窗口并重新打开「管理忽略规则」。")
+
+    def preview_ignore(self, patch: dict[str, Any]) -> dict[str, Any]:
+        """只读比较两种扫描范围，按现有分类优先级统计待分类数量。"""
+        self._check_ignore_base(patch)
+        current = self.config
+        root = current.resolved_repo_path()
+        if not root.is_dir():
+            raise ValueError("请先接入有效的经验库目录。")
+        candidate = ExpHubConfig.model_validate({**current.model_dump(), **_ignore_patch(patch)})
+        before_mtimes = {
+            path: entry.stat(follow_symlinks=False).st_mtime for path, entry in walk_markdown(root, current)
+        }
+        before = set(before_mtimes)
+        after = {path for path, _ in walk_markdown(root, candidate)}
+        overrides = load_classification_manifest(root)
+        # 只复用未修改文档的分类。恢复、外部编辑和新增文件按当前正文预判。
+        indexed = self.store.get_document_index_state()
+        indexed_mtimes = self.store.get_document_mtimes()
+        unclassified: set[str] = set()
+        for path in before | after:
+            if path in before and path in indexed and indexed_mtimes.get(path) == before_mtimes[path]:
+                kind = indexed[path][1]
+            else:
+                kind, _, _, _ = inspect_document_classification(
+                    path, current, read_markdown_text(root / path), overrides
+                )
+            if kind == "unclassified":
+                unclassified.add(path)
+        excluded = sorted(before - after)
+        restored = sorted(after - before)
+        return {
+            "rules": candidate.model_dump(include=set(IGNORE_KEYS)),
+            "excluded_count": len(excluded),
+            "restored_count": len(restored),
+            "excluded_paths": excluded,
+            "restored_paths": restored,
+            "document_count_before": len(before),
+            "document_count_after": len(after),
+            "unclassified_count_before": len(before & unclassified),
+            "unclassified_count_after": len(after & unclassified),
         }
 
     def update_config(self, patch: dict[str, Any]) -> dict[str, Any]:
         """Validate, persist to config.toml (and optional repo.toml), and hot-reload in place."""
+        self._check_ignore_base(patch)
         merged = self.config.model_dump()
 
         for scalar_key in ("repo_path", "db_path", "guidance_path", "experience_root", "template_root"):
@@ -383,17 +464,26 @@ class DashboardService:
             if bool_key in patch and patch[bool_key] is not None:
                 merged[bool_key] = bool(patch[bool_key])
 
-        for list_key in ("experience_dirs", "template_dirs", "meta_files", "ignored_dirs"):
+        # 切换仓库时继承目标仓库的规则，新仓库使用内置默认值。
+        if merged["repo_path"] and (
+            not self.config.repo_path or normalize_path(merged["repo_path"]) != self.config.resolved_repo_path()
+        ):
+            target_rules = load_repo_config_raw(normalize_path(merged["repo_path"]))
+            for key in IGNORE_KEYS:
+                merged.pop(key)
+            merged.update(stored_ignore_rules(target_rules))
+        merged.update(_ignore_patch(patch))
+
+        for list_key in ("experience_dirs", "template_dirs", "meta_files"):
             if list_key in patch and patch[list_key] is not None:
                 raw_val = patch[list_key]
                 if isinstance(raw_val, str):
                     items = [s.strip().replace("\\", "/").strip("/") or "." for s in raw_val.split(",") if s.strip()]
-                    if list_key in ("meta_files", "ignored_dirs"):
+                    if list_key == "meta_files":
                         items = [s.strip() for s in raw_val.split(",") if s.strip()]
                 else:
                     items = [str(s).strip() for s in raw_val if str(s).strip()]
-                if items or list_key in ("experience_dirs", "template_dirs", "meta_files"):
-                    merged[list_key] = items
+                merged[list_key] = items
 
         if isinstance(patch.get("embedder"), dict):
             emb_patch = patch["embedder"]
@@ -441,17 +531,10 @@ class DashboardService:
                 w_cur["debounce_seconds"] = float(w_patch["debounce_seconds"])
             merged["watcher"] = w_cur
 
-        prev_layout = (
-            self.config.repo_path,
-            self.config.clean_experience_root(),
-            self.config.clean_template_root(),
-            self.config.experience_categories_enabled,
-            self.config.template_categories_enabled,
-            tuple(self.config.experience_dirs),
-            tuple(self.config.template_dirs),
-            tuple(self.config.meta_files),
-        )
         new_config = ExpHubConfig.model_validate(merged)
+        if any(k in patch for k in IGNORE_KEYS) and not new_config.resolved_repo_path().is_dir():
+            raise ValueError("请先接入有效的经验库目录。")
+        layout_changed = self.config.model_dump(include=_INDEX_FIELDS) != new_config.model_dump(include=_INDEX_FIELDS)
         save_config(new_config, self.config_path)
 
         old_engine = self.search_engine
@@ -464,20 +547,16 @@ class DashboardService:
             old_engine.close()
         self.search_engine = HybridSearchEngine(self.config, self.store)
 
-        new_layout = (
-            new_config.repo_path,
-            new_config.clean_experience_root(),
-            new_config.clean_template_root(),
-            new_config.experience_categories_enabled,
-            new_config.template_categories_enabled,
-            tuple(new_config.experience_dirs),
-            tuple(new_config.template_dirs),
-            tuple(new_config.meta_files),
-        )
-        if new_layout != prev_layout and new_config.repo_path.strip():
+        if (layout_changed or self._index_refresh_pending) and new_config.repo_path.strip():
             repo_root = new_config.resolved_repo_path()
-            if repo_root.exists() and repo_root.is_dir():
-                reindex_repository(new_config, self.store, embedder=NoneEmbedder())
+            if repo_root.is_dir():
+                # 已落盘后若索引失败，再次提交相同规则也要重试。
+                self._index_refresh_pending = True
+                try:
+                    reindex_repository(new_config, self.store, embedder=NoneEmbedder())
+                except Exception as exc:
+                    raise RuntimeError(f"配置已保存，索引刷新失败，请重试。{exc}") from exc
+                self._index_refresh_pending = False
 
         if self.config.watcher.enabled:
             if self._watcher.is_running:
@@ -567,8 +646,6 @@ class DashboardService:
         if not resolved_repo.exists() or not resolved_repo.is_dir():
             raise ValueError(f"目标目录不存在或不是文件夹：{resolved_repo}")
 
-        from exphub.core.config import load_repo_config_raw
-
         detected = detect_repository_layout(resolved_repo)
         existing_repo_raw = load_repo_config_raw(resolved_repo)
         chosen_exp_dirs = self._clean_optional_dirs(experience_dirs)
@@ -636,11 +713,7 @@ class DashboardService:
                 "experience_dirs": effective_exp_dirs,
                 "template_dirs": effective_tpl_dirs,
                 "meta_files": detected.meta_files,
-                "ignored_dirs": (
-                    list(existing_repo_raw["ignored_dirs"])
-                    if existing_repo_raw and isinstance(existing_repo_raw.get("ignored_dirs"), list)
-                    else list(self.config.ignored_dirs)
-                ),
+                **onboarding_ignore_rules(resolved_repo, existing_repo_raw, self.config_path),
                 "embedder": embedder_cfg.model_dump(),
                 "lint": initial_lint.model_dump(),
                 "watcher": watcher_cfg.model_dump(),
@@ -1065,7 +1138,9 @@ class DashboardService:
         repo_path_str = self.config.repo_path.strip()
         repo_exists = bool(repo_path_str and Path(repo_path_str).expanduser().is_dir())
         overrides = load_classification_manifest(self.config.resolved_repo_path()) if repo_exists else {}
-        stale = find_stale_classifications(overrides, (d.rel_path for d in docs))
+        stale = find_stale_classifications(
+            overrides, (d.rel_path for d in docs), repo_root=self.config.resolved_repo_path()
+        ) if overrides else []
 
         counts_by_kind = {"experience": 0, "template": 0, "meta": 0, "unclassified": 0}
         counts_by_source = {

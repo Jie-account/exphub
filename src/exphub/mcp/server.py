@@ -13,7 +13,7 @@ from mcp.types import ToolAnnotations
 
 from exphub import __version__
 from exphub.core.classification import find_stale_classifications, load_classification_manifest
-from exphub.core.config import ExpHubConfig, default_repo_config_path, load_config
+from exphub.core.config import ExpHubConfig, default_config_path, default_repo_config_path, load_config
 from exphub.core.embedder import Embedder, create_embedder
 from exphub.core.indexer import (
     apply_document_classifications,
@@ -188,7 +188,7 @@ def build_mcp_server(
     default_harness: str | None = None,
 ) -> tuple[MCPServer, ExpHubRuntime]:
     """Build and wire an MCPServer instance with metadata-aware instructions and tools."""
-    effective_cfg_path = config_path if config is None else None
+    effective_cfg_path = (config_path or default_config_path()) if config is None else None
     resolved_config = config or load_config(config_path)
     runtime = ExpHubRuntime(
         resolved_config,
@@ -347,6 +347,7 @@ def build_mcp_server(
         or prune stale paths. Always confirm proposed classifications with the user first.
         """
         runtime.reload_if_changed()
+        runtime.ensure_fresh()
         effective_harness = normalize_harness(harness, default=runtime.default_harness)
         result = apply_document_classifications(
             runtime.config,
@@ -427,6 +428,8 @@ def build_mcp_server(
         effective_harness = normalize_harness(harness, default=runtime.default_harness)
         if reindex_first and runtime.config.repo_path:
             reindex_repository(runtime.config, runtime.store, embedder=runtime.embedder)
+        else:
+            runtime.ensure_fresh()
 
         report = run_lint(runtime.config, runtime.store, target_path=target_path)
         runtime.store.record_telemetry(
@@ -500,7 +503,7 @@ def build_mcp_server(
                 overrides = load_classification_manifest(repo_root)
                 if overrides:
                     existing = {d.rel_path for d in runtime.store.list_documents()}
-                    stale_count = len(find_stale_classifications(overrides, existing))
+                    stale_count = len(find_stale_classifications(overrides, existing, repo_root=repo_root))
         return {
             "server_version": __version__,
             "repo_path": runtime.config.repo_path,

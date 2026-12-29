@@ -116,11 +116,14 @@ def save_classification_manifest(
 def find_stale_classifications(
     overrides: dict[str, ClassificationOverride],
     existing_rel_paths: Iterable[str],
+    *,
+    repo_root: Path | None = None,
 ) -> list[ClassificationOverride]:
-    """Return classification entries pointing to files no longer present in the repository."""
+    """未入索引的文档仍可能被忽略，只有原文件已不存在时才允许清理。"""
     existing = {normalize_doc_id(p) for p in existing_rel_paths}
     return [
         overrides[doc_id]
         for doc_id in sorted(overrides)
         if normalize_doc_id(doc_id) not in existing
+        and (repo_root is None or not (repo_root / doc_id).is_file())
     ]

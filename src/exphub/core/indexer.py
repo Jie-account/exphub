@@ -6,6 +6,7 @@ import math
 import re
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Sequence
 
 from exphub.core.chunker import (
@@ -24,6 +25,7 @@ from exphub.core.classification import (
 )
 from exphub.core.config import ExpHubConfig
 from exphub.core.embedder import Embedder, EmbedderError, NoneEmbedder, create_embedder
+from exphub.core.ignore import IgnoreMatcher
 from exphub.core.parser import (
     ParsedDocument,
     canonical_root_subparts,
@@ -407,6 +409,17 @@ def apply_document_classifications(
     manifest_file = config.resolved_classification_path()
     manifest_existed = manifest_file.exists()
     overrides = load_classification_manifest(repo_root)
+    matcher = IgnoreMatcher(config)
+
+    def classification_target(doc_id: str) -> Path:
+        """新增、重置及清理清单都经过此入口，防止绕过扫描范围。"""
+        target = (repo_root / doc_id).resolve()
+        if not target.is_relative_to(repo_root):
+            raise ValueError(f"Access denied: target path escapes repository: {doc_id}")
+        rel_path = target.relative_to(repo_root).as_posix()
+        if target.is_file() and (matcher.ignores_file(doc_id) or matcher.ignores_file(rel_path)):
+            raise ValueError(f"文档「{doc_id}」已被忽略，请先在「设置 → 忽略规则」中移除匹配的规则。")
+        return target
 
     touched_ids: set[str] = set()
     removed: list[str] = []
@@ -417,6 +430,7 @@ def apply_document_classifications(
         if not doc_id:
             continue
         if doc_id in overrides:
+            classification_target(doc_id)
             del overrides[doc_id]
             removed.append(doc_id)
             touched_ids.add(doc_id)
@@ -439,9 +453,7 @@ def apply_document_classifications(
                 f"Expected one of: {', '.join(ASSIGNABLE_DOC_KINDS)} (or 'unclassified' to reset)."
             )
 
-        target_file = (repo_root / doc_id).resolve()
-        if not target_file.is_relative_to(repo_root):
-            raise ValueError(f"Access denied: target path escapes repository: {doc_id}")
+        target_file = classification_target(doc_id)
         if not target_file.exists() or not target_file.is_file():
             raise FileNotFoundError(f"Document not found in repository: {doc_id}")
 
@@ -514,7 +526,7 @@ def apply_document_classifications(
     parsed_to_upsert: list[ParsedDocument] = []
     missing_to_delete: list[str] = []
     for doc_id in sorted(touched_ids):
-        target_file = (repo_root / doc_id).resolve()
+        target_file = classification_target(doc_id)
         if target_file.exists() and target_file.is_file():
             parsed = parse_markdown_file(
                 target_file,

@@ -142,6 +142,65 @@ input[type="text"] { flex: 1; }
   border: 1px solid var(--border);
 }
 .btn.secondary:hover { border-color: var(--accent); }
+
+/* 忽略规则设置与变更预览 */
+.scope-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.scope-actions .btn, #btn-batch-ignore { padding: 4px 9px; font-size: 12px; }
+#classify-table-wrap { overflow-x: auto; }
+#classify-table-wrap .group-child .mono, #ignore-dialog .mono, #ignore-rules .mono { overflow-wrap: anywhere; }
+#ignore-rules th, #ignore-rules td { padding: 7px 4px; font-size: 12px; }
+#ignore-rules td:not(.mono), #ignore-rules th { white-space: nowrap; width: 1%; }
+#ignore-rules .scope-actions { flex-wrap: nowrap; }
+#ignore-rules .pill { font-size: 11px; padding: 1px 6px; }
+#ignore-rules { overflow-x: auto; }
+#ignore-dialog {
+  width: min(560px, 94vw);
+  max-height: 88vh;
+  padding: 0;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+#ignore-dialog[open] { display: flex; flex-direction: column; }
+#ignore-dialog::backdrop { background: rgba(2, 6, 23, .72); }
+.scope-body { padding: 16px 18px; overflow-y: auto; font-size: 13px; }
+.scope-fields { display: grid; grid-template-columns: auto 1fr; gap: 10px; }
+.scope-fields label { display: grid; gap: 6px; min-width: 0; }
+.scope-fields input { min-width: 0; }
+#ignore-editor .kpi-label { margin-top: 8px; }
+.scope-choice {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.scope-choice + .scope-choice { margin-top: 6px; }
+.scope-choice .mono { color: var(--muted); }
+.scope-choice input { accent-color: var(--accent); }
+.scope-choice:has(:checked) { border-color: var(--accent); background: rgba(56,189,248,.08); }
+#ignore-impact:not(:empty), #ignore-error:not(:empty) { margin-top: 14px; }
+#ignore-error { color: var(--red); overflow-wrap: anywhere; }
+.scope-body > .kpi-label { margin-top: 14px; }
+.scope-stats {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px;
+  margin-bottom: 12px;
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--muted);
+}
+.scope-stats strong { margin-left: 6px; font-size: 16px; color: var(--accent); }
+.scope-paths { margin-top: 12px; line-height: 1.8; }
+.scope-paths .mono { color: var(--muted); }
+.scope-paths summary { cursor: pointer; color: var(--accent); }
 .hit-card {
   background: var(--panel);
   border: 1px solid var(--border);

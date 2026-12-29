@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 from typing import Callable
 
+from pydantic import ValidationError
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse
@@ -20,6 +21,16 @@ from exphub.web.service import DashboardService
 
 _STATIC_DIR = Path(__file__).parent / "static"
 _STATIC_INDEX = _STATIC_DIR / "index.html"
+
+
+def _config_error(exc: Exception) -> JSONResponse:
+    """表单仅展示校验原因，避免向用户回显整份配置及框架诊断信息。"""
+    if isinstance(exc, ValidationError):
+        error = exc.errors(include_input=False, include_url=False)[0]
+        message = error["msg"].removeprefix("Value error, ")
+    else:
+        message = str(exc)
+    return JSONResponse({"error": message}, status_code=400)
 
 
 def _resolve_exphub_cli_path() -> str:
@@ -174,12 +185,23 @@ def create_web_app(
     async def api_config_get(_: Request) -> JSONResponse:
         return JSONResponse(service.get_config())
 
-    async def api_config_update(request: Request) -> JSONResponse:
-        payload = await request.json()
+    async def api_ignore_preview(request: Request) -> JSONResponse:
         try:
+            payload = await request.json()
+            if not isinstance(payload, dict):
+                raise ValueError("请提交包含忽略规则的配置对象。")
+            return JSONResponse(service.preview_ignore(payload))
+        except (ValueError, OSError) as exc:
+            return _config_error(exc)
+
+    async def api_config_update(request: Request) -> JSONResponse:
+        try:
+            payload = await request.json()
+            if not isinstance(payload, dict):
+                raise ValueError("请提交配置对象。")
             return JSONResponse(service.update_config(payload))
         except Exception as exc:
-            return JSONResponse({"error": str(exc)}, status_code=400)
+            return _config_error(exc)
 
     async def api_config_unload_embedder(_: Request) -> JSONResponse:
         return JSONResponse(service.unload_embedder())
@@ -396,6 +418,7 @@ def create_web_app(
         Route("/api/entry-template/workflow-hint/reset", api_workflow_hint_reset, methods=["POST"]),
         Route("/api/config", api_config_get, methods=["GET"]),
         Route("/api/config", api_config_update, methods=["POST"]),
+        Route("/api/ignore/preview", api_ignore_preview, methods=["POST"]),
         Route("/api/config/unload-embedder", api_config_unload_embedder, methods=["POST"]),
         Route("/api/config/open-folder", api_config_open_folder, methods=["POST"]),
         Route("/api/probe-repo", api_probe_repo, methods=["GET"]),

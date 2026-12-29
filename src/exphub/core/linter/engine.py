@@ -7,6 +7,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 
 from exphub.core.config import CustomLintRuleConfig, ExpHubConfig, LintPreset, LintSeverity
+from exphub.core.ignore import IgnoreMatcher
 from exphub.core.linter.base import (
     LintContext,
     LintFinding,
@@ -259,7 +260,9 @@ def run_lint(
 ) -> LintReport:
     """Execute all active rules from the resolved dynamic rule plan."""
     started = time.perf_counter()
-    documents = store.list_documents()
+    # CLI --no-reindex 可能读取的是规则变更前的索引。
+    matcher = IgnoreMatcher(config)
+    documents = [doc for doc in store.list_documents() if not matcher.ignores_file(doc.rel_path)]
     all_links = store.list_links()
     links_by_doc: dict[str, list] = defaultdict(list)
     for lnk in all_links:

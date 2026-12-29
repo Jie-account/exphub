@@ -11,6 +11,7 @@ from typing import Iterable, Literal
 
 from exphub.core.classification import ClassificationOverride, normalize_doc_id
 from exphub.core.config import ExpHubConfig, to_posix_relpath
+from exphub.core.ignore import walk_markdown
 
 DocKind = Literal["experience", "template", "meta", "unclassified"]
 ClassificationSource = Literal["canonical_root", "frontmatter", "manifest", "convention", "unclassified"]
@@ -583,13 +584,5 @@ def parse_markdown_file(
 
 
 def scan_markdown_files(repo_root: Path, config: ExpHubConfig) -> Iterable[Path]:
-    """Yield all Markdown files under repo_root, skipping ignored directories and non-files."""
-    ignored = set(config.ignored_dirs)
-    root = repo_root.resolve()
-    for path in sorted(root.rglob("*.md")):
-        if not path.is_file():
-            continue
-        rel_parts = path.relative_to(root).parts[:-1]
-        if any(part in ignored for part in rel_parts):
-            continue
-        yield path
+    """按稳定的路径顺序返回扫描范围内的 Markdown 文件。"""
+    return sorted(Path(entry.path) for _, entry in walk_markdown(repo_root.resolve(), config))

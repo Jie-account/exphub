@@ -176,7 +176,23 @@ uv run exphub serve-mcp --default-harness codex
    - 全部附带标准 `ToolAnnotations`（区分只读/幂等写/追加遥测），支持双配置文件 `mtime` 自动热重载，并在握手阶段动态注入领域地图：
      `search_experiences` · `get_document_detail` · `list_documents` · `classify_documents` · `get_entry_template` · `lint_experience_base` · `record_feedback` · `get_index_status`。
 3. **原生 8 标签桌面工作台（零构建模块化前端）**：
-   - 基于 Starlette + `pywebview`（自动降级浏览器 App 模式）+ 纯 Win32 启动卡与系统托盘常驻，提供「运行总览 / 经验检索 / 知识图谱 / 文档分类 / 质量体检 / 经验模板 / Agent 指令 / MCP 接入」8 标签完整工作流；前端采用零 npm/打包依赖的 `index.html` + `styles.css` + 10 个独立 `js/*.js` 模块。
+   - 基于 Starlette + `pywebview`（自动降级浏览器 App 模式）+ 纯 Win32 启动卡与系统托盘常驻，提供「运行总览 / 经验检索 / 知识图谱 / 文档分类 / 质量体检 / 经验模板 / Agent 指令 / MCP 接入」8 标签完整工作流。前端采用零 npm/打包依赖的 `index.html` + `styles.css` + 独立 `js/*.js` 模块。
+
+### 忽略规则
+
+在「文档分类」中点击某行的「忽略」，选择该文件、所在目录或任意上级目录。勾选多篇后，可一次忽略所选文件。预览会列出将排除和恢复的路径，以及索引总数和待分类数量的变化。点击「应用规则」后生效。
+
+在「设置 → 忽略规则」中可以添加、编辑、移除规则或恢复默认值。也可以从「文档分类 → 管理忽略规则」直接打开这份列表。规则保存在仓库的 `.exphub/repo.toml` 顶层，放在 `[lint]` 等表之前。
+
+首次接入未配置的仓库时，默认忽略根目录的 `.agent/`，同时保留 `examples/project/.agent/` 等嵌套目录的扫描。Antigravity 指令同步照常写入文件。已有仓库沿用原配置，如需启用这条规则，可单独添加目录路径 `.agent/`。选择「恢复默认」会同时清空其他自定义规则。
+
+| 字段 | 示例 | 匹配范围 |
+|---|---|---|
+| `ignored_dirs` | `[".git", ".exphub", ".obsidian", "node_modules", ".venv"]` | 任意层级的同名目录。示例为内置默认值 |
+| `ignored_dir_paths` | `[".agent/"]` | 指定目录及其子目录。示例为内置默认值，设为 `[]` 可清空目录路径规则 |
+| `ignored_files` | `["资料/临时 记录.md"]` | 仅指定的 Markdown 文件 |
+
+路径相对于仓库根目录，使用 `/` 分隔并精确匹配。命中任一规则的文档会退出索引、图谱、统计和正文检查，原文件和手动分类记录保留。移除最后一条匹配规则后恢复扫描，分类沿用现有判定顺序。手动修改配置时，启用监听的桌面端会自动同步，也可运行 `exphub reindex`。
 
 ---
 

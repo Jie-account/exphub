@@ -67,6 +67,7 @@ exphub/
 │   ├── mcp/server.py                    # MCP SDK v2 Server（8 工具 + ToolAnnotations + 动态握手指令 + 双配置热重载 + stdio/streamable-http）
 │   ├── core/
 │   │   ├── config.py                    # 固定两层配置模型（本机 config.toml + 可选 [retrieval] + 随库 .exphub/repo.toml）
+│   │   ├── ignore.py                    # 统一忽略规则、相对路径校验和 Markdown 目录剪枝
 │   │   ├── chunker.py                   # Chunker SPI：四级自适应 Markdown 混合分块器 + WholeDocChunker + Contextual Retrieval 前缀
 │   │   ├── classification.py            # <repo>/.exphub/classification.toml 无侵入分类清单与失效路径检测
 │   │   ├── guidance.py                  # <repo>/.exphub/guidance.toml 集中式个人指令与技能库
@@ -86,7 +87,7 @@ exphub/
 │   ├── web/
 │   │   ├── service.py                   # 冷路径零模型加载业务服务（含经验模板读写、统一规则保存、遥测清理、RepoWatcher 生命周期）
 │   │   ├── app.py                       # 轻量本地 Starlette HTTP API 与 /static 静态资源挂载
-│   │   └── static/                      # 零构建模块化 8 标签桌面前端（精简 index.html + styles.css + 10 个按职责拆分 js/*.js）
+│   │   └── static/                      # 零构建模块化 8 标签桌面前端（精简 index.html + styles.css + 按职责拆分 js/*.js）
 │   └── desktop/                         # 原生桌面客户端（launcher.py 单实例探活、splash.py 启动卡、tray.py 原生系统托盘，已做非 Windows 导入守护）
 ├── tests/                               # pytest 单元测试（78+ 项，覆盖四形态分块、块级增量复用、并发 WAL、demo-repo 与全端契约）
 ├── eval/                                # 规模扩容、五路消融、并发压测脚本、实测 JSON/MD 报告与零依赖 SVG 对比图
@@ -118,7 +119,7 @@ exphub/
 ### 3.3 固定两层配置与可重建 SQLite 存储（跨机拉取即用）
 系统彻底分离“随机器变化的运行配置”与“随经验库共享的项目级资产”，消除重复开关与跨机重配成本：
 - **机器级配置（`~/.exphub/config.toml` 或 `--config` 指定路径，永不入库）**：仅存 `repo_path`、`db_path`、`embedder`、`watcher`；
-- **项目级配置（`<repo>/.exphub/`，可随 Git 仓库同步）**：固定承载 `repo.toml`（目录组织方式、`meta_files`、`[lint]` 规则）、`guidance.toml`（个人指令库）、按需生成的 `classification.toml`（分类清单）及可选的 `entry-template.md` / `workflow-hint.md`；平铺零配置仓库不主动创建 `.exphub/repo.toml`（零侵入），一旦配置目录或质检规则即自动落盘；换机 `git clone` 接入时自动读取并继承全部目录与质检规则；
+- **项目级配置（`<repo>/.exphub/`，可随 Git 仓库同步）** 包括 `repo.toml`（目录组织方式、忽略规则、`meta_files`、`[lint]` 规则）、`guidance.toml`（个人指令库）、按需生成的 `classification.toml`（分类清单）及可选的 `entry-template.md` / `workflow-hint.md`。平铺仓库首次自定义忽略规则、目录或质检规则时创建 `repo.toml`。重新接入时继承已有配置。
 - **可重建 SQLite 缓存（`index.db`）**：按严格顺序启用 `PRAGMA busy_timeout = 5000`、`PRAGMA journal_mode = WAL`、`PRAGMA synchronous = NORMAL` 与进程内 `RLock` 并发防护；采用精细表级版本号 `index_meta.vector_version` 驱动多连接/跨进程 `VectorIndexCache` O(1) 精准失效（彻底屏蔽遥测写入引发的伪失效风暴，16 并发多连接 WAL 吞吐提速 17.4×，32 并发 0 `database is locked`）：
   - `documents`：`id`, `rel_path`, `title`, `doc_kind`, `category`, `summary`, `conditions`, `source_line`, `verification_status`, `tags_json`, `content`, `content_hash`, `mtime`, `updated_at`（配 `idx_documents_id_kind_cat` 与 `idx_documents_kind_id_hash` 覆盖索引）
   - `documents_fts`：SQLite FTS5 虚拟表（中英双语 bigram + ASCII 子词分词，配置原生 `bm25(0.0, 4.0, 2.5, 1.5, 1.0)` `rank` 快速路径）
@@ -129,7 +130,9 @@ exphub/
   - `telemetry_events`：`id`, `timestamp`, `harness`, `event_type`, `query`, `doc_id`, `outcome`, `note`, `latency_ms`
 
 ### 3.4 通用 Markdown 兼容性与四态双轨分类体系
-为兼容从“结构化中文经验库”到“扁平 Obsidian 笔记”再到“多目录英文工程库”的各类存量仓库，系统定义清晰的 **4 态文档模型**（`experience` / `template` / `meta` / `unclassified`）并严格区分两种目录语义：
+[忽略规则](../README.md#忽略规则)先于分类生效。全量索引、变动监听与 `POST /api/ignore/preview` 复用同一遍历器，命中目录规则时跳过整个子树。预览只读比较两组规则的实际文件集合，`POST /api/config` 保存后同步 SQLite。移出索引时一并清理全文索引和向量，恢复后按需补建向量。单篇分类更新也检查忽略规则，清理失效记录前检查磁盘上的原文件。
+
+扫描范围内的文档按 **4 态文档模型**（`experience` / `template` / `meta` / `unclassified`）分类。系统支持两种目录语义。
 1. **唯一集中目录（`experience_root` / `template_root`，可选单路径）**：
    - 强语义契约：**放且仅放该类型正文，且所有该类型文档都须放在其中**（`README.md` / `index.md` 保留为自然导航例外，仍归 `meta`）；
    - **`category` 可选功能仅在配置了对应唯一集中目录时可开启（默认开启，可手动关闭）**：严格按最多嵌套 1 层子目录派生——放在 1 层子目录下取子目录名，直接放在唯一集中目录下为 `root`，消除手输幽灵分类与表里分裂。
@@ -150,7 +153,7 @@ exphub/
 
 ### 3.6 原生桌面工作台、双轨自动同步与冷启动优化（`src/exphub/desktop/` & `src/exphub/web/` & `watcher.py`）
 - **零终端启动、快速首帧与原生系统托盘常驻**：直连原生基础 `pythonw.exe` + `.pyw` 引导，标准库探活单实例唤醒，采用「纯 Win32 `ctypes` 启动卡 + Uvicorn 服务 + WebView2 窗口」三路并行冷启动（冷导入提速 4.3×，59.5 ms 弹出首帧反馈）；通过零外部依赖 `desktop/tray.py`（Win32 `Shell_NotifyIconW` + `TrackPopupMenu`）默认在关闭窗口时隐藏至任务栏右侧托盘后台，左键托盘或单实例唤醒瞬时恢复、右键菜单「退出 ExpHub」真实退出，支持 `TaskbarCreated` 重连、Windows 关机放行、`--no-tray` 开关及无托盘环境自动降级；
-- **8 标签专业工作台与模块化零构建前端**：`运行总览` / `经验检索`（支持高亮透传分块命中的 `matched_heading` 与紧凑 `matched_snippet`）/ `知识图谱` / `文档分类` / `质量体检` / `经验模板`（四卡统一默认折叠，模板与写入指引均支持只读防误改/显式编辑并实时同步 MCP `get_entry_template`）/ `Agent 指令` / `MCP 接入`；前端采用零 npm/打包依赖的纯静态模块拆分（`index.html` + `styles.css` + 10 个 `js/*.js`）；
+- **8 标签专业工作台与模块化零构建前端** 包括 `运行总览` / `经验检索`（支持高亮透传分块命中的 `matched_heading` 与紧凑 `matched_snippet`）/ `知识图谱` / `文档分类` / `质量体检` / `经验模板`（四卡统一默认折叠，模板与写入指引均支持只读防误改/显式编辑并实时同步 MCP `get_entry_template`）/ `Agent 指令` / `MCP 接入`。前端采用零 npm/打包依赖的纯静态模块拆分（`index.html` + `styles.css` + `js/*.js`）。
   - **扁平两块式「⚙ 设置」抽屉**：去除折叠「高级选项」与冗余字段，清晰分为「**机器级配置**」与「**项目级配置**」两块，均展示当前配置文件路径并提供一键「**打开目录**」（`POST /api/config/open-folder`）；
   - **智能首次接入向导**：探测到仓库已自带 `.exphub/repo.toml` 时自动展示摘要并折叠跳过目录配置步，全新仓库提供直观的 3 选 1 目录组织模式；
 - **零外部依赖双轨自动同步（Auto-Sync）**：基于纯标准库 `os.scandir` 生成毫秒级 `(mtime_ns, size)` 指纹快照（覆盖 `.md`、`classification.toml`、`guidance.toml`、`repo.toml`、`entry-template.md` 与 `workflow-hint.md`）：

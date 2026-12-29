@@ -8,7 +8,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
+
+from exphub.core.ignore import (
+    DEFAULT_IGNORED_DIR_PATHS,
+    DEFAULT_IGNORED_DIRS,
+    IGNORE_KEYS,
+    normalize_ignore_rule,
+)
 
 EmbedderMode = Literal["none", "local", "api"]
 ChunkStrategy = Literal["markdown_hybrid", "whole_doc"]
@@ -35,7 +42,7 @@ _REPO_CONFIG_KEYS: tuple[str, ...] = (
     "experience_dirs",
     "template_dirs",
     "meta_files",
-    "ignored_dirs",
+    *IGNORE_KEYS,
     "lint",
 )
 
@@ -390,13 +397,23 @@ class ExpHubConfig(BaseModel):
         description="Root-level filenames classified as repository governance/meta documents.",
     )
     ignored_dirs: list[str] = Field(
-        default_factory=lambda: [".git", ".exphub", ".obsidian", "node_modules", ".venv"],
+        default_factory=lambda: list(DEFAULT_IGNORED_DIRS),
         description="Directory names skipped during repository scanning.",
     )
+    ignored_dir_paths: list[str] = Field(
+        default_factory=lambda: list(DEFAULT_IGNORED_DIR_PATHS),
+        description="忽略指定相对目录及其子目录。",
+    )
+    ignored_files: list[str] = Field(default_factory=list, description="忽略指定相对文件路径。")
     embedder: EmbedderConfig = Field(default_factory=EmbedderConfig)
     retrieval: RetrievalConfig = Field(default_factory=RetrievalConfig)
     lint: LintConfig = Field(default_factory=LintConfig)
     watcher: WatcherConfig = Field(default_factory=WatcherConfig)
+
+    @field_validator(*IGNORE_KEYS)
+    @classmethod
+    def _normalize_ignore_rules(cls, values: list[str], info: ValidationInfo) -> list[str]:
+        return list(dict.fromkeys(normalize_ignore_rule(v, info.field_name) for v in values))
 
     def model_post_init(self, __context: object) -> None:
         exp_root = normalize_rel_dir(self.experience_root)
@@ -415,6 +432,12 @@ class ExpHubConfig(BaseModel):
             )
         object.__setattr__(self, "experience_root", exp_root)
         object.__setattr__(self, "template_root", tpl_root)
+        if self.repo_path and (self.ignored_dir_paths or self.ignored_files):
+            root = self.resolved_repo_path()
+            for rule in (*self.ignored_dir_paths, *self.ignored_files):
+                target = (root / rule).resolve()
+                if target == root or not target.is_relative_to(root):
+                    raise ValueError(f"忽略路径必须位于仓库内部（{rule}）。")
 
     def clean_experience_root(self) -> str:
         return normalize_rel_dir(self.experience_root)
@@ -555,7 +578,7 @@ def serialize_repo_config_toml(config: ExpHubConfig) -> str:
         f"experience_dirs = {_toml_list(config.experience_dirs)}",
         f"template_dirs = {_toml_list(config.template_dirs)}",
         f"meta_files = {_toml_list(config.meta_files)}",
-        f"ignored_dirs = {_toml_list(config.ignored_dirs)}",
+        *(f"{key} = {_toml_list(getattr(config, key))}" for key in IGNORE_KEYS),
     ]
     lines.extend(_serialize_lint_section(config.lint))
     lines.append("")
@@ -588,7 +611,7 @@ def serialize_config_toml(config: ExpHubConfig, *, include_repo_fields: bool = T
                 f"experience_dirs = {_toml_list(config.experience_dirs)}",
                 f"template_dirs = {_toml_list(config.template_dirs)}",
                 f"meta_files = {_toml_list(config.meta_files)}",
-                f"ignored_dirs = {_toml_list(config.ignored_dirs)}",
+                *(f"{key} = {_toml_list(getattr(config, key))}" for key in IGNORE_KEYS),
             ]
         )
 
@@ -660,6 +683,12 @@ def _has_explicit_repo_settings(config: ExpHubConfig) -> bool:
     if config.meta_files != list(DEFAULT_META_FILES):
         return True
     if (
+        tuple(config.ignored_dirs) != DEFAULT_IGNORED_DIRS
+        or tuple(config.ignored_dir_paths) != DEFAULT_IGNORED_DIR_PATHS
+        or config.ignored_files
+    ):
+        return True
+    if (
         config.lint.preset != "none"
         or config.lint.overrides
         or config.lint.removed_rules
@@ -694,6 +723,28 @@ def save_config(config: ExpHubConfig, config_path: Path | None = None) -> Path:
     return target
 
 
+def stored_ignore_rules(raw: dict[str, Any] | None) -> dict[str, Any]:
+    """首次接入沿用模型默认值，旧配置缺少目录路径字段时保留原有扫描行为。"""
+    if raw is None:
+        return {}
+    rules = {key: raw[key] for key in IGNORE_KEYS if key in raw}
+    rules.setdefault("ignored_dir_paths", [])
+    return rules
+
+
+def onboarding_ignore_rules(
+    repo_root: Path, repo_raw: dict[str, Any] | None, config_path: Path | None
+) -> dict[str, Any]:
+    """重新接入尚无 repo.toml 的仓库时，仅继承同一仓库的本机配置。"""
+    if repo_raw is None:
+        local_path = normalize_path(config_path) if config_path else default_config_path()
+        if local_path.is_file():
+            local = tomllib.loads(local_path.read_text(encoding="utf-8-sig"))
+            if local.get("repo_path") and normalize_path(local["repo_path"]) == repo_root:
+                return stored_ignore_rules(local)
+    return stored_ignore_rules(repo_raw)
+
+
 def load_config(config_path: Path | None = None) -> ExpHubConfig:
     """Load ExpHubConfig from local TOML, overlaying `<repo>/.exphub/repo.toml` when present."""
     target = normalize_path(config_path) if config_path else default_config_path()
@@ -707,11 +758,9 @@ def load_config(config_path: Path | None = None) -> ExpHubConfig:
     repo_str = str(merged.get("repo_path", "")).strip()
     if repo_str:
         repo_root = normalize_path(repo_str)
-        if repo_root.exists() and repo_root.is_dir():
-            repo_raw = load_repo_config_raw(repo_root)
-            if repo_raw is not None:
-                for key in _REPO_CONFIG_KEYS:
-                    if key in repo_raw:
-                        merged[key] = repo_raw[key]
+        repo_raw = load_repo_config_raw(repo_root) if repo_root.is_dir() else None
+        if repo_raw is not None:
+            merged.update({key: repo_raw[key] for key in _REPO_CONFIG_KEYS if key in repo_raw})
+        merged.update(stored_ignore_rules(repo_raw if repo_raw is not None else raw))
 
     return ExpHubConfig.model_validate(merged)

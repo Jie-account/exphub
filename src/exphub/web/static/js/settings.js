@@ -85,6 +85,18 @@ function renderSettingsFromState(data) {
   document.getElementById("cfg-fallback-fts").checked = Boolean(cfg.embedder.fallback_to_fts);
 
   document.getElementById("cfg-repo-path").value = cfg.repo_path || "";
+  renderScanScope(data);
+  renderRepoStatus(data);
+
+  applyDirModeState("cfg", "exp", cfg.experience_root, cfg.experience_dirs, cfg.experience_categories_enabled);
+  applyDirModeState("cfg", "tpl", cfg.template_root, cfg.template_dirs, cfg.template_categories_enabled);
+
+  document.getElementById("cfg-meta-files").value = (cfg.meta_files || []).join(", ");
+  document.getElementById("cfg-watcher-enabled").checked = cfg.watcher ? Boolean(cfg.watcher.enabled) : true;
+}
+
+function renderRepoStatus(data) {
+  const cfg = data.config;
   const repoPill = document.getElementById("cfg-repo-pill");
   repoPill.textContent = data.repo_exists ? `路径有效 (${data.total_documents} 篇)` : "路径不存在";
   repoPill.className = "pill " + (data.repo_exists ? "ok" : "warn");
@@ -93,12 +105,6 @@ function renderSettingsFromState(data) {
   repoCfgPill.textContent = data.repo_config_active ? "已生效" : "按需生成";
   repoCfgPill.className = "pill " + (data.repo_config_active ? "ok" : "muted");
   document.getElementById("btn-open-project-dir").disabled = !data.repo_exists;
-
-  applyDirModeState("cfg", "exp", cfg.experience_root, cfg.experience_dirs, cfg.experience_categories_enabled);
-  applyDirModeState("cfg", "tpl", cfg.template_root, cfg.template_dirs, cfg.template_categories_enabled);
-
-  document.getElementById("cfg-meta-files").value = (cfg.meta_files || []).join(", ");
-  document.getElementById("cfg-watcher-enabled").checked = cfg.watcher ? Boolean(cfg.watcher.enabled) : true;
 
   const needsEmbed = Boolean(
     data.needs_vector_reindex ||

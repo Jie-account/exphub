@@ -165,6 +165,7 @@ document.getElementById("settings-drawer").addEventListener("click", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
+    if (document.getElementById("ignore-dialog").open) return;
     closeSettingsDrawer();
     closeLintRuleModal();
     closeTelemetryPruneModal();
@@ -195,7 +196,7 @@ function formatExternalChangeText(chg) {
   return `检测到经验库外部文件变动${detail}${ts}，索引已在后台同步完成。`;
 }
 
-function refreshCurrentView() {
+function refreshCurrentView(notify = true) {
   lastSeenSyncRevision = latestSyncRevision;
   document.getElementById("external-change-banner").style.display = "none";
   loadOverview();
@@ -214,7 +215,7 @@ function refreshCurrentView() {
   } else if (document.getElementById("tab-sync").classList.contains("active")) {
     loadSyncPreview();
   }
-  showToast("已刷新当前视图与顶栏状态", "ok");
+  if (notify) showToast("已刷新当前视图与顶栏状态", "ok");
 }
 
 document.getElementById("btn-external-refresh").addEventListener("click", refreshCurrentView);

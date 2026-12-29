@@ -375,7 +375,11 @@ class SemanticDuplicateRule(LintRule):
             if mode == "local"
             else ctx.config.embedder.api.model
         )
-        records = ctx.store.list_embeddings(mode, model_name, doc_kinds=("experience",))
+        visible_ids = {doc.doc_id for doc in ctx.documents}
+        records = [
+            record for record in ctx.store.list_embeddings(mode, model_name, doc_kinds=("experience",))
+            if record.doc_id in visible_ids
+        ]
         if len(records) < 2:
             ctx.skipped_rules[self.rule_id] = (
                 f"当前模型 {mode}:{model_name} 缓存向量不足 2 条，请先执行全量索引补建向量。"
@@ -468,7 +472,7 @@ class StaleClassificationEntriesRule(LintRule):
         overrides = load_classification_manifest(repo_root)
         if not overrides:
             return []
-        stale = find_stale_classifications(overrides, (doc.rel_path for doc in ctx.documents))
+        stale = find_stale_classifications(overrides, (doc.rel_path for doc in ctx.documents), repo_root=repo_root)
         findings: list[LintFinding] = []
         for entry in stale:
             if ctx.target_doc_ids is not None and entry.doc_id not in ctx.target_doc_ids:

@@ -24,6 +24,7 @@ from exphub.core.config import (
     load_config,
     load_repo_config_raw,
     normalize_path,
+    onboarding_ignore_rules,
     save_config,
 )
 from exphub.core.guidance import (
@@ -37,10 +38,11 @@ from exphub.core.guidance import (
     toggle_guidance_rule,
     upsert_guidance_rule,
 )
-from exphub.core.indexer import ensure_index_populated, reindex_repository
+from exphub.core.indexer import reindex_repository
 from exphub.core.linter import resolve_rule_plan, run_lint
 from exphub.core.search import HybridSearchEngine
 from exphub.core.store import ExpHubStore
+from exphub.core.watcher import sync_repository_if_dirty
 from exphub.core.telemetry import summarize_telemetry
 from exphub.core.templates import entry_template_as_dict, render_entry_template
 from exphub.desktop import install_desktop_shortcuts, launch_desktop_client, resolve_desktop_config_path
@@ -149,6 +151,7 @@ def init(
 
     detected = detect_repository_layout(resolved_repo)
     existing_repo_raw = load_repo_config_raw(resolved_repo)
+    ignore_rules = onboarding_ignore_rules(resolved_repo, existing_repo_raw, config)
     db_path = normalize_path(db) if db else (default_data_dir() / "index.db")
 
     has_explicit_override = any(
@@ -162,6 +165,7 @@ def init(
             "repo_path": str(resolved_repo),
             "db_path": str(db_path),
             **{k: v for k, v in existing_repo_raw.items() if k != "repo_path" and k != "db_path"},
+            **ignore_rules,
         }
         cfg = ExpHubConfig.model_validate(base_fields)
         cfg.embedder.mode = mode
@@ -197,6 +201,7 @@ def init(
             experience_dirs=final_exp_dirs,
             template_dirs=final_tpl_dirs,
             meta_files=detected.meta_files,
+            **ignore_rules,
             lint=LintConfig(preset=lint_preset or "none"),
         )
         cfg.embedder.mode = mode
@@ -271,6 +276,7 @@ def search(
         doc_kinds = ("experience", "template", "unclassified")
 
     with ExpHubStore(cfg.resolved_db_path()) as store:
+        sync_repository_if_dirty(cfg, store)
         engine = HybridSearchEngine(cfg, store)
         try:
             response = engine.search(
@@ -338,7 +344,7 @@ def show(
     _configure_utf8_io()
     cfg = _load_effective_config(config)
     with ExpHubStore(cfg.resolved_db_path()) as store:
-        ensure_index_populated(cfg, store, include_embeddings=False)
+        sync_repository_if_dirty(cfg, store)
         doc = store.get_document(entry_id)
         if doc is None:
             typer.secho(f"Error: entry not found: {entry_id}", fg=typer.colors.RED, err=True)
@@ -742,6 +748,7 @@ def status(
         return
 
     with ExpHubStore(db_file) as store:
+        sync_repository_if_dirty(cfg, store)
         stats = store.get_stats()
 
     typer.echo(json.dumps(stats, ensure_ascii=False, indent=2))
@@ -759,7 +766,7 @@ def stats_cmd(
     _configure_utf8_io()
     cfg = _load_effective_config(config)
     with ExpHubStore(cfg.resolved_db_path()) as store:
-        ensure_index_populated(cfg, store, include_embeddings=False)
+        sync_repository_if_dirty(cfg, store)
         report = summarize_telemetry(store, days=days, harness=harness, top_n=top_n)
 
     if as_json:
